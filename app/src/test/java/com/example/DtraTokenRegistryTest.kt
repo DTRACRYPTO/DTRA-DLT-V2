@@ -608,4 +608,148 @@ class DtraTokenRegistryTest {
         val audit = DltConsensusEngine.auditChain(chain, nodes)
         assertTrue(audit.summaryMessage, audit.isChainValid)
     }
+
+    @Test
+    fun treasuryBalance_decreasesOnSend_increasesOnReturn_andNonAdminsStartAtZero() {
+        val nodes = makeValidators()
+        val adminNode = nodes[0]
+        val peerNode = nodes[1]
+        val adminAddr = "dtra-pq1adminwallet0001"
+        val peer1Addr = "dtra-pq1peerone000001"
+        val peer2Addr = "dtra-pq1peertwo000002"
+        val adminAddrs = setOf(adminAddr)
+
+        // Round 0: Admin launches all 3 native tokens.
+        val launchRecords = DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, adminNode, timestampMillis = 1_000L + idx)
+        }
+        val r0 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("RET_R0"),
+            pendingRecords = launchRecords,
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        // Non-admin starts off at 0 balance across all tokens.
+        val peerBeforeDeposit = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0), setOf(peer1Addr))
+        assertTrue(peerBeforeDeposit.isEmpty())
+
+        // Admin cannot accidentally send from treasury to admin's own wallet address.
+        val preSendStates = DtraTokenRegistry.deriveTokenStates(listOf(r0), adminAddrs)
+        assertTrue(
+            DtraTokenRegistry.validateTreasurySendRequest(
+                symbol = "SAFETH",
+                rawAmountText = "1000",
+                recipientAddress = adminAddr,
+                currentStates = preSendStates,
+                callerEmail = adminEmail,
+                adminWalletAddresses = adminAddrs
+            ) is com.example.dlt.TreasurySendValidationResult.Rejected
+        )
+
+        // Round 1: Admin sends 10,000 SAFETH, 500 SFT, 250 DTRA to Peer 1.
+        val r1 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = r0.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("RET_R1"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("10000"),
+                    recipientAddress = peer1Addr,
+                    paymentRef = "Order 1",
+                    memo = "Cash send",
+                    signerNode = adminNode,
+                    timestampMillis = 3_000L
+                ),
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_TOKEN,
+                    amount = BigInteger("500"),
+                    recipientAddress = peer1Addr,
+                    paymentRef = "Order 2",
+                    memo = "SFT send",
+                    signerNode = adminNode,
+                    timestampMillis = 3_001L
+                ),
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.DTRA_TOKEN,
+                    amount = BigInteger("250"),
+                    recipientAddress = peer1Addr,
+                    paymentRef = "Order 3",
+                    memo = "DTRA send",
+                    signerNode = adminNode,
+                    timestampMillis = 3_002L
+                )
+            ),
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 4_000L
+        ).getOrThrow()
+
+        val afterSend = DtraTokenRegistry.deriveTokenStates(listOf(r0, r1), adminAddrs)
+        assertEquals(BigInteger("3139990000"), afterSend.first { it.spec.symbol == "SAFETH" }.treasuryBalance)
+        assertEquals(BigInteger("20999500"), afterSend.first { it.spec.symbol == "SFT" }.treasuryBalance)
+        assertEquals(BigInteger("9999750"), afterSend.first { it.spec.symbol == "DTRA" }.treasuryBalance)
+
+        // Round 2: Peer 1 sends 3,000 SAFETH to Peer 2 (P2P must NOT change treasury balance)
+        // AND sends 4,000 SAFETH + 200 SFT back to Admin's wallet (treasury must increase!).
+        val r2 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 2,
+            previousHash = r1.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("RET_R2"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("3000"),
+                    fromAddress = peer1Addr,
+                    recipientAddress = peer2Addr,
+                    memo = "Peer1 -> Peer2",
+                    signerNode = peerNode,
+                    timestampMillis = 5_000L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("4000"),
+                    fromAddress = peer1Addr,
+                    recipientAddress = adminAddr,
+                    memo = "Peer1 -> Admin Return SAFETH",
+                    signerNode = peerNode,
+                    timestampMillis = 5_001L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_TOKEN,
+                    amount = BigInteger("200"),
+                    fromAddress = peer1Addr,
+                    recipientAddress = adminAddr,
+                    memo = "Peer1 -> Admin Return SFT",
+                    signerNode = peerNode,
+                    timestampMillis = 5_002L
+                )
+            ),
+            proposer = peerNode,
+            allNodes = nodes,
+            timestampMillis = 6_000L
+        ).getOrThrow()
+
+        val chain = listOf(r0, r1, r2)
+        val afterReturn = DtraTokenRegistry.deriveTokenStates(chain, adminAddrs)
+        // SAFETH treasury: 3,139,990,000 + 4,000 returned = 3,139,994,000 (Peer1->Peer2 didn't alter treasury!)
+        assertEquals(BigInteger("3139994000"), afterReturn.first { it.spec.symbol == "SAFETH" }.treasuryBalance)
+        assertEquals(BigInteger("6000"), afterReturn.first { it.spec.symbol == "SAFETH" }.distributedSupply)
+        // SFT treasury: 20,999,500 + 200 returned = 20,999,700
+        assertEquals(BigInteger("20999700"), afterReturn.first { it.spec.symbol == "SFT" }.treasuryBalance)
+        assertEquals(BigInteger("300"), afterReturn.first { it.spec.symbol == "SFT" }.distributedSupply)
+
+        val peer1Bal = DtraTokenRegistry.deriveReceivedTokenBalances(chain, setOf(peer1Addr))
+        assertEquals(BigInteger("3000"), peer1Bal["SAFETH"])
+        assertEquals(BigInteger("300"), peer1Bal["SFT"])
+        assertEquals(BigInteger("250"), peer1Bal["DTRA"])
+
+        val peer2Bal = DtraTokenRegistry.deriveReceivedTokenBalances(chain, setOf(peer2Addr))
+        assertEquals(BigInteger("3000"), peer2Bal["SAFETH"])
+        assertNull(peer2Bal["SFT"])
+    }
 }

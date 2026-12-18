@@ -212,9 +212,17 @@ object DtraTokenRegistry {
             ?.trim()
     }
 
-    fun deriveTokenStates(blocks: List<LedgerBlock>): List<LaunchedTokenState> {
+    fun deriveTokenStates(
+        blocks: List<LedgerBlock>,
+        adminWalletAddresses: Set<String> = emptySet()
+    ): List<LaunchedTokenState> {
         // Walk oldest -> newest so genesis happens before any mint or treasury distribution deltas.
         val sortedBlocks = blocks.sortedBy { it.index }
+        val normalizedAdmin = adminWalletAddresses
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         return allSpecs.map { spec ->
             var launched = false
             var launchRound: Long? = null
@@ -224,6 +232,7 @@ object DtraTokenRegistry {
             var mintCount = 0
             var distributed = BigInteger.ZERO
             var distributionCount = 0
+            val addressBalances = mutableMapOf<String, BigInteger>()
 
             for (block in sortedBlocks) {
                 for (rec in block.records.sortedBy { it.merkleIndex }) {
@@ -252,24 +261,33 @@ object DtraTokenRegistry {
                         }
                         RecordType.TREASURY_SEND -> {
                             val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
-                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched) {
+                            val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
+                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && toAddr !in normalizedAdmin) {
                                 val amount = parsePayloadField(rec.payload, "amount")
                                     ?.let { runCatching { BigInteger(it) }.getOrNull() }
                                 val remaining = supply.subtract(distributed)
                                 if (amount != null && amount > BigInteger.ZERO && amount <= remaining) {
                                     distributed = distributed.add(amount)
                                     distributionCount += 1
+                                    addressBalances[toAddr] = (addressBalances[toAddr] ?: BigInteger.ZERO).add(amount)
                                 }
                             }
                         }
                         RecordType.TOKEN_TRANSFER -> {
                             val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
-                            val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: ""
+                            val fromAddr = parsePayloadField(rec.payload, "from")?.trim()?.lowercase(Locale.US) ?: continue
+                            val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
                             val amount = parsePayloadField(rec.payload, "amount")
                                 ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
-                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && amount > BigInteger.ZERO) {
-                                if (toAddr.contains("dtra-pq1") || toAddr.contains("treasury") || toAddr.contains("admin")) {
-                                    distributed = (distributed.subtract(amount)).max(BigInteger.ZERO)
+                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && amount > BigInteger.ZERO && fromAddr != toAddr) {
+                                val senderBal = addressBalances[fromAddr] ?: BigInteger.ZERO
+                                if (senderBal >= amount) {
+                                    addressBalances[fromAddr] = senderBal.subtract(amount)
+                                    if (toAddr in normalizedAdmin || toAddr == "treasury" || toAddr == "admin") {
+                                        distributed = distributed.subtract(amount).max(BigInteger.ZERO)
+                                    } else {
+                                        addressBalances[toAddr] = (addressBalances[toAddr] ?: BigInteger.ZERO).add(amount)
+                                    }
                                 }
                             }
                         }
@@ -473,7 +491,8 @@ object DtraTokenRegistry {
         rawAmountText: String,
         recipientAddress: String,
         currentStates: List<LaunchedTokenState>,
-        callerEmail: String?
+        callerEmail: String?,
+        adminWalletAddresses: Set<String> = emptySet()
     ): TreasurySendValidationResult {
         if (!isAuthorizedMinter(callerEmail)) {
             return TreasurySendValidationResult.Rejected(
@@ -492,6 +511,11 @@ object DtraTokenRegistry {
         if (!DtraTransactionPolicy.isValidDtraAddress(cleanRecipient)) {
             return TreasurySendValidationResult.Rejected(
                 "Enter a valid buyer DTRA address starting with dtra-pq1..."
+            )
+        }
+        if (adminWalletAddresses.any { it.trim().equals(cleanRecipient, ignoreCase = true) }) {
+            return TreasurySendValidationResult.Rejected(
+                "Recipient is already your Admin Control Wallet address."
             )
         }
         val amount = parsePositiveWholeAmount(rawAmountText)

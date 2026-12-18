@@ -2,10 +2,12 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.audio.CashRegisterSoundPlayer
+import com.example.notifications.DepositAlert
+import com.example.notifications.DepositNotificationHelper
+import java.math.BigInteger
 import java.util.Locale
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -125,38 +127,138 @@ data class DltUiState(
     val localPrivateDirectReserveCount: Int = 0,
     val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
     val peerWallets: List<PeerWalletSummary> = emptyList(),
-    val depositNotificationMessage: String? = null,
-    val notifiedDepositIds: Set<String> = emptySet()
+    val activeDepositAlert: DepositAlert? = null
 ) {
-    val totalDataCredits: Long
-        get() = blocks.sumOf { it.totalContributionCredits } +
-            pendingRecords.filter { it.recordType == RecordType.CSV_CONTRIBUTION }
-                .sumOf { it.contributionCredits }
+    private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
+        return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
+    }
 
-    val receivedSafethWhole: java.math.BigInteger
-        get() = receivedTokenBalances["SAFETH"] ?: java.math.BigInteger.ZERO
+    val myNodeIds: Set<String>
+        get() = validators
+            .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
+            .map { it.id }
+            .toSet()
+
+    val myWalletAddresses: Set<String>
+        get() = buildSet {
+            if (cloudWalletAddress.isNotBlank()) add(cloudWalletAddress.trim().lowercase(Locale.US))
+            if (activeRandomDtraAddress.isNotBlank()) add(activeRandomDtraAddress.trim().lowercase(Locale.US))
+            val fallbackAddr = walletAddress
+            if (fallbackAddr.isNotBlank()) add(fallbackAddr.trim().lowercase(Locale.US))
+        }
+
+    val totalDataCredits: Long
+        get() {
+            val nodes = myNodeIds
+            val confirmed = blocks.flatMap { it.records }
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.CSV_CONTRIBUTION &&
+                        it.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(it)
+                }
+                .sumOf { it.contributionCredits }
+            val pending = pendingRecords
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.CSV_CONTRIBUTION &&
+                        it.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(it)
+                }
+                .sumOf { it.contributionCredits }
+            return confirmed + pending
+        }
+
+    val receivedSafethWhole: BigInteger
+        get() = receivedTokenBalances["SAFETH"] ?: BigInteger.ZERO
 
     val totalSafethTransferredOut: Long
-        get() = (blocks.flatMap { it.records } + pendingRecords)
-            .filter { it.recordType == RecordType.SAFETH_TRANSFER }
-            .sumOf { it.contributionCredits }
+        get() {
+            val nodes = myNodeIds
+            return (blocks.flatMap { it.records } + pendingRecords)
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.SAFETH_TRANSFER &&
+                        it.signerNodeId in nodes
+                }
+                .sumOf { it.contributionCredits }
+        }
+
+    val totalSafethReceivedMicro: Long
+        get() {
+            val nodes = myNodeIds
+            val targets = myWalletAddresses
+            if (targets.isEmpty()) return 0L
+            return (blocks.flatMap { it.records } + pendingRecords)
+                .filter { rec ->
+                    if (rec.isTampered || rec.recordType != RecordType.SAFETH_TRANSFER) return@filter false
+                    if (rec.signerNodeId in nodes) return@filter false
+                    val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
+                    toAddr != null && toAddr in targets
+                }
+                .sumOf { it.contributionCredits }
+        }
 
     val lockedInEscrowMicro: Long
         get() = escrows.filter {
-            it.status == EscrowStatus.FUNDED_LOCKED ||
-                it.status == EscrowStatus.DELIVERED_AWAITING_PGP ||
-                it.status == EscrowStatus.DISPUTED
+            it.buyerUid == currentUid && (
+                it.status == EscrowStatus.FUNDED_LOCKED ||
+                    it.status == EscrowStatus.DELIVERED_AWAITING_PGP ||
+                    it.status == EscrowStatus.DISPUTED
+                )
         }.sumOf { it.amountMicroSafeth }
 
     val releasedEscrowSpentMicro: Long
-        get() = escrows.filter { it.status == EscrowStatus.RELEASED_SETTLED }
-            .sumOf { it.amountMicroSafeth }
+        get() = escrows.filter {
+            it.buyerUid == currentUid && it.status == EscrowStatus.RELEASED_SETTLED
+        }.sumOf { it.amountMicroSafeth }
+
+    val releasedEscrowEarnedMicro: Long
+        get() = escrows.filter {
+            it.sellerUid == currentUid && it.buyerUid != currentUid && it.status == EscrowStatus.RELEASED_SETTLED
+        }.sumOf { it.amountMicroSafeth }
+
+    val myMicroFeeTenThousandths: Long
+        get() {
+            val nodes = myNodeIds
+            val recordFees = (blocks.flatMap { it.records } + pendingRecords)
+                .filter { rec ->
+                    !rec.isTampered &&
+                        rec.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(rec) &&
+                        rec.recordType in setOf(
+                            RecordType.CSV_CONTRIBUTION,
+                            RecordType.SAFETH_TRANSFER,
+                            RecordType.ESCROW_LOCK,
+                            RecordType.ESCROW_RELEASE,
+                            RecordType.ESCROW_REFUND,
+                            RecordType.MARKET_LISTING,
+                            RecordType.NFT_MINT,
+                            RecordType.NFT_TRANSFER,
+                            RecordType.BUYER_LICENSE,
+                            RecordType.TOKEN_TRANSFER
+                        )
+                }
+                .sumOf { DtraTransactionPolicy.parseTeamFeeUnits(it) }
+            return recordFees + localPrivateFeeTenThousandths
+        }
 
     val availableSafethTenThousandths: Long
-        get() = (
-            ((totalDataCredits + receivedSafethWhole.toLong() * 1000L) - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
-                teamReserveSummary.totalFeeTenThousandths
-            ).coerceAtLeast(0L)
+        get() {
+            val microNetTenThousandths =
+                (totalDataCredits + totalSafethReceivedMicro + releasedEscrowEarnedMicro -
+                    totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
+                    myMicroFeeTenThousandths
+            val cashState = launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
+            val wholeUnitsBig = when {
+                isTokenAdmin && cashState?.isLaunched == true -> cashState.treasuryBalance
+                isTokenAdmin -> BigInteger.ZERO
+                else -> receivedSafethWhole
+            }
+            val maxWholeUnits = BigInteger.valueOf(90_000_000_000L)
+            val wholeTenThousandths = wholeUnitsBig.min(maxWholeUnits).toLong() * 10_000L
+            return (microNetTenThousandths + wholeTenThousandths).coerceAtLeast(0L)
+        }
 
     val availableSafethMicro: Long
         get() = (availableSafethTenThousandths / 10L).coerceAtLeast(0L)
@@ -214,13 +316,13 @@ data class DltUiState(
     fun launchedTokenState(symbol: String): LaunchedTokenState? =
         nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
 
-    fun displayWholeBalanceForSymbol(symbol: String): java.math.BigInteger {
-        val clean = symbol.trim().uppercase()
+    fun displayWholeBalanceForSymbol(symbol: String): BigInteger {
+        val clean = symbol.trim().uppercase(Locale.US)
         return if (isTokenAdmin) {
             launchedTokenState(clean)?.takeIf { it.isLaunched }?.treasuryBalance
-                ?: java.math.BigInteger.ZERO
+                ?: BigInteger.ZERO
         } else {
-            receivedTokenBalances[clean] ?: java.math.BigInteger.ZERO
+            receivedTokenBalances[clean] ?: BigInteger.ZERO
         }
     }
 
@@ -250,6 +352,10 @@ class DltViewModel(
     )
     private val contractEngine = DtraSmartContractEngine()
     private val localTamperedRecords = MutableStateFlow<Set<String>>(emptySet())
+    private val depositPrefs by lazy {
+        val safeSuffix = currentUid.ifBlank { "default" }.take(28)
+        getApplication<Application>().getSharedPreferences("dtra_deposit_alerts_$safeSuffix", Context.MODE_PRIVATE)
+    }
 
     private val _uiState = MutableStateFlow(
         DltUiState(
@@ -369,14 +475,21 @@ class DltViewModel(
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
+                val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty()
+                val adminWalletAddresses = collectAdminWalletAddresses(
+                    validators = validators,
+                    blocks = blocks,
+                    peerWallets = _uiState.value.peerWallets,
+                    cloudWalletAddr = cloudAddr,
+                    activeRandomAddr = _uiState.value.activeRandomDtraAddress
+                )
                 val tokenStates = withContext(Dispatchers.Default) {
-                    DtraTokenRegistry.deriveTokenStates(blocks)
+                    DtraTokenRegistry.deriveTokenStates(blocks, adminWalletAddresses)
                 }
                 val treasurySends = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
                 }
                 val walletTargets = buildSet {
-                    val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty()
                     if (cloudAddr.isNotBlank()) add(cloudAddr)
                     if (_uiState.value.activeRandomDtraAddress.isNotBlank()) add(_uiState.value.activeRandomDtraAddress)
                 }
@@ -386,36 +499,32 @@ class DltViewModel(
                 contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
-                val incomingDeposits = mutableListOf<String>()
-                val newNotifiedIds = _uiState.value.notifiedDepositIds.toMutableSet()
-                for (block in blocks) {
-                    for (rec in block.records) {
-                        if (rec.isTampered || rec.id in newNotifiedIds) continue
-                        val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
-                        if (toAddr != null && toAddr in walletTargets.map { it.lowercase(Locale.US) }) {
-                            if (rec.recordType == RecordType.TREASURY_SEND || rec.recordType == RecordType.TOKEN_TRANSFER) {
-                                val symbol = DtraTokenRegistry.parsePayloadField(rec.payload, "symbol") ?: "SAFETH"
-                                val amount = DtraTokenRegistry.parsePayloadField(rec.payload, "amount") ?: "1"
-                                newNotifiedIds.add(rec.id)
-                                incomingDeposits.add("Deposit Received: +$amount $symbol")
-                            }
-                        }
-                    }
+                val normalizedTargets = walletTargets.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+                val myOwnedNodeIds = validators
+                    .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
+                    .map { it.id }
+                    .toSet()
+                val newlyArrivedAlert = if (cloudAddr.isNotBlank()) {
+                    detectAndPersistNewDeposits(
+                        blocks = blocks,
+                        normalizedTargets = normalizedTargets,
+                        myNodeIds = myOwnedNodeIds,
+                        isAdmin = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+                    )
+                } else {
+                    null
                 }
-                if (incomingDeposits.isNotEmpty() && !_uiState.value.isInitializing) {
-                    try {
-                        val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
-                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 350)
-                    } catch (e: Exception) {}
+                if (newlyArrivedAlert != null) {
+                    CashRegisterSoundPlayer.playCashRegisterChime(getApplication())
+                    DepositNotificationHelper.showDepositNotification(getApplication(), newlyArrivedAlert)
                 }
-                val depositMsg = incomingDeposits.lastOrNull()
 
                 _uiState.update { curr ->
                     val localNodes = validators.filter { it.isLocalDeviceNode }
                     val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
                         isInitializing = false,
-                        cloudWalletAddress = (wallet as? CloudUserWallet)?.walletAddress ?: curr.cloudWalletAddress,
+                        cloudWalletAddress = cloudAddr.ifBlank { curr.cloudWalletAddress },
                         userPgpKey = (wallet as? CloudUserWallet)?.pgpKey ?: curr.userPgpKey,
                         validators = validators,
                         blocks = blocks,
@@ -427,8 +536,7 @@ class DltViewModel(
                         nativeTokenStates = tokenStates,
                         recentTreasurySends = treasurySends,
                         receivedTokenBalances = receivedBalances,
-                        depositNotificationMessage = depositMsg ?: curr.depositNotificationMessage,
-                        notifiedDepositIds = newNotifiedIds,
+                        activeDepositAlert = newlyArrivedAlert ?: curr.activeDepositAlert,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
                             pendingRecords = emptyList(),
@@ -1541,6 +1649,146 @@ class DltViewModel(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun dismissDepositAlert() {
+        _uiState.update { it.copy(activeDepositAlert = null) }
+    }
+
+    private fun collectAdminWalletAddresses(
+        validators: List<ValidatorNode>,
+        blocks: List<LedgerBlock>,
+        peerWallets: List<PeerWalletSummary>,
+        cloudWalletAddr: String,
+        activeRandomAddr: String
+    ): Set<String> {
+        val adminUids = buildSet {
+            if (DtraTokenRegistry.isAuthorizedMinter(userEmail) && currentUid.isNotBlank()) {
+                add(currentUid)
+            }
+            val signerToOwner = validators.associate { it.id to it.ownerUid }
+            for (blk in blocks) {
+                for (rec in blk.records) {
+                    if (!rec.isTampered && rec.recordType in setOf(
+                            RecordType.TOKEN_LAUNCH,
+                            RecordType.TOKEN_MINT,
+                            RecordType.TREASURY_SEND
+                        )
+                    ) {
+                        signerToOwner[rec.signerNodeId]?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
+        }
+        return buildSet {
+            for (peer in peerWallets) {
+                if (peer.userId in adminUids && peer.walletAddress.isNotBlank()) {
+                    add(peer.walletAddress.trim())
+                }
+            }
+            if (DtraTokenRegistry.isAuthorizedMinter(userEmail)) {
+                if (cloudWalletAddr.isNotBlank()) add(cloudWalletAddr.trim())
+                if (activeRandomAddr.isNotBlank()) add(activeRandomAddr.trim())
+            }
+        }
+    }
+
+    private fun detectAndPersistNewDeposits(
+        blocks: List<LedgerBlock>,
+        normalizedTargets: Set<String>,
+        myNodeIds: Set<String>,
+        isAdmin: Boolean
+    ): DepositAlert? {
+        if (normalizedTargets.isEmpty()) return null
+        val baselineDone = depositPrefs.getBoolean("baseline_initialized", false)
+        val storedIds = depositPrefs.getStringSet("seen_deposit_ids", emptySet())?.toMutableSet()
+            ?: mutableSetOf()
+        val matchingAlerts = mutableListOf<DepositAlert>()
+
+        for (block in blocks.sortedBy { it.index }) {
+            for (rec in block.records.sortedBy { it.merkleIndex }) {
+                if (rec.isTampered || rec.id in storedIds) continue
+                val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
+                    ?: continue
+                if (toAddr !in normalizedTargets) continue
+                val fromAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "from")?.trim()?.lowercase(Locale.US)
+                if (fromAddr != null && fromAddr in normalizedTargets) continue
+
+                when (rec.recordType) {
+                    RecordType.TREASURY_SEND -> {
+                        if (isAdmin && rec.signerNodeId in myNodeIds) continue
+                        val symbol = DtraTokenRegistry.parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US)
+                            ?: DtraTokenRegistry.SAFETH_CASH.symbol
+                        val amount = DtraTokenRegistry.parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?: continue
+                        if (amount > BigInteger.ZERO) {
+                            storedIds.add(rec.id)
+                            matchingAlerts.add(
+                                DepositAlert(
+                                    id = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = DtraTokenRegistry.formatWholeUnits(amount),
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis
+                                )
+                            )
+                        }
+                    }
+                    RecordType.TOKEN_TRANSFER -> {
+                        val symbol = DtraTokenRegistry.parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US)
+                            ?: DtraTokenRegistry.SAFETH_CASH.symbol
+                        val amount = DtraTokenRegistry.parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?: continue
+                        if (amount > BigInteger.ZERO) {
+                            storedIds.add(rec.id)
+                            matchingAlerts.add(
+                                DepositAlert(
+                                    id = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = DtraTokenRegistry.formatWholeUnits(amount),
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis
+                                )
+                            )
+                        }
+                    }
+                    RecordType.SAFETH_TRANSFER -> {
+                        if (rec.signerNodeId in myNodeIds) continue
+                        val micro = rec.contributionCredits
+                        if (micro > 0L) {
+                            storedIds.add(rec.id)
+                            val formatted = String.format(Locale.US, "%.3f", micro / 1000.0)
+                            matchingAlerts.add(
+                                DepositAlert(
+                                    id = rec.id,
+                                    symbol = DtraTokenRegistry.SAFETH_CASH.symbol,
+                                    amountFormatted = formatted,
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis
+                                )
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        if (!baselineDone) {
+            depositPrefs.edit()
+                .putBoolean("baseline_initialized", true)
+                .putStringSet("seen_deposit_ids", storedIds)
+                .apply()
+            return null
+        }
+
+        if (matchingAlerts.isEmpty()) return null
+        depositPrefs.edit()
+            .putStringSet("seen_deposit_ids", storedIds)
+            .apply()
+        return matchingAlerts.lastOrNull()
+    }
+
     fun launchNativeTokens() {
         val state = _uiState.value
         if (!state.isTokenAdmin) {
@@ -1643,12 +1891,20 @@ class DltViewModel(
         memo: String
     ) {
         val state = _uiState.value
+        val adminWalletAddresses = collectAdminWalletAddresses(
+            validators = state.validators,
+            blocks = state.blocks,
+            peerWallets = state.peerWallets,
+            cloudWalletAddr = state.cloudWalletAddress,
+            activeRandomAddr = state.activeRandomDtraAddress
+        )
         val validation = DtraTokenRegistry.validateTreasurySendRequest(
             symbol = symbol,
             rawAmountText = rawAmountText,
             recipientAddress = recipientAddress,
             currentStates = state.nativeTokenStates,
-            callerEmail = state.userEmail
+            callerEmail = state.userEmail,
+            adminWalletAddresses = adminWalletAddresses
         )
         if (validation is TreasurySendValidationResult.Rejected) {
             _uiState.update {

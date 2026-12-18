@@ -135,7 +135,7 @@ class FirestoreDltRepository(
         observeRemoteNetworkNodeSnapshots()
     ) { localEntities, remoteSnaps ->
         val localNodes = localEntities
-            .filter { it.id.startsWith(localNodePrefix) }
+            .filter { it.id.startsWith("${uidPrefix}_") }
             .map { entity ->
                 ValidatorNode(
                     id = entity.id,
@@ -160,15 +160,19 @@ class FirestoreDltRepository(
             snap.toValidatorNode(currentUid, localById)
         }
         if (parsed.isNotEmpty()) {
-            // Ensure local private keys take precedence for own device nodes and sort own nodes first
+            // Only attach local private keys when the remote public key matches this device's keypair.
             val byId = parsed.associateBy { it.id }.toMutableMap()
             localNodes.forEach { local ->
                 val remote = byId[local.id]
-                byId[local.id] = remote?.copy(
-                    sigPrivateKeyBase64 = local.sigPrivateKeyBase64,
-                    kemPrivateKeyBase64 = local.kemPrivateKeyBase64,
-                    isLocalDeviceNode = true
-                ) ?: local
+                byId[local.id] = if (remote != null && remote.sigPublicKeyBase64 == local.sigPublicKeyBase64) {
+                    remote.copy(
+                        sigPrivateKeyBase64 = local.sigPrivateKeyBase64,
+                        kemPrivateKeyBase64 = local.kemPrivateKeyBase64,
+                        isLocalDeviceNode = true
+                    )
+                } else {
+                    local
+                }
             }
             byId.values.sortedWith(
                 compareByDescending<ValidatorNode> { it.isLocalDeviceNode }
@@ -353,15 +357,44 @@ class FirestoreDltRepository(
 
     private suspend fun ensureLocal4NodesAndSyncToNetwork(): List<ValidatorNode> = localSeedMutex.withLock {
         val allExistingLocal = dao.getValidatorsOnce()
-        var myNodes = allExistingLocal.filter { it.id.startsWith(localNodePrefix) }
+        var myNodes = allExistingLocal.filter { it.id.startsWith("${uidPrefix}_") }
         val shortLabel = userDisplayName.ifBlank { "Peer-$uidPrefix" }.take(24)
 
+        val existingRemoteSnap = db.collection("network_nodes")
+            .whereEqualTo("networkId", DTRA_SHARED_NETWORK_ID)
+            .get()
+            .awaitTask()
+        val remotePubKeyById = existingRemoteSnap.documents.associate {
+            it.id to it.stringField("sigPublicKeyBase64")
+        }
+
+        // If any local Room node collides with a remote node ID that has a different public key
+        // (e.g. after app reinstall or multi-device login), clear stale local rows and mint a fresh device prefix.
+        val hasKeyMismatch = myNodes.any { local ->
+            val remotePub = remotePubKeyById[local.id]
+            !remotePub.isNullOrBlank() && remotePub != local.sigPublicKeyBase64
+        }
+        if (hasKeyMismatch && myNodes.isNotEmpty()) {
+            dao.deleteValidatorsByIds(myNodes.map { it.id })
+            myNodes = emptyList()
+        }
+
         if (myNodes.size < 4) {
+            if (myNodes.isNotEmpty()) {
+                dao.deleteValidatorsByIds(myNodes.map { it.id })
+            }
+            val legacyPrefixInRemote = existingRemoteSnap.documents.any { it.id.startsWith(localNodePrefix) }
+            val activePrefix = if (!legacyPrefixInRemote) {
+                localNodePrefix
+            } else {
+                val deviceTag = UUID.randomUUID().toString().replace("-", "").take(6)
+                "${uidPrefix}_d${deviceTag}_node_"
+            }
             val specs = listOf(
-                Triple("${localNodePrefix}alpha", "Node-Alpha ($uidPrefix)", "Primary Gossip Proposer") to PqcSignatureAlgorithm.ML_DSA_65,
-                Triple("${localNodePrefix}beta", "Node-Beta ($uidPrefix)", "Virtual Voting Witness") to PqcSignatureAlgorithm.ML_DSA_65,
-                Triple("${localNodePrefix}gamma", "Node-Gamma ($uidPrefix)", "Escrow Arbitrator") to PqcSignatureAlgorithm.ML_DSA_87,
-                Triple("${localNodePrefix}delta", "Node-Delta ($uidPrefix)", "Hash-Sig Edge Relay") to PqcSignatureAlgorithm.SLH_DSA_128F
+                Triple("${activePrefix}alpha", "Node-Alpha ($uidPrefix)", "Primary Gossip Proposer") to PqcSignatureAlgorithm.ML_DSA_65,
+                Triple("${activePrefix}beta", "Node-Beta ($uidPrefix)", "Virtual Voting Witness") to PqcSignatureAlgorithm.ML_DSA_65,
+                Triple("${activePrefix}gamma", "Node-Gamma ($uidPrefix)", "Escrow Arbitrator") to PqcSignatureAlgorithm.ML_DSA_87,
+                Triple("${activePrefix}delta", "Node-Delta ($uidPrefix)", "Hash-Sig Edge Relay") to PqcSignatureAlgorithm.SLH_DSA_128F
             )
             val generated = specs.map { (meta, algo) ->
                 val sigKp = QuantumCryptoEngine.generateSignatureKeyPair(algo)
@@ -404,11 +437,6 @@ class FirestoreDltRepository(
             )
         }
 
-        // Publish our 4 local device nodes onto shared Firestore network_nodes if not yet published
-        val existingRemoteSnap = db.collection("network_nodes")
-            .whereEqualTo("networkId", DTRA_SHARED_NETWORK_ID)
-            .get()
-            .awaitTask()
         val existingRemoteIds = existingRemoteSnap.documents
             .filter { it.stringField("ownerUid") == currentUid }
             .map { it.id }
@@ -418,7 +446,7 @@ class FirestoreDltRepository(
         if (missing.isNotEmpty()) {
             val batch = db.batch()
             missing.forEach { node ->
-                val slotId = node.id.removePrefix(localNodePrefix).ifBlank { node.id }
+                val slotId = node.id.substringAfterLast("_node_", node.id).ifBlank { node.id }
                 batch.set(
                     db.collection("network_nodes").document(node.id),
                     node.toNetworkNodeCreateMap(
@@ -537,10 +565,12 @@ class FirestoreDltRepository(
 
         val (amzName, amzCsv) = CsvDataProcessor.generateSampleCsv(DataSourcePlatform.AMAZON)
         val amzPreview = CsvDataProcessor.parseCsv(amzName, amzCsv, DataSourcePlatform.AMAZON).getOrThrow()
+            .let { it.copy(sanitizedSummaryPayload = "${it.sanitizedSummaryPayload};seeded_genesis=true") }
         val amzRec = DltConsensusEngine.createCsvContributionRecord(amzPreview, beta, now - 60_000L)
 
         val (ebayName, ebayCsv) = CsvDataProcessor.generateSampleCsv(DataSourcePlatform.EBAY)
         val ebayPreview = CsvDataProcessor.parseCsv(ebayName, ebayCsv, DataSourcePlatform.EBAY).getOrThrow()
+            .let { it.copy(sanitizedSummaryPayload = "${it.sanitizedSummaryPayload};seeded_genesis=true") }
         val ebayRec = DltConsensusEngine.createCsvContributionRecord(ebayPreview, gamma, now - 55_000L)
 
         val round2Block = DltConsensusEngine.sealConsensusRound(
@@ -555,6 +585,7 @@ class FirestoreDltRepository(
 
         val (temuName, temuCsv) = CsvDataProcessor.generateSampleCsv(DataSourcePlatform.TEMU)
         val temuPreview = CsvDataProcessor.parseCsv(temuName, temuCsv, DataSourcePlatform.TEMU).getOrThrow()
+            .let { it.copy(sanitizedSummaryPayload = "${it.sanitizedSummaryPayload};seeded_genesis=true") }
         val temuRec = DltConsensusEngine.createCsvContributionRecord(temuPreview, alpha, now - 10_000L)
 
         val round3Block = DltConsensusEngine.sealConsensusRound(
@@ -1628,9 +1659,7 @@ class FirestoreDltRepository(
                 )
             }
             require(tokensToLaunch.isNotEmpty()) { "All native tokens are already launched on DTRA-DLT." }
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val now = System.currentTimeMillis()
             val records = tokensToLaunch.mapIndexed { idx, spec ->
                 val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
@@ -1677,9 +1706,7 @@ class FirestoreDltRepository(
                     SecurityException("Only the Safeth Ministries treasury admin may mint Safeth Cash.")
                 )
             }
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
                 com.example.dlt.contracts.ContractCallInput(
                     callerNode = signer,

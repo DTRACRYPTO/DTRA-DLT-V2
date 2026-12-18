@@ -260,32 +260,26 @@ fun WalletScreen(
                                     uiState.isTokenAdmin && cashState?.isLaunched == true ->
                                         "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL"
                                     cashUserBal > java.math.BigInteger.ZERO ->
-                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} + ${uiState.availableSafethExactFormatted}"
-                                    else -> "SAFETH Cash: ${uiState.availableSafethExactFormatted}"
+                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} BAL"
+                                    else -> "SAFETH: ${uiState.availableSafethExactFormatted}"
                                 },
                                 containerColor = EmeraldContainer,
                                 contentColor = EmeraldVerified
                             )
                             StatusPill(
-                                text = when {
-                                    uiState.isTokenAdmin && sftState?.isLaunched == true ->
-                                        "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} AVAIL"
-                                    sftUserBal > java.math.BigInteger.ZERO ->
-                                        "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} BAL"
-                                    sftState?.isLaunched == true -> "SFT: ${sftState.supplyFormatted} FIXED"
-                                    else -> "SFT: 21M FIXED"
+                                text = if (uiState.isTokenAdmin) {
+                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} AVAIL"
+                                } else {
+                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} BAL"
                                 },
                                 containerColor = LatticeCyan,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                             StatusPill(
-                                text = when {
-                                    uiState.isTokenAdmin && dtraState?.isLaunched == true ->
-                                        "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} AVAIL"
-                                    dtraUserBal > java.math.BigInteger.ZERO ->
-                                        "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} BAL"
-                                    dtraState?.isLaunched == true -> "DTRA: ${dtraState.supplyFormatted} FIXED"
-                                    else -> "DTRA: 10M FIXED"
+                                text = if (uiState.isTokenAdmin) {
+                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} AVAIL"
+                                } else {
+                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} BAL"
                                 },
                                 containerColor = QuantumTeal,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -451,120 +445,122 @@ fun WalletScreen(
                 }
             }
 
-            item {
-                val reserve = uiState.teamReserveSummary
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("team_reserve_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (uiState.isTokenAdmin) {
+                item {
+                    val reserve = uiState.teamReserveSummary
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("team_reserve_card")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Savings,
-                                    contentDescription = "Team Reserve Vault",
-                                    tint = AmberWarning
-                                )
-                                Column {
-                                    Text(
-                                        text = "Safeth Team Reserve",
-                                        style = MaterialTheme.typography.titleMedium
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Savings,
+                                        contentDescription = "Team Reserve Vault",
+                                        tint = AmberWarning
                                     )
-                                    Text(
-                                        text = "${DtraTransactionPolicy.TEAM_FEE_LABEL} auto-set aside on every transaction",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Column {
+                                        Text(
+                                            text = "Safeth Team Reserve",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            text = "${DtraTransactionPolicy.TEAM_FEE_LABEL} auto-set aside on every transaction",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                StatusPill(
+                                    text = reserve.totalSafethReserveFormatted,
+                                    containerColor = AmberContainer,
+                                    contentColor = AmberWarning
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatusPill(
+                                    text = "Auto-Fees: ${reserve.totalFeeFormatted}",
+                                    containerColor = AmberContainer,
+                                    contentColor = AmberWarning
+                                )
+                                if (reserve.directSafethTenThousandths > 0L) {
+                                    StatusPill(
+                                        text = "Direct Micro: ${reserve.directSafethFormatted}",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldVerified
+                                    )
+                                }
+                                if (reserve.directSafethWholeUnits > java.math.BigInteger.ZERO) {
+                                    StatusPill(
+                                        text = "SAFETH Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSafethWholeUnits)}",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldVerified
+                                    )
+                                }
+                                if (reserve.directSftWholeUnits > java.math.BigInteger.ZERO) {
+                                    StatusPill(
+                                        text = "SFT Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSftWholeUnits)}",
+                                        containerColor = LatticeCyan,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                                if (reserve.directDtraWholeUnits > java.math.BigInteger.ZERO) {
+                                    StatusPill(
+                                        text = "DTRA Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directDtraWholeUnits)}",
+                                        containerColor = QuantumTeal,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                     )
                                 }
                             }
-                            StatusPill(
-                                text = reserve.totalSafethReserveFormatted,
-                                containerColor = AmberContainer,
-                                contentColor = AmberWarning
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            StatusPill(
-                                text = "Auto-Fees: ${reserve.totalFeeFormatted}",
-                                containerColor = AmberContainer,
-                                contentColor = AmberWarning
-                            )
-                            if (reserve.directSafethTenThousandths > 0L) {
-                                StatusPill(
-                                    text = "Direct Micro: ${reserve.directSafethFormatted}",
-                                    containerColor = EmeraldContainer,
-                                    contentColor = EmeraldVerified
-                                )
-                            }
-                            if (reserve.directSafethWholeUnits > java.math.BigInteger.ZERO) {
-                                StatusPill(
-                                    text = "SAFETH Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSafethWholeUnits)}",
-                                    containerColor = EmeraldContainer,
-                                    contentColor = EmeraldVerified
-                                )
-                            }
-                            if (reserve.directSftWholeUnits > java.math.BigInteger.ZERO) {
-                                StatusPill(
-                                    text = "SFT Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSftWholeUnits)}",
-                                    containerColor = LatticeCyan,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                            if (reserve.directDtraWholeUnits > java.math.BigInteger.ZERO) {
-                                StatusPill(
-                                    text = "DTRA Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directDtraWholeUnits)}",
-                                    containerColor = QuantumTeal,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Reserve Address • ${reserve.transactionCount} auto-fee TX • ${reserve.directDepositCount} direct deposit(s)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = reserve.teamAddress,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Team Reserve Address", reserve.teamAddress))
-                                    Toast.makeText(context, "Team reserve address copied!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.testTag("copy_team_reserve_address_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.ContentCopy,
-                                    contentDescription = "Copy Team Reserve Address",
-                                    tint = AmberWarning
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Reserve Address • ${reserve.transactionCount} auto-fee TX • ${reserve.directDepositCount} direct deposit(s)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = reserve.teamAddress,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Team Reserve Address", reserve.teamAddress))
+                                        Toast.makeText(context, "Team reserve address copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("copy_team_reserve_address_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = "Copy Team Reserve Address",
+                                        tint = AmberWarning
+                                    )
+                                }
                             }
                         }
                     }
@@ -769,7 +765,11 @@ fun WalletScreen(
                         }
 
                         Text(
-                            text = "Team reserve: ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside automatically • Random TX address rotates after send",
+                            text = if (uiState.isTokenAdmin) {
+                                "Team reserve: ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside automatically • Random TX address rotates after send"
+                            } else {
+                                "Settled via post-quantum DTRA DAG • Random TX address rotates after send"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

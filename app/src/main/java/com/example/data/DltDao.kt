@@ -21,6 +21,9 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertValidator(validator: ValidatorEntity)
 
+    @Query("DELETE FROM validators WHERE id IN (:ids)")
+    suspend fun deleteValidatorsByIds(ids: List<String>)
+
     @Query("SELECT * FROM blocks ORDER BY `index` DESC")
     fun observeBlocks(): Flow<List<BlockEntity>>
 
