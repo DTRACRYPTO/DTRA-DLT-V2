@@ -598,6 +598,8 @@ private fun DagRoundCard(
                                             RecordType.NFT_MINT -> "PROD NFT"
                                             RecordType.NFT_TRANSFER -> "NFT XFER"
                                             RecordType.CONTRACT_LAUNCH -> "DTRA-SC"
+                                            RecordType.TOKEN_LAUNCH -> "TOKEN LAUNCH"
+                                            RecordType.TOKEN_MINT -> "TOKEN MINT"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

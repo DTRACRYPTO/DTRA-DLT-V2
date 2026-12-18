@@ -98,4 +98,13 @@ interface DltDao {
 
     @Query("DELETE FROM dtra_nfts")
     suspend fun clearNfts()
+
+    @Query("SELECT * FROM token_purchases WHERE ownerUid = :ownerUid ORDER BY verifiedAtMillis DESC")
+    fun observeTokenPurchases(ownerUid: String): Flow<List<TokenPurchaseEntity>>
+
+    @Query("SELECT * FROM token_purchases WHERE id = :id LIMIT 1")
+    suspend fun getTokenPurchaseById(id: String): TokenPurchaseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTokenPurchase(purchase: TokenPurchaseEntity)
 }

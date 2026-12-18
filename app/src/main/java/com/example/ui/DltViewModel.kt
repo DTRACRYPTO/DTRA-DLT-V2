@@ -21,6 +21,7 @@ import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.QuantumCryptoEngine
 import com.example.crypto.SealedNftImage
 import com.example.data.DltDatabase
+import com.example.data.TokenPurchaseEntity
 import com.example.dlt.AdaptiveContractState
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.BuyerEncryptedBundleResult
@@ -33,14 +34,22 @@ import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
 import com.example.dlt.DtraSmartContractEngine
+import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.KemHandshakeResult
+import com.example.dlt.LaunchedTokenState
 import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
+import com.example.dlt.LiveSpotQuotes
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.MintValidationResult
+import com.example.dlt.OnChainVerificationResult
 import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
+import com.example.dlt.TokenPurchaseManager
+import com.example.dlt.TokenPurchaseOrder
+import com.example.dlt.TreasuryPurchaseConfig
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -84,7 +93,16 @@ data class DltUiState(
     val isBenchmarkRunning: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
-    val activeMerkleVerification: Pair<LedgerRecord, MerkleProof>? = null
+    val activeMerkleVerification: Pair<LedgerRecord, MerkleProof>? = null,
+    val purchaseOrderId: String = "",
+    val treasuryConfig: TreasuryPurchaseConfig = TreasuryPurchaseConfig(),
+    val purchaseSpotQuotes: LiveSpotQuotes = LiveSpotQuotes(),
+    val isRefreshingPurchaseQuotes: Boolean = false,
+    val isVerifyingPurchaseTx: Boolean = false,
+    val purchaseFeedbackMessage: String? = null,
+    val purchaseFeedbackIsError: Boolean = false,
+    val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
+    val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList())
 ) {
     val totalDataCredits: Long
         get() = blocks.sumOf { it.totalContributionCredits } +
@@ -130,6 +148,9 @@ data class DltUiState(
 
     val sharedPeerCount: Int
         get() = validators.map { it.ownerUid }.filter { it.isNotBlank() }.distinct().size.coerceAtLeast(1)
+
+    val isTokenAdmin: Boolean
+        get() = DtraTokenRegistry.isAuthorizedMinter(userEmail)
 }
 
 class DltViewModel(
@@ -139,8 +160,9 @@ class DltViewModel(
     val userEmail: String
 ) : AndroidViewModel(application) {
 
+    private val localDao = DltDatabase.getInstance(application).dltDao()
     private val cloudRepository = FirestoreDltRepository(
-        dao = DltDatabase.getInstance(application).dltDao(),
+        dao = localDao,
         appContext = application,
         currentUid = currentUid,
         userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') }
@@ -153,12 +175,19 @@ class DltViewModel(
             currentUid = currentUid,
             userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') },
             userEmail = userEmail,
-            contractState = contractEngine.currentState()
+            contractState = contractEngine.currentState(),
+            purchaseOrderId = TokenPurchaseManager.generateOrderId(),
+            treasuryConfig = TreasuryPurchaseConfig.fromBuildConfig()
         )
     )
     val uiState: StateFlow<DltUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            localDao.observeTokenPurchases(currentUid).catch { /* non-fatal local cache read */ }.collect { list ->
+                _uiState.update { it.copy(verifiedTokenPurchases = list) }
+            }
+        }
         viewModelScope.launch {
             val initResult = cloudRepository.ensureSharedNetworkInitialized()
             if (initResult.isFailure) {
@@ -246,6 +275,9 @@ class DltViewModel(
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
+                val tokenStates = withContext(Dispatchers.Default) {
+                    DtraTokenRegistry.deriveTokenStates(blocks)
+                }
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
                 _uiState.update { curr ->
@@ -262,6 +294,7 @@ class DltViewModel(
                         escrows = escrows,
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
+                        nativeTokenStates = tokenStates,
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
                         else localNodes.firstOrNull()?.id ?: ""
@@ -1163,6 +1196,251 @@ class DltViewModel(
 
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun launchNativeTokens() {
+        val state = _uiState.value
+        if (!state.isTokenAdmin) {
+            _uiState.update {
+                it.copy(statusMessage = "Only the Safeth Ministries treasury admin may launch native tokens.")
+            }
+            return
+        }
+        val toLaunch = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
+        if (toLaunch.isEmpty()) {
+            _uiState.update {
+                it.copy(statusMessage = "All 3 native tokens (SFT 21M, DTRA 10M, Safeth Cash 3.14B unlimited) are already launched.")
+            }
+            return
+        }
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.launchNativeTokensSuite(
+                tokensToLaunch = toLaunch,
+                callerEmail = state.userEmail,
+                localValidators = localNodes,
+                signerNodeId = caller.id
+            )
+            res.onSuccess { round ->
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
+                        caller = caller
+                    )
+                }
+                val summary = toLaunch.joinToString(", ") { "${it.displayName} (${it.symbol})" }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updatedContract,
+                        statusMessage = "Launched on Round #${round.consensusRound}: $summary • SFT 21M fixed, DTRA 10M fixed, Safeth Cash 3.14B unlimited."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
+            }
+        }
+    }
+
+    fun mintAdditionalSafethCash(rawAmountText: String, memo: String) {
+        val state = _uiState.value
+        val validation = DtraTokenRegistry.validateMintRequest(
+            symbol = DtraTokenRegistry.SAFETH_CASH.symbol,
+            rawAmountText = rawAmountText,
+            currentStates = state.nativeTokenStates,
+            callerEmail = state.userEmail
+        )
+        if (validation is MintValidationResult.Rejected) {
+            _uiState.update { it.copy(statusMessage = validation.reason) }
+            return
+        }
+        val allowed = validation as MintValidationResult.Allowed
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.mintSafethCashSupply(
+                spec = allowed.spec,
+                mintAmount = allowed.mintAmount,
+                newTotalSupply = allowed.newTotalSupply,
+                memo = memo,
+                callerEmail = state.userEmail,
+                localValidators = localNodes,
+                signerNodeId = caller.id
+            )
+            res.onSuccess { round ->
+                val deltaStr = DtraTokenRegistry.formatWholeUnits(allowed.mintAmount)
+                val totalStr = DtraTokenRegistry.formatWholeUnits(allowed.newTotalSupply)
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Minted +$deltaStr Safeth Cash on Round #${round.consensusRound} (New total supply: $totalStr • Unlimited)."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
+            }
+        }
+    }
+
+    fun refreshPurchaseQuotes() {
+        if (_uiState.value.isRefreshingPurchaseQuotes) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingPurchaseQuotes = true) }
+            val quotes = TokenPurchaseManager.fetchLiveSpotQuotes()
+            _uiState.update {
+                it.copy(
+                    isRefreshingPurchaseQuotes = false,
+                    purchaseSpotQuotes = quotes
+                )
+            }
+        }
+    }
+
+    fun generateNewPurchaseOrderId() {
+        _uiState.update {
+            it.copy(
+                purchaseOrderId = TokenPurchaseManager.generateOrderId(),
+                purchaseFeedbackMessage = null,
+                purchaseFeedbackIsError = false
+            )
+        }
+    }
+
+    fun verifyOnChainTokenPurchase(order: TokenPurchaseOrder, rawTxInput: String) {
+        if (_uiState.value.isVerifyingPurchaseTx) return
+        val rail = order.paymentRail
+        val normalizedCandidate = TokenPurchaseManager.normalizeTxId(rail, rawTxInput)
+        if (normalizedCandidate == null) {
+            _uiState.update {
+                it.copy(
+                    purchaseFeedbackMessage = when (rail) {
+                        com.example.dlt.PaymentRail.BTC -> "Enter a valid 64-character hexadecimal Bitcoin transaction ID."
+                        com.example.dlt.PaymentRail.ETH -> "Enter a valid Ethereum transaction hash starting with 0x (66 characters)."
+                        com.example.dlt.PaymentRail.HBAR -> "Enter a valid Hedera transaction ID (e.g. 0.0.12345-1700000000-123456789)."
+                        com.example.dlt.PaymentRail.CARD -> "Hosted card checkout is verified directly by your payment processor."
+                    },
+                    purchaseFeedbackIsError = true
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isVerifyingPurchaseTx = true,
+                    purchaseFeedbackMessage = null,
+                    purchaseFeedbackIsError = false
+                )
+            }
+            val receiptKey = TokenPurchaseManager.receiptId(rail, normalizedCandidate)
+            val existing = withContext(Dispatchers.IO) {
+                localDao.getTokenPurchaseById(receiptKey)
+            }
+            if (existing != null) {
+                _uiState.update {
+                    it.copy(
+                        isVerifyingPurchaseTx = false,
+                        purchaseFeedbackMessage = "This ${rail.ticker} transaction was already verified on this device (anti-replay protection).",
+                        purchaseFeedbackIsError = true
+                    )
+                }
+                return@launch
+            }
+
+            val config = _uiState.value.treasuryConfig
+            val result = TokenPurchaseManager.verifyOnChainPayment(
+                rail = rail,
+                rawTxInput = rawTxInput,
+                expectedOrderMemo = order.orderMemo,
+                config = config
+            )
+            when (result) {
+                is OnChainVerificationResult.Verified -> {
+                    val entity = TokenPurchaseManager.toPurchaseEntity(
+                        ownerUid = currentUid,
+                        order = order,
+                        verified = result,
+                        spotQuotes = _uiState.value.purchaseSpotQuotes
+                    )
+                    val insertResult = withContext(Dispatchers.IO) {
+                        runCatching { localDao.insertTokenPurchase(entity) }
+                    }
+                    if (insertResult.isFailure) {
+                        _uiState.update {
+                            it.copy(
+                                isVerifyingPurchaseTx = false,
+                                purchaseFeedbackMessage = "This transaction receipt is already recorded (duplicate blocked).",
+                                purchaseFeedbackIsError = true
+                            )
+                        }
+                    } else {
+                        val memoNote = if (result.memoMatchedOrder) "" else " Memo did not match ${order.orderMemo}; flagged for review."
+                        _uiState.update {
+                            it.copy(
+                                isVerifyingPurchaseTx = false,
+                                purchaseOrderId = TokenPurchaseManager.generateOrderId(),
+                                purchaseFeedbackMessage = "Verified ${result.nativeAmountPaidText} on ${rail.displayName} (${result.confirmations} conf). Receipt saved pending treasury DLT mint.$memoNote",
+                                purchaseFeedbackIsError = false,
+                                statusMessage = "Verified ${result.nativeAmountPaidText} payment on ${rail.displayName}."
+                            )
+                        }
+                    }
+                }
+                is OnChainVerificationResult.PendingConfirmation -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPurchaseTx = false,
+                            purchaseFeedbackMessage = result.message,
+                            purchaseFeedbackIsError = true
+                        )
+                    }
+                }
+                is OnChainVerificationResult.MismatchOrRejected -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPurchaseTx = false,
+                            purchaseFeedbackMessage = result.reason,
+                            purchaseFeedbackIsError = true
+                        )
+                    }
+                }
+                is OnChainVerificationResult.ConfigurationMissing -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPurchaseTx = false,
+                            purchaseFeedbackMessage = result.message,
+                            purchaseFeedbackIsError = true
+                        )
+                    }
+                }
+                is OnChainVerificationResult.InvalidInput -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPurchaseTx = false,
+                            purchaseFeedbackMessage = result.message,
+                            purchaseFeedbackIsError = true
+                        )
+                    }
+                }
+                is OnChainVerificationResult.NetworkError -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPurchaseTx = false,
+                            purchaseFeedbackMessage = result.message,
+                            purchaseFeedbackIsError = true
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun resolveFileName(context: Context, uri: Uri): String {

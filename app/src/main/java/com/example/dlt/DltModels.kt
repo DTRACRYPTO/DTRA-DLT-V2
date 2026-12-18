@@ -35,6 +35,8 @@ enum class RecordType(val label: String) {
     NFT_MINT("Product NFT Mint"),
     NFT_TRANSFER("Product NFT Transfer"),
     CONTRACT_LAUNCH("DTRA Smart Contract Launch"),
+    TOKEN_LAUNCH("DTRA Token Genesis Launch"),
+    TOKEN_MINT("DTRA Token Supply Mint"),
     BUYER_LICENSE("CSV Exchange Bundle"),
     KEY_ATTESTATION("Key Attestation")
 }

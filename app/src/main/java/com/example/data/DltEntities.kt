@@ -134,3 +134,22 @@ data class NftEntity(
     val productCategory: String = "Electronics",
     val copyrightNotice: String = "© Safeth Ministries"
 )
+
+@Entity(tableName = "token_purchases")
+data class TokenPurchaseEntity(
+    @PrimaryKey val id: String,
+    val ownerUid: String,
+    val orderReference: String,
+    val targetToken: String,
+    val paymentRail: String,
+    val txHash: String,
+    val recipientAddress: String,
+    val nativeAmountPaid: String,
+    val tokenAmountDisplay: String,
+    val usdEstimate: Double,
+    val confirmations: Int,
+    val status: String,
+    val explorerUrl: String,
+    val verifiedAtMillis: Long
+)
+

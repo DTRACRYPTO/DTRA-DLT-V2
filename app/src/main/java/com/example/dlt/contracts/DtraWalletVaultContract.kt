@@ -47,6 +47,90 @@ class DtraWalletVaultContract : DtraSmartContract {
                     logMessage = "DtraWalletVaultV1: multi-token reserves confirmed."
                 )
             }
+            "launchTokenGenesis" -> {
+                val callerEmail = args["callerEmail"]
+                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "UNAUTHORIZED_LAUNCH: admin only",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_LAUNCH|$now"),
+                        proofDigest = "ADMIN_ONLY",
+                        logMessage = "DtraWalletVaultV1 blocked token genesis launch: only the treasury admin is authorized."
+                    )
+                }
+                val symbol = args["symbol"]?.uppercase().orEmpty()
+                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
+                    ?: return ContractCallOutput(
+                        success = false,
+                        returnData = "TOKEN_UNKNOWN: $symbol",
+                        gasUsed = 11_000L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_UNKNOWN|$symbol"),
+                        proofDigest = "REJECTED",
+                        logMessage = "DtraWalletVaultV1 rejected unknown token symbol '$symbol'."
+                    )
+                val capStr = spec.maxSupply?.toString() ?: "UNLIMITED"
+                val root = QuantumCryptoEngine.sha3_256Hex(
+                    "$contractAddress|GENESIS|${spec.symbol}|${spec.genesisSupply}|$capStr|$now"
+                )
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_GENESIS|${spec.symbol}|$capStr").take(16)
+                ContractCallOutput(
+                    success = true,
+                    returnData = "TOKEN_LAUNCHED: ${spec.displayName} (${spec.symbol}) genesis=${spec.genesisSupply} cap=$capStr mintable=${spec.isMintable}",
+                    gasUsed = 46_000L,
+                    newEncryptedStateRoot = root,
+                    proofDigest = zkProof,
+                    logMessage = "DtraWalletVaultV1 launched ${spec.displayName} (${spec.symbol}) with genesis ${spec.genesisSupply} and cap=$capStr."
+                )
+            }
+            "mintTokenSupply" -> {
+                val callerEmail = args["callerEmail"]
+                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "UNAUTHORIZED_MINT: admin only",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_MINT|$now"),
+                        proofDigest = "ADMIN_ONLY",
+                        logMessage = "DtraWalletVaultV1 blocked Safeth Cash mint: only the treasury admin is authorized."
+                    )
+                }
+                val symbol = args["symbol"]?.uppercase().orEmpty()
+                val amountRaw = args["amount"].orEmpty()
+                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
+                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                if (spec == null || !spec.isMintable || spec.maxSupply != null) {
+                    val capStr = spec?.maxSupply?.toString() ?: "FIXED"
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "MINT_BLOCKED_HARD_CAP: $symbol is capped at $capStr",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|MINT_BLOCKED|$symbol|$now"),
+                        proofDigest = "CAP_LOCKED",
+                        logMessage = "DtraWalletVaultV1 blocked minting on hard-capped token $symbol ($capStr)."
+                    )
+                }
+                if (amount == null || amount > com.example.dlt.DtraTokenRegistry.MAX_SINGLE_MINT_BATCH) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "MINT_INVALID_AMOUNT: $amountRaw",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|MINT_BAD_AMT|$amountRaw|$now"),
+                        proofDigest = "INVALID_AMT",
+                        logMessage = "DtraWalletVaultV1 rejected invalid mint amount '$amountRaw' for ${spec.symbol}."
+                    )
+                }
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|MINT|${spec.symbol}|$amount|$now")
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_MINT|${spec.symbol}|$amount").take(16)
+                ContractCallOutput(
+                    success = true,
+                    returnData = "MINT_APPROVED: +$amount ${spec.symbol} (unlimited supply)",
+                    gasUsed = 36_000L,
+                    newEncryptedStateRoot = root,
+                    proofDigest = zkProof,
+                    logMessage = "DtraWalletVaultV1 approved mint of $amount ${spec.symbol} (unlimited mintable policy)."
+                )
+            }
             else -> {
                 val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_WLT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")

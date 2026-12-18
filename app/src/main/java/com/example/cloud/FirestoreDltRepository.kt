@@ -1518,6 +1518,100 @@ class FirestoreDltRepository(
         }
     }
 
+    suspend fun launchNativeTokensSuite(
+        tokensToLaunch: List<com.example.dlt.DtraNativeTokenSpec>,
+        callerEmail: String,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        try {
+            if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                return@withContext Result.failure(
+                    SecurityException("Only the Safeth Ministries treasury admin may launch native DTRA tokens.")
+                )
+            }
+            require(tokensToLaunch.isNotEmpty()) { "All native tokens are already launched on DTRA-DLT." }
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val now = System.currentTimeMillis()
+            val records = tokensToLaunch.mapIndexed { idx, spec ->
+                val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
+                    com.example.dlt.contracts.ContractCallInput(
+                        callerNode = signer,
+                        method = "launchTokenGenesis",
+                        arguments = mapOf(
+                            "symbol" to spec.symbol,
+                            "callerEmail" to callerEmail
+                        ),
+                        isEncrypted = true
+                    )
+                )
+                check(contractOut.success) { contractOut.logMessage }
+                DltConsensusEngine.createTokenLaunchRecord(
+                    token = spec,
+                    signerNode = signer,
+                    timestampMillis = now + idx
+                )
+            }
+            val sealed = sealAndCommitSharedRound(records, signer, localValidators)
+            Result.success(sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "consensus_rounds")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun mintSafethCashSupply(
+        spec: com.example.dlt.DtraNativeTokenSpec,
+        mintAmount: java.math.BigInteger,
+        newTotalSupply: java.math.BigInteger,
+        memo: String,
+        callerEmail: String,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        try {
+            if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                return@withContext Result.failure(
+                    SecurityException("Only the Safeth Ministries treasury admin may mint Safeth Cash.")
+                )
+            }
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
+                com.example.dlt.contracts.ContractCallInput(
+                    callerNode = signer,
+                    method = "mintTokenSupply",
+                    arguments = mapOf(
+                        "symbol" to spec.symbol,
+                        "amount" to mintAmount.toString(),
+                        "callerEmail" to callerEmail
+                    ),
+                    isEncrypted = true
+                )
+            )
+            check(contractOut.success) { contractOut.logMessage }
+            val record = DltConsensusEngine.createTokenMintRecord(
+                token = spec,
+                mintAmount = mintAmount,
+                newTotalSupply = newTotalSupply,
+                memo = memo,
+                signerNode = signer
+            )
+            val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
+            Result.success(sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "consensus_rounds")
+            Result.failure(e)
+        }
+    }
+
     suspend fun refundEscrow(
         escrow: EscrowTransaction,
         localValidators: List<ValidatorNode>,

@@ -535,6 +535,8 @@ private fun PendingRecordRow(record: LedgerRecord) {
                         com.example.dlt.RecordType.ESCROW_RELEASE -> "RELEASED"
                         com.example.dlt.RecordType.ESCROW_REFUND -> "REFUNDED"
                         com.example.dlt.RecordType.CONTRACT_LAUNCH -> "DTRA-SC"
+                        com.example.dlt.RecordType.TOKEN_LAUNCH -> "TOKEN"
+                        com.example.dlt.RecordType.TOKEN_MINT -> "MINT"
                         else -> record.dataSource.displayName
                     }
                     StatusPill(
@@ -579,6 +581,8 @@ private fun PendingRecordRow(record: LedgerRecord) {
                     com.example.dlt.RecordType.ESCROW_RELEASE -> "REL $amountStr"
                     com.example.dlt.RecordType.ESCROW_REFUND -> "REF $amountStr"
                     com.example.dlt.RecordType.CONTRACT_LAUNCH -> "LAUNCH"
+                    com.example.dlt.RecordType.TOKEN_LAUNCH -> "GENESIS"
+                    com.example.dlt.RecordType.TOKEN_MINT -> "MINTED"
                     else -> amountStr
                 }
                 Text(

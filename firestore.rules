@@ -33,6 +33,13 @@ service cloud.firestore {
       return data.networkId is string && data.networkId == 'dtra_mainnet_v3';
     }
 
+    function isTokenAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.lower() == 'joetattooski@gmail.com';
+    }
+
     // --- ENTITY VALIDATION BLUEPRINTS ---
 
     function isValidUserWallet(data) {
@@ -296,7 +303,8 @@ service cloud.firestore {
                        incoming().authorUid == request.auth.uid &&
                        incoming().keys().hasAll(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
                        incoming().keys().hasOnly(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
-                       isValidLedgerRecord(incoming());
+                       isValidLedgerRecord(incoming()) &&
+                       (!(incoming().recordType in ['TOKEN_LAUNCH', 'TOKEN_MINT']) || isTokenAdmin());
 
       allow update, delete: if false;
     }

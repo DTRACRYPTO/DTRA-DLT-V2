@@ -12,9 +12,10 @@ import androidx.room.RoomDatabase
         RecordEntity::class,
         MarketplaceItemEntity::class,
         EscrowEntity::class,
-        NftEntity::class
+        NftEntity::class,
+        TokenPurchaseEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class DltDatabase : RoomDatabase() {

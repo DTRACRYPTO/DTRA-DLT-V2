@@ -204,6 +204,56 @@ object DltConsensusEngine {
         )
     }
 
+    fun createTokenLaunchRecord(
+        token: DtraNativeTokenSpec,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        val capLabel = token.maxSupply?.let(DtraTokenRegistry::formatWholeUnits) ?: "UNLIMITED"
+        val genesisLabel = DtraTokenRegistry.formatWholeUnits(token.genesisSupply)
+        return createSignedRecord(
+            recordType = RecordType.TOKEN_LAUNCH,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Launch ${token.displayName} (${token.symbol}): $genesisLabel (Cap: $capLabel)",
+            payload = DtraTokenRegistry.buildLaunchPayload(token),
+            rowCount = 1,
+            dataBytes = 256L,
+            contributionCredits = 0L, // Keep 0 so CSV faucet balance & Firestore <=1e9 cap stay intact
+            sanitizedColumns = "symbol, contract, genesis_supply, max_supply, mintable, copyright",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createTokenMintRecord(
+        token: DtraNativeTokenSpec,
+        mintAmount: java.math.BigInteger,
+        newTotalSupply: java.math.BigInteger,
+        memo: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        require(token.isMintable && token.maxSupply == null) {
+            "Cannot mint fixed-cap token ${token.symbol}"
+        }
+        val deltaLabel = DtraTokenRegistry.formatWholeUnits(mintAmount)
+        val totalLabel = DtraTokenRegistry.formatWholeUnits(newTotalSupply)
+        return createSignedRecord(
+            recordType = RecordType.TOKEN_MINT,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Mint +$deltaLabel ${token.symbol} (Total: $totalLabel)",
+            payload = DtraTokenRegistry.buildMintPayload(token, mintAmount, newTotalSupply, memo),
+            rowCount = 1,
+            dataBytes = 192L,
+            contributionCredits = 0L,
+            sanitizedColumns = "symbol, contract, mint_amount, new_total_supply, memo, copyright",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun createNftTransferRecord(
         tokenId: String,
         itemTitle: String,

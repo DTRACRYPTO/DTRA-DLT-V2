@@ -54,10 +54,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
+import com.example.dlt.DtraTokenRegistry
+import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
+import com.example.ui.components.BuyTokensCard
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TokenomicsLaunchCard
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LatticeCyan
@@ -67,6 +71,11 @@ import com.example.ui.theme.QuantumTeal
 fun WalletScreen(
     uiState: DltUiState,
     onTransferSafeth: (recipient: String, amountText: String, memo: String, isPrivate: Boolean) -> Unit,
+    onRefreshPurchaseQuotes: () -> Unit,
+    onNewPurchaseOrderId: () -> Unit,
+    onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
+    onLaunchNativeTokens: () -> Unit,
+    onMintSafethCash: (amountText: String, memo: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -146,8 +155,13 @@ fun WalletScreen(
                             }
                         }
 
+                        val sftState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_TOKEN.symbol }
+                        val dtraState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.DTRA_TOKEN.symbol }
+                        val cashState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_CASH.symbol }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             StatusPill(
@@ -156,18 +170,50 @@ fun WalletScreen(
                                 contentColor = EmeraldVerified
                             )
                             StatusPill(
-                                text = "SAFETH Token: 1,000.00",
+                                text = if (cashState?.isLaunched == true) "Supply: ${cashState.supplyFormatted} ∞" else "SAFETH Cash: 3.14B ∞",
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldVerified
+                            )
+                            StatusPill(
+                                text = if (sftState?.isLaunched == true) "SFT: ${sftState.supplyFormatted} FIXED" else "SFT: 21M FIXED",
                                 containerColor = LatticeCyan,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                             StatusPill(
-                                text = "DTRA Token: 500.00",
+                                text = if (dtraState?.isLaunched == true) "DTRA: ${dtraState.supplyFormatted} FIXED" else "DTRA: 10M FIXED",
                                 containerColor = QuantumTeal,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
                 }
+            }
+
+            item {
+                TokenomicsLaunchCard(
+                    tokenStates = uiState.nativeTokenStates,
+                    isTokenAdmin = uiState.isTokenAdmin,
+                    isBusy = uiState.isBusy,
+                    onLaunchAllTokens = onLaunchNativeTokens,
+                    onMintSafethCash = onMintSafethCash
+                )
+            }
+
+            item {
+                BuyTokensCard(
+                    walletAddress = uiState.walletAddress,
+                    orderId = uiState.purchaseOrderId,
+                    config = uiState.treasuryConfig,
+                    spotQuotes = uiState.purchaseSpotQuotes,
+                    isRefreshingQuotes = uiState.isRefreshingPurchaseQuotes,
+                    isVerifyingTx = uiState.isVerifyingPurchaseTx,
+                    feedbackMessage = uiState.purchaseFeedbackMessage,
+                    feedbackIsError = uiState.purchaseFeedbackIsError,
+                    verifiedPurchases = uiState.verifiedTokenPurchases,
+                    onRefreshQuotes = onRefreshPurchaseQuotes,
+                    onNewOrderId = onNewPurchaseOrderId,
+                    onVerifyOnChainPurchase = onVerifyOnChainPurchase
+                )
             }
 
             item {

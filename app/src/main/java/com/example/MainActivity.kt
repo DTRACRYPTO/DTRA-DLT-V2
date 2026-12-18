@@ -401,7 +401,12 @@ fun DtraQuantumApp(
                         composable<WalletRoute> {
                             WalletScreen(
                                 uiState = uiState,
-                                onTransferSafeth = viewModel::submitSafethTransfer
+                                onTransferSafeth = viewModel::submitSafethTransfer,
+                                onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
+                                onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
+                                onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
+                                onLaunchNativeTokens = viewModel::launchNativeTokens,
+                                onMintSafethCash = viewModel::mintAdditionalSafethCash
                             )
                         }
                         composable<AuditRoute> {
