@@ -1,0 +1,583 @@
+package com.example.dlt
+
+import com.example.crypto.MerkleTree
+import com.example.crypto.PqcSignatureAlgorithm
+import com.example.crypto.QuantumCryptoEngine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+object DltConsensusEngine {
+
+    private val json = Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
+    const val BFT_MIN_QUORUM = 3
+
+    fun canonicalRecordMessage(
+        id: String,
+        recordType: RecordType,
+        dataSource: DataSourcePlatform,
+        subject: String,
+        payloadSha3: String,
+        rowCount: Int,
+        dataBytes: Long,
+        contributionCredits: Long,
+        signerNodeId: String,
+        timestampMillis: Long
+    ): ByteArray {
+        val raw = "DTRA-DAG-REC-V3|$id|${recordType.name}|${dataSource.name}|$subject|$payloadSha3|$rowCount|$dataBytes|$contributionCredits|$signerNodeId|$timestampMillis"
+        return raw.toByteArray(Charsets.UTF_8)
+    }
+
+    fun computeBlockHash(
+        index: Int,
+        consensusRound: Long,
+        previousHash: String,
+        otherParentHash: String,
+        merkleRoot: String,
+        proposerNodeId: String,
+        consensusTimestampMillis: Long
+    ): String {
+        val header = "DTRA-DAG-EVT-V3|$index|$consensusRound|$previousHash|$otherParentHash|$merkleRoot|$proposerNodeId|$consensusTimestampMillis"
+        return QuantumCryptoEngine.sha3_256Hex(header)
+    }
+
+    fun createSignedRecord(
+        recordType: RecordType,
+        dataSource: DataSourcePlatform,
+        subject: String,
+        payload: String,
+        rowCount: Int,
+        dataBytes: Long,
+        contributionCredits: Long,
+        sanitizedColumns: String,
+        signerNode: ValidatorNode,
+        algorithm: PqcSignatureAlgorithm = signerNode.sigAlgorithm,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        val id = UUID.randomUUID().toString().take(12)
+        val payloadSha3 = QuantumCryptoEngine.sha3_256Hex(payload)
+        val canonicalMsg = canonicalRecordMessage(
+            id = id,
+            recordType = recordType,
+            dataSource = dataSource,
+            subject = subject,
+            payloadSha3 = payloadSha3,
+            rowCount = rowCount,
+            dataBytes = dataBytes,
+            contributionCredits = contributionCredits,
+            signerNodeId = signerNode.id,
+            timestampMillis = timestampMillis
+        )
+        val signature = QuantumCryptoEngine.sign(
+            algorithm = algorithm,
+            privateKeyBase64 = signerNode.sigPrivateKeyBase64,
+            message = canonicalMsg
+        )
+        return LedgerRecord(
+            id = id,
+            blockIndex = -1,
+            recordType = recordType,
+            dataSource = dataSource,
+            subject = subject,
+            payload = payload,
+            payloadSha3 = payloadSha3,
+            rowCount = rowCount,
+            dataBytes = dataBytes,
+            contributionCredits = contributionCredits,
+            sanitizedColumns = sanitizedColumns,
+            signerNodeId = signerNode.id,
+            signerNodeName = signerNode.name,
+            pqcAlgorithm = algorithm,
+            signatureBase64 = signature,
+            timestampMillis = timestampMillis,
+            merkleIndex = -1
+        )
+    }
+
+    fun createCsvContributionRecord(
+        preview: CsvParsePreview,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.CSV_CONTRIBUTION,
+            dataSource = preview.platform,
+            subject = preview.fileName,
+            payload = preview.sanitizedSummaryPayload,
+            rowCount = preview.rowCount,
+            dataBytes = preview.dataBytes,
+            contributionCredits = preview.estimatedCredits,
+            sanitizedColumns = preview.headers.joinToString(", "),
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createSafethTransferRecord(
+        recipientAddress: String,
+        microSafethAmount: Long,
+        memo: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        val safethFormatted = formatSafeth(microSafethAmount)
+        return createSignedRecord(
+            recordType = RecordType.SAFETH_TRANSFER,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Send $safethFormatted -> $recipientAddress",
+            payload = "token=SAFETH_0.0.1464649;to=$recipientAddress;amount_micro=$microSafethAmount;memo=$memo",
+            rowCount = 1,
+            dataBytes = 96L,
+            contributionCredits = microSafethAmount,
+            sanitizedColumns = "token_id, recipient, micro_safeth",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun verifyRecord(record: LedgerRecord, nodesById: Map<String, ValidatorNode>): Pair<Boolean, String?> {
+        val recomputedSha3 = QuantumCryptoEngine.sha3_256Hex(record.payload)
+        if (recomputedSha3 != record.payloadSha3) {
+            return false to "Payload SHA3-256 mismatch (expected ${record.payloadSha3.take(12)}..., got ${recomputedSha3.take(12)}...)"
+        }
+        val signer = nodesById[record.signerNodeId]
+            ?: return false to "Unknown signer node ${record.signerNodeId}"
+        val msg = canonicalRecordMessage(
+            id = record.id,
+            recordType = record.recordType,
+            dataSource = record.dataSource,
+            subject = record.subject,
+            payloadSha3 = record.payloadSha3,
+            rowCount = record.rowCount,
+            dataBytes = record.dataBytes,
+            contributionCredits = record.contributionCredits,
+            signerNodeId = record.signerNodeId,
+            timestampMillis = record.timestampMillis
+        )
+        val sigOk = QuantumCryptoEngine.verify(
+            algorithm = record.pqcAlgorithm,
+            publicKeyBase64 = signer.sigPublicKeyBase64,
+            message = msg,
+            signatureBase64 = record.signatureBase64
+        )
+        return if (sigOk) {
+            true to null
+        } else {
+            false to "Invalid ${record.pqcAlgorithm.displayName} signature for ${signer.name}"
+        }
+    }
+
+    fun sealConsensusRound(
+        nextIndex: Int,
+        previousHash: String,
+        otherParentHash: String,
+        pendingRecords: List<LedgerRecord>,
+        proposer: ValidatorNode,
+        allNodes: List<ValidatorNode>,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): Result<LedgerBlock> {
+        val onlineNodes = allNodes.filter { it.isOnline }
+        if (onlineNodes.size < BFT_MIN_QUORUM) {
+            return Result.failure(
+                IllegalStateException(
+                    "Hedera-style BFT quorum requires at least $BFT_MIN_QUORUM online validators (currently ${onlineNodes.size}/${allNodes.size})."
+                )
+            )
+        }
+        if (pendingRecords.isEmpty()) {
+            return Result.failure(IllegalStateException("Mempool has no signed CSV contributions to seal."))
+        }
+
+        val nodesById = allNodes.associateBy { it.id }
+        for (rec in pendingRecords) {
+            val (valid, err) = verifyRecord(rec, nodesById)
+            if (!valid) {
+                return Result.failure(IllegalStateException("Record '${rec.subject}' failed verification: $err"))
+            }
+        }
+
+        val indexedRecords = pendingRecords.mapIndexed { idx, record ->
+            record.copy(blockIndex = nextIndex, merkleIndex = idx)
+        }
+        val leafHashes = indexedRecords.map { it.payloadSha3 }
+        val merkleRoot = MerkleTree.computeRoot(leafHashes)
+        val consensusRound = (nextIndex + 1).toLong()
+
+        // Hedera-style virtual voting median consensus timestamp from gossiping validators
+        val validatorSeenTimes = onlineNodes.mapIndexed { idx, _ ->
+            timestampMillis + (idx * 7L)
+        }.sorted()
+        val consensusTimestamp = validatorSeenTimes[validatorSeenTimes.size / 2]
+
+        val blockHash = computeBlockHash(
+            index = nextIndex,
+            consensusRound = consensusRound,
+            previousHash = previousHash,
+            otherParentHash = otherParentHash,
+            merkleRoot = merkleRoot,
+            proposerNodeId = proposer.id,
+            consensusTimestampMillis = consensusTimestamp
+        )
+
+        val blockHashBytes = blockHash.toByteArray(Charsets.UTF_8)
+        val votes = onlineNodes.map { validator ->
+            val sig = QuantumCryptoEngine.sign(
+                algorithm = validator.sigAlgorithm,
+                privateKeyBase64 = validator.sigPrivateKeyBase64,
+                message = blockHashBytes
+            )
+            QuorumVote(
+                nodeId = validator.id,
+                nodeName = validator.name,
+                algorithm = validator.sigAlgorithm.name,
+                signatureBase64 = sig
+            )
+        }
+
+        val replicationTarget = onlineNodes.firstOrNull { it.id != proposer.id } ?: proposer
+        val replicationPayload = "GOSSIP_SYNC|ROUND:$consensusRound|HASH:$blockHash|MERKLE:$merkleRoot|CREDITS:${indexedRecords.sumOf { it.contributionCredits }}"
+        val envelope = QuantumCryptoEngine.kemEncapsulateAndEncrypt(
+            recipientKemPublicKeyBase64 = replicationTarget.kemPublicKeyBase64,
+            plaintext = replicationPayload.toByteArray(Charsets.UTF_8)
+        )
+        val (decOk, _) = QuantumCryptoEngine.kemDecapsulateAndDecrypt(
+            recipientKemPrivateKeyBase64 = replicationTarget.kemPrivateKeyBase64,
+            envelope = envelope
+        )
+        if (!decOk) {
+            return Result.failure(IllegalStateException("ML-KEM-768 gossip replication verification failed."))
+        }
+
+        return Result.success(
+            LedgerBlock(
+                index = nextIndex,
+                consensusRound = consensusRound,
+                previousHash = previousHash,
+                otherParentHash = otherParentHash,
+                merkleRoot = merkleRoot,
+                blockHash = blockHash,
+                proposerNodeId = proposer.id,
+                proposerNodeName = proposer.name,
+                quorumVotes = votes,
+                kemEnvelopeDigest = envelope.sharedSecretSha3,
+                kemEncapsulationBytes = android.util.Base64.decode(
+                    envelope.encapsulationBase64,
+                    android.util.Base64.NO_WRAP
+                ).size,
+                timestampMillis = timestampMillis,
+                consensusTimestampMillis = consensusTimestamp,
+                records = indexedRecords
+            )
+        )
+    }
+
+    fun auditChain(
+        blocks: List<LedgerBlock>,
+        nodes: List<ValidatorNode>
+    ): ChainAuditReport {
+        val sorted = blocks.sortedBy { it.index }
+        val nodesById = nodes.associateBy { it.id }
+        val results = mutableListOf<BlockAuditResult>()
+
+        for (i in sorted.indices) {
+            val block = sorted[i]
+            val expectedPrev = if (i == 0) "0".repeat(64) else sorted[i - 1].blockHash
+            val linkValid = block.previousHash == expectedPrev
+
+            val recomputedHash = computeBlockHash(
+                index = block.index,
+                consensusRound = block.consensusRound,
+                previousHash = block.previousHash,
+                otherParentHash = block.otherParentHash,
+                merkleRoot = block.merkleRoot,
+                proposerNodeId = block.proposerNodeId,
+                consensusTimestampMillis = block.consensusTimestampMillis
+            )
+            val headerHashValid = recomputedHash == block.blockHash
+
+            val leafHashes = block.records.sortedBy { it.merkleIndex }.map { it.payloadSha3 }
+            val recomputedMerkle = MerkleTree.computeRoot(leafHashes)
+            val merkleRootValid = recomputedMerkle == block.merkleRoot
+
+            val failures = mutableListOf<RecordAuditFailure>()
+            for (rec in block.records) {
+                val (ok, reason) = verifyRecord(rec, nodesById)
+                if (!ok) {
+                    failures.add(
+                        RecordAuditFailure(
+                            recordId = rec.id,
+                            subject = rec.subject,
+                            reason = reason ?: "Verification failed"
+                        )
+                    )
+                }
+            }
+
+            val blockHashBytes = block.blockHash.toByteArray(Charsets.UTF_8)
+            var validVotes = 0
+            for (vote in block.quorumVotes) {
+                val validator = nodesById[vote.nodeId] ?: continue
+                val algo = runCatching { PqcSignatureAlgorithm.valueOf(vote.algorithm) }
+                    .getOrDefault(validator.sigAlgorithm)
+                val voteOk = QuantumCryptoEngine.verify(
+                    algorithm = algo,
+                    publicKeyBase64 = validator.sigPublicKeyBase64,
+                    message = blockHashBytes,
+                    signatureBase64 = vote.signatureBase64
+                )
+                if (voteOk) validVotes++
+            }
+            val requiredQuorum = if (block.index == 0) 1 else BFT_MIN_QUORUM
+            val quorumValid = validVotes >= requiredQuorum
+
+            results.add(
+                BlockAuditResult(
+                    blockIndex = block.index,
+                    consensusRound = block.consensusRound,
+                    blockHash = block.blockHash,
+                    linkValid = linkValid,
+                    headerHashValid = headerHashValid,
+                    merkleRootValid = merkleRootValid,
+                    allRecordSignaturesValid = failures.isEmpty(),
+                    quorumValid = quorumValid,
+                    validVoteCount = validVotes,
+                    totalVoteCount = block.quorumVotes.size,
+                    recordFailures = failures
+                )
+            )
+        }
+
+        val allValid = results.isNotEmpty() && results.all { it.isBlockValid }
+        val totalRecords = sorted.sumOf { it.records.size }
+        val summary = if (allValid) {
+            "All ${sorted.size} DAG rounds and $totalRecords records passed SHA3-256 Merkle, ML-DSA/SLH-DSA signature, and BFT quorum verification."
+        } else {
+            val badBlocks = results.filter { !it.isBlockValid }.joinToString { "Round #${it.consensusRound}" }
+            "Integrity failure detected in $badBlocks."
+        }
+
+        return ChainAuditReport(
+            auditedAtMillis = System.currentTimeMillis(),
+            totalBlocks = sorted.size,
+            totalRecords = totalRecords,
+            isChainValid = allValid,
+            blockResults = results,
+            summaryMessage = summary
+        )
+    }
+
+    fun buildBuyerPackages(blocks: List<LedgerBlock>): List<BuyerDatasetPackage> {
+        val targetPlatforms = listOf(
+            DataSourcePlatform.AMAZON,
+            DataSourcePlatform.EBAY,
+            DataSourcePlatform.TEMU,
+            DataSourcePlatform.FACEBOOK
+        )
+        val allCsvRecords = blocks.sortedBy { it.index }
+            .flatMap { blk -> blk.records.map { blk.merkleRoot to it } }
+            .filter { (_, rec) -> rec.recordType == RecordType.CSV_CONTRIBUTION && !rec.isTampered }
+
+        return targetPlatforms.mapNotNull { platform ->
+            val matches = allCsvRecords.filter { (_, rec) -> rec.dataSource == platform }
+            if (matches.isEmpty()) {
+                null
+            } else {
+                val totalRows = matches.sumOf { (_, rec) -> rec.rowCount }
+                val totalBytes = matches.sumOf { (_, rec) -> rec.dataBytes }
+                val priceSafeth = (totalRows * 2.50) + (totalBytes / 1024.0)
+                BuyerDatasetPackage(
+                    platform = platform,
+                    contributionCount = matches.size,
+                    totalRows = totalRows,
+                    totalBytes = totalBytes,
+                    latestMerkleRoot = matches.last().first,
+                    priceSafeth = priceSafeth,
+                    recordIds = matches.map { (_, rec) -> rec.id }
+                )
+            }
+        }
+    }
+
+    fun encryptBuyerBundle(
+        pkg: BuyerDatasetPackage,
+        blocks: List<LedgerBlock>,
+        buyerKemNode: ValidatorNode
+    ): BuyerEncryptedBundleResult {
+        val matchingRecords = blocks.flatMap { it.records }
+            .filter { it.id in pkg.recordIds }
+        val manifest = buildString {
+            appendLine("DTRA-BUYER-BUNDLE-V3|SAFETH_TOKEN=0.0.1464649|PLATFORM=${pkg.platform.name}")
+            appendLine("MERKLE_ROOT=${pkg.latestMerkleRoot}")
+            appendLine("TOTAL_ROWS=${pkg.totalRows}|TOTAL_BYTES=${pkg.totalBytes}|PRICE_SAFETH=${pkg.priceSafeth}")
+            matchingRecords.forEach { rec ->
+                appendLine("REC=${rec.id}|SHA3=${rec.payloadSha3}|COLS=${rec.sanitizedColumns}")
+            }
+        }
+        val manifestBytes = manifest.toByteArray(Charsets.UTF_8)
+        val envelope = QuantumCryptoEngine.kemEncapsulateAndEncrypt(
+            recipientKemPublicKeyBase64 = buyerKemNode.kemPublicKeyBase64,
+            plaintext = manifestBytes
+        )
+        val (verified, decrypted) = QuantumCryptoEngine.kemDecapsulateAndDecrypt(
+            recipientKemPrivateKeyBase64 = buyerKemNode.kemPrivateKeyBase64,
+            envelope = envelope
+        )
+        val encapSize = android.util.Base64.decode(envelope.encapsulationBase64, android.util.Base64.NO_WRAP).size
+        val cipherSize = android.util.Base64.decode(envelope.ciphertextBase64, android.util.Base64.NO_WRAP).size
+
+        return BuyerEncryptedBundleResult(
+            platform = pkg.platform,
+            totalRows = pkg.totalRows,
+            totalBytes = pkg.totalBytes,
+            priceSafeth = pkg.priceSafeth,
+            encapsulationBytes = encapSize,
+            encryptedPayloadBytes = cipherSize,
+            sharedSecretSha3 = envelope.sharedSecretSha3,
+            verifiedByBuyerDecap = verified && decrypted.contentEquals(manifestBytes),
+            bundleSha3 = QuantumCryptoEngine.sha3_256Hex(manifestBytes)
+        )
+    }
+
+    fun performKemHandshakeTest(
+        sender: ValidatorNode,
+        receiver: ValidatorNode
+    ): KemHandshakeResult {
+        val t0 = System.nanoTime()
+        val message = "DTRA-DAG::ML-KEM-768::GOSSIP_CHANNEL::${sender.name}->${receiver.name}"
+        val envelope = QuantumCryptoEngine.kemEncapsulateAndEncrypt(
+            recipientKemPublicKeyBase64 = receiver.kemPublicKeyBase64,
+            plaintext = message.toByteArray(Charsets.UTF_8)
+        )
+        val (ok, decryptedBytes) = QuantumCryptoEngine.kemDecapsulateAndDecrypt(
+            recipientKemPrivateKeyBase64 = receiver.kemPrivateKeyBase64,
+            envelope = envelope
+        )
+        val t1 = System.nanoTime()
+        val decoded = if (ok) String(decryptedBytes, Charsets.UTF_8) else ""
+        val encapSize = android.util.Base64.decode(envelope.encapsulationBase64, android.util.Base64.NO_WRAP).size
+        val cipherSize = android.util.Base64.decode(envelope.ciphertextBase64, android.util.Base64.NO_WRAP).size
+
+        return KemHandshakeResult(
+            senderNodeName = sender.name,
+            receiverNodeName = receiver.name,
+            encapsulationBytes = encapSize,
+            ciphertextBytes = cipherSize,
+            sharedSecretSha3 = envelope.sharedSecretSha3,
+            decryptedVerified = ok && decoded == message,
+            durationMs = (t1 - t0) / 1_000_000.0,
+            samplePayloadEcho = decoded
+        )
+    }
+
+    @Serializable
+    private data class ExportNodeDto(
+        val id: String,
+        val name: String,
+        val role: String,
+        val sigAlgorithm: String,
+        val sigFingerprintSha3: String,
+        val kemFingerprintSha3: String
+    )
+
+    @Serializable
+    private data class ExportRecordDto(
+        val id: String,
+        val type: String,
+        val dataSource: String,
+        val subject: String,
+        val rowCount: Int,
+        val dataBytes: Long,
+        val contributionCredits: Long,
+        val payloadSha3: String,
+        val signerNodeId: String,
+        val pqcAlgorithm: String,
+        val signaturePrefix: String,
+        val merkleIndex: Int,
+        val timestampMillis: Long
+    )
+
+    @Serializable
+    private data class ExportBlockDto(
+        val index: Int,
+        val consensusRound: Long,
+        val selfParentHash: String,
+        val otherParentHash: String,
+        val merkleRoot: String,
+        val blockHash: String,
+        val proposerNodeId: String,
+        val kemEnvelopeDigest: String,
+        val quorumVotesCount: Int,
+        val consensusTimestampMillis: Long,
+        val records: List<ExportRecordDto>
+    )
+
+    @Serializable
+    private data class ExportSnapshotDto(
+        val ledgerProtocol: String,
+        val consensusModel: String,
+        val hashAlgorithm: String,
+        val kemStandard: String,
+        val exportedAtMillis: Long,
+        val validators: List<ExportNodeDto>,
+        val rounds: List<ExportBlockDto>
+    )
+
+    fun exportLedgerSnapshotJson(blocks: List<LedgerBlock>, nodes: List<ValidatorNode>): String {
+        val snapshot = ExportSnapshotDto(
+            ledgerProtocol = "DTRA-DLT Quantum-Resistant v3",
+            consensusModel = "Hedera-Style Gossip-About-Gossip + Virtual Voting BFT",
+            hashAlgorithm = "SHA3-256 + SHAKE-256",
+            kemStandard = "NIST FIPS 203 (ML-KEM-768)",
+            exportedAtMillis = System.currentTimeMillis(),
+            validators = nodes.map {
+                ExportNodeDto(
+                    id = it.id,
+                    name = it.name,
+                    role = it.role,
+                    sigAlgorithm = it.sigAlgorithm.displayName,
+                    sigFingerprintSha3 = it.sigFingerprint,
+                    kemFingerprintSha3 = it.kemFingerprint
+                )
+            },
+            rounds = blocks.sortedBy { it.index }.map { blk ->
+                ExportBlockDto(
+                    index = blk.index,
+                    consensusRound = blk.consensusRound,
+                    selfParentHash = blk.previousHash,
+                    otherParentHash = blk.otherParentHash,
+                    merkleRoot = blk.merkleRoot,
+                    blockHash = blk.blockHash,
+                    proposerNodeId = blk.proposerNodeId,
+                    kemEnvelopeDigest = blk.kemEnvelopeDigest,
+                    quorumVotesCount = blk.quorumVotes.size,
+                    consensusTimestampMillis = blk.consensusTimestampMillis,
+                    records = blk.records.map { rec ->
+                        ExportRecordDto(
+                            id = rec.id,
+                            type = rec.recordType.name,
+                            dataSource = rec.dataSource.displayName,
+                            subject = rec.subject,
+                            rowCount = rec.rowCount,
+                            dataBytes = rec.dataBytes,
+                            contributionCredits = rec.contributionCredits,
+                            payloadSha3 = rec.payloadSha3,
+                            signerNodeId = rec.signerNodeId,
+                            pqcAlgorithm = rec.pqcAlgorithm.displayName,
+                            signaturePrefix = rec.signatureBase64.take(48) + "...",
+                            merkleIndex = rec.merkleIndex,
+                            timestampMillis = rec.timestampMillis
+                        )
+                    }
+                )
+            }
+        )
+        return json.encodeToString(snapshot)
+    }
+}

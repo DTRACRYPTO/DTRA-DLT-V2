@@ -1,0 +1,58 @@
+package com.example.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "validators")
+data class ValidatorEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val role: String,
+    val isOnline: Boolean,
+    val sigAlgorithm: String,
+    val sigPublicKeyBase64: String,
+    val sigPrivateKeyBase64: String,
+    val sigFingerprint: String,
+    val kemPublicKeyBase64: String,
+    val kemPrivateKeyBase64: String,
+    val kemFingerprint: String
+)
+
+@Entity(tableName = "blocks")
+data class BlockEntity(
+    @PrimaryKey val index: Int,
+    val consensusRound: Long,
+    val previousHash: String,
+    val otherParentHash: String,
+    val merkleRoot: String,
+    val blockHash: String,
+    val proposerNodeId: String,
+    val proposerNodeName: String,
+    val quorumVotesJson: String,
+    val kemEnvelopeDigest: String,
+    val kemEncapsulationBytes: Int,
+    val timestampMillis: Long,
+    val consensusTimestampMillis: Long
+)
+
+@Entity(tableName = "records")
+data class RecordEntity(
+    @PrimaryKey val id: String,
+    val blockIndex: Int,
+    val recordType: String,
+    val dataSource: String,
+    val subject: String,
+    val payload: String,
+    val originalPayload: String?,
+    val payloadSha3: String,
+    val rowCount: Int,
+    val dataBytes: Long,
+    val contributionCredits: Long,
+    val sanitizedColumns: String,
+    val signerNodeId: String,
+    val signerNodeName: String,
+    val pqcAlgorithm: String,
+    val signatureBase64: String,
+    val timestampMillis: Long,
+    val merkleIndex: Int
+)

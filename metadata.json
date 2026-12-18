@@ -1,0 +1,6 @@
+{
+  "name": "DTRA Quantum",
+  "description": "Quantum-resistant distributed ledger workbench using NIST ML-DSA signatures, ML-KEM peer encapsulation, and SHA3-256 Merkle proofs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
