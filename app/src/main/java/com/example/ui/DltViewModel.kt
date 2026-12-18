@@ -1324,7 +1324,8 @@ class DltViewModel(
                         com.example.dlt.PaymentRail.BTC -> "Enter a valid 64-character hexadecimal Bitcoin transaction ID."
                         com.example.dlt.PaymentRail.ETH -> "Enter a valid Ethereum transaction hash starting with 0x (66 characters)."
                         com.example.dlt.PaymentRail.HBAR -> "Enter a valid Hedera transaction ID (e.g. 0.0.12345-1700000000-123456789)."
-                        com.example.dlt.PaymentRail.CARD -> "Hosted card checkout is verified directly by your payment processor."
+                        com.example.dlt.PaymentRail.CASH_APP -> "Cash App payments to \$Safeth are fulfilled manually once your note is confirmed."
+                        com.example.dlt.PaymentRail.CARD -> "MoonPay card checkout is verified directly by the payment provider."
                     },
                     purchaseFeedbackIsError = true
                 )

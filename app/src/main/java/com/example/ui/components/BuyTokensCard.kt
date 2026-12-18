@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
@@ -100,7 +101,7 @@ fun BuyTokensCard(
 ) {
     val context = LocalContext.current
     var selectedToken by remember { mutableStateOf(PurchasableToken.SAFETH_CASH) }
-    var selectedRail by remember { mutableStateOf(PaymentRail.BTC) }
+    var selectedRail by remember { mutableStateOf(PaymentRail.CASH_APP) }
     var usdAmountText by remember { mutableStateOf("25") }
     var txHashInput by remember { mutableStateOf("") }
 
@@ -259,6 +260,7 @@ fun BuyTokensCard(
             ) {
                 PaymentRail.entries.forEach { rail ->
                     val railIcon = when (rail) {
+                        PaymentRail.CASH_APP -> Icons.Filled.AttachMoney
                         PaymentRail.BTC -> Icons.Filled.CurrencyBitcoin
                         PaymentRail.HBAR -> Icons.Filled.AccountBalance
                         PaymentRail.ETH -> Icons.Filled.Security
@@ -278,7 +280,13 @@ fun BuyTokensCard(
                             )
                         },
                         label = {
-                            Text(if (rail == PaymentRail.CARD) "Debit / Credit" else "${rail.displayName} (${rail.ticker})")
+                            Text(
+                                when (rail) {
+                                    PaymentRail.CASH_APP -> "Cash App (${config.cashAppTag})"
+                                    PaymentRail.CARD -> "MoonPay (Card)"
+                                    else -> "${rail.displayName} (${rail.ticker})"
+                                }
+                            )
                         },
                         modifier = Modifier.testTag("buy_rail_chip_${rail.id}")
                     )
@@ -287,14 +295,20 @@ fun BuyTokensCard(
 
             // Rail-specific checkout panel
             val railConfigured = config.isRailConfigured(selectedRail)
-            if (selectedRail == PaymentRail.CARD) {
-                CardCheckoutSection(
+            when (selectedRail) {
+                PaymentRail.CASH_APP -> CashAppCheckoutSection(
+                    context = context,
+                    order = order,
+                    cashTag = config.cashAppTag,
+                    onNewOrderId = onNewOrderId,
+                    onOpenCashApp = { url -> openSafeHttpsUrl(context, url) }
+                )
+                PaymentRail.CARD -> CardCheckoutSection(
                     order = order,
                     isConfigured = railConfigured,
                     onOpenCheckout = { url -> openSafeHttpsUrl(context, url) }
                 )
-            } else {
-                DirectCryptoCheckoutSection(
+                else -> DirectCryptoCheckoutSection(
                     context = context,
                     order = order,
                     rail = selectedRail,
@@ -569,7 +583,7 @@ private fun DirectCryptoCheckoutSection(
                             PaymentRail.BTC -> "Bitcoin TXID (64 hex chars)"
                             PaymentRail.HBAR -> "Hedera TX ID (e.g. 0.0.123-1700000000-000000)"
                             PaymentRail.ETH -> "Ethereum TX Hash (0x...)"
-                            PaymentRail.CARD -> "Transaction ID"
+                            PaymentRail.CASH_APP, PaymentRail.CARD -> "Transaction ID"
                         }
                     )
                 },
@@ -627,6 +641,128 @@ private fun DirectCryptoCheckoutSection(
 }
 
 @Composable
+private fun CashAppCheckoutSection(
+    context: Context,
+    order: TokenPurchaseOrder,
+    cashTag: String,
+    onNewOrderId: () -> Unit,
+    onOpenCashApp: (String) -> Unit
+) {
+    val noteText = order.cashAppPaymentNote.orEmpty()
+    val usdDisplay = if (order.usdAmount > 0.0) String.format(Locale.US, "\$%.2f", order.usdAmount) else "\$0.00"
+    val estTokens = String.format(Locale.US, "%.2f %s", order.estimatedTokenAmount, order.targetToken.symbol)
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("buy_cashapp_section")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusPill(
+                    text = "DIRECT FIAT • MANUAL SEND",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+                Text(
+                    text = "Send $usdDisplay USD",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = QuantumTeal,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                text = "Send $usdDisplay via Cash App to $cashTag for est. $estTokens. You MUST paste the required payment note below containing your full DTRA token address so Safeth Ministries can send your tokens manually.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            CopyableValueRow(
+                label = "Safeth Ministries Cash App Tag",
+                value = cashTag,
+                copyTag = "buy_copy_cashapp_tag_button",
+                copyLabel = "Copy Cash App tag",
+                onCopy = { copyToClipboard(context, "Cash App Tag", cashTag) }
+            )
+
+            CopyableValueRow(
+                label = "REQUIRED Cash App Payment Note (includes your token address)",
+                value = noteText,
+                copyTag = "buy_copy_cashapp_note_button",
+                copyLabel = "Copy required payment note with your token address",
+                onCopy = { copyToClipboard(context, "Cash App Payment Note", noteText) }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        copyToClipboard(context, "Cash App Note (paste in Cash App)", noteText)
+                        order.cashAppPayUrl?.let(onOpenCashApp)
+                    },
+                    enabled = order.usdAmount > 0.0 && order.cashAppPayUrl != null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("buy_open_cashapp_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copy Note & Open Cash App")
+                }
+                TextButton(
+                    onClick = onNewOrderId,
+                    modifier = Modifier.testTag("buy_cashapp_new_ref_button")
+                ) {
+                    Text("New Ref")
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val bundle = "Cash App: $cashTag\nAmount: $usdDisplay USD\nToken: ${order.targetToken.displayName} (est. $estTokens)\nREQUIRED Note: $noteText"
+                    copyToClipboard(context, "Cash App Payment Instructions", bundle)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("buy_copy_cashapp_bundle_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Copy Full Cash App Instructions")
+            }
+
+            Text(
+                text = "Manual fulfillment: tokens are sent directly to the DTRA address in your Cash App note after payment is received—never auto-credited inside the app.",
+                style = MaterialTheme.typography.labelSmall,
+                color = AmberWarning
+            )
+        }
+    }
+}
+
+@Composable
 private fun CardCheckoutSection(
     order: TokenPurchaseOrder,
     isConfigured: Boolean,
@@ -657,13 +793,13 @@ private fun CardCheckoutSection(
                     tint = if (isConfigured) QuantumTeal else AmberWarning
                 )
                 Text(
-                    text = if (isConfigured) "Secure Hosted Guest Card Checkout" else "Debit / Credit requires a licensed processor",
+                    text = if (isConfigured) "MoonPay Hosted Guest Checkout" else "MoonPay card checkout not configured yet",
                     style = MaterialTheme.typography.titleSmall,
                     color = if (isConfigured) QuantumTeal else AmberWarning
                 )
             }
             Text(
-                text = "For your security and payment compliance, this app never asks for or stores raw debit/credit card numbers directly. Once Safeth Ministries connects a PCI-compliant guest checkout link (such as Stripe Crypto Onramp, MoonPay, Transak, or Ramp), users can pay by card in their browser without creating an extra app account.",
+                text = "For your security and payment compliance, this app never asks for or stores raw debit/credit card numbers directly. Once Safeth Ministries connects a MoonPay hosted checkout link (or another licensed PCI-compliant processor), users can pay by debit/credit card in their browser without creating an extra app account.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -681,11 +817,11 @@ private fun CardCheckoutSection(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Secure Card Checkout")
+                    Text("Open MoonPay Checkout")
                 }
             } else {
                 Text(
-                    text = "Operator setup: Add FIAT_ONRAMP_CHECKOUT_URL (HTTPS only) in the AI Studio Secrets panel.",
+                    text = "Operator setup: Add your MoonPay checkout URL to FIAT_ONRAMP_CHECKOUT_URL (HTTPS only) in the AI Studio Secrets panel. You can accept Cash App (\$Safeth) right now.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

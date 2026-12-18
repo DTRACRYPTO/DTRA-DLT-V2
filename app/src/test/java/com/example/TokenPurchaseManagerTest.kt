@@ -131,6 +131,32 @@ class TokenPurchaseManagerTest {
     }
 
     @Test
+    fun cashApp_validationNoteAndOrderLink_requireFullWalletAddress() {
+        assertTrue(TokenPurchaseManager.isValidCashAppTag("\$Safeth"))
+        assertFalse(TokenPurchaseManager.isValidCashAppTag("Safeth"))
+        assertFalse(TokenPurchaseManager.isValidCashAppTag("\$Safeth/../../bad"))
+        assertFalse(TokenPurchaseManager.isValidCashAppTag("\$"))
+
+        val buyerWallet = "dtra-pq1fullbuyeraddress987654"
+        val order = TokenPurchaseManager.buildOrder(
+            token = PurchasableToken.SAFETH_TOKEN,
+            rail = PaymentRail.CASH_APP,
+            usdAmount = 25.0,
+            buyerWalletAddress = buyerWallet,
+            config = TreasuryPurchaseConfig(),
+            quotes = LiveSpotQuotes(),
+            orderId = "CAFE1234"
+        )
+        assertEquals("\$Safeth", order.recipientAddress)
+        assertEquals("https://cash.app/\$Safeth/25.00", order.cashAppPayUrl)
+        assertNotNull(order.cashAppPaymentNote)
+        assertTrue(order.cashAppPaymentNote!!.contains(buyerWallet))
+        assertTrue(order.cashAppPaymentNote!!.contains("SFT"))
+        assertTrue(order.cashAppPaymentNote!!.contains("CAFE1234"))
+        assertEquals(100.0, order.estimatedTokenAmount, 0.0001)
+    }
+
+    @Test
     fun verifyOnChainPayment_returnsConfigMissingWhenTreasuryEmpty() = runTest {
         val result = TokenPurchaseManager.verifyOnChainPayment(
             rail = PaymentRail.BTC,

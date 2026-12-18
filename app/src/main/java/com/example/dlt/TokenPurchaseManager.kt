@@ -45,13 +45,15 @@ enum class PaymentRail(
     val secretKeyName: String,
     val supportsDirectWallet: Boolean
 ) {
+    CASH_APP("cashapp", "Cash App", "USD", "SAFETH_CASHAPP_TAG", false),
     BTC("btc", "Bitcoin", "BTC", "SAFETH_TREASURY_BTC_ADDRESS", true),
     HBAR("hbar", "Hedera", "HBAR", "SAFETH_TREASURY_HBAR_ACCOUNT_ID", true),
     ETH("eth", "Ethereum", "ETH", "SAFETH_TREASURY_ETH_ADDRESS", true),
-    CARD("card", "Debit / Credit", "USD", "FIAT_ONRAMP_CHECKOUT_URL", false)
+    CARD("card", "MoonPay Card", "USD", "FIAT_ONRAMP_CHECKOUT_URL", false)
 }
 
 data class TreasuryPurchaseConfig(
+    val cashAppTag: String = TokenPurchaseManager.DEFAULT_SAFETH_CASHAPP_TAG,
     val btcAddress: String = "",
     val hbarAccountId: String = "",
     val ethAddress: String = "",
@@ -59,6 +61,7 @@ data class TreasuryPurchaseConfig(
     val fiatCheckoutUrl: String = ""
 ) {
     fun addressFor(rail: PaymentRail): String = when (rail) {
+        PaymentRail.CASH_APP -> cashAppTag
         PaymentRail.BTC -> btcAddress
         PaymentRail.HBAR -> hbarAccountId
         PaymentRail.ETH -> ethAddress
@@ -66,6 +69,7 @@ data class TreasuryPurchaseConfig(
     }
 
     fun isRailConfigured(rail: PaymentRail): Boolean = when (rail) {
+        PaymentRail.CASH_APP -> TokenPurchaseManager.isValidCashAppTag(cashAppTag)
         PaymentRail.BTC -> TokenPurchaseManager.isValidBtcAddress(btcAddress)
         PaymentRail.HBAR -> TokenPurchaseManager.isValidHederaAccountId(hbarAccountId)
         PaymentRail.ETH -> TokenPurchaseManager.isValidEthAddress(ethAddress)
@@ -76,6 +80,7 @@ data class TreasuryPurchaseConfig(
 
     companion object {
         fun fromBuildConfig(): TreasuryPurchaseConfig = TreasuryPurchaseConfig(
+            cashAppTag = TokenPurchaseManager.DEFAULT_SAFETH_CASHAPP_TAG,
             btcAddress = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_BTC_ADDRESS),
             hbarAccountId = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_HBAR_ACCOUNT_ID),
             ethAddress = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_ETH_ADDRESS),
@@ -92,6 +97,7 @@ data class LiveSpotQuotes(
     val updatedAtMillis: Long = 0L
 ) {
     fun priceFor(rail: PaymentRail): Double? = when (rail) {
+        PaymentRail.CASH_APP -> 1.0
         PaymentRail.BTC -> btcUsd
         PaymentRail.HBAR -> hbarUsd
         PaymentRail.ETH -> ethUsd
@@ -109,7 +115,9 @@ data class TokenPurchaseOrder(
     val nativeAmountText: String?,
     val recipientAddress: String,
     val paymentUri: String?,
-    val hostedCheckoutUrl: String?
+    val hostedCheckoutUrl: String?,
+    val cashAppPaymentNote: String? = null,
+    val cashAppPayUrl: String? = null
 )
 
 sealed interface OnChainVerificationResult {
@@ -138,6 +146,8 @@ sealed interface OnChainVerificationResult {
 
 object TokenPurchaseManager {
 
+    const val DEFAULT_SAFETH_CASHAPP_TAG = "\$Safeth"
+
     private const val MAX_HTTP_RESPONSE_BYTES = 1_048_576
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 10_000
@@ -145,6 +155,7 @@ object TokenPurchaseManager {
     private val json = Json { ignoreUnknownKeys = true }
     private val secureRandom = SecureRandom()
 
+    private val cashAppTagRegex = Regex("^\\$[A-Za-z][A-Za-z0-9_]{0,19}$")
     private val btcBech32Regex = Regex("^bc1[ac-hj-np-z02-9]{25,87}$")
     private val btcBase58Regex = Regex("^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$")
     private val hederaAccountRegex = Regex("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,12}$")
@@ -172,6 +183,9 @@ object TokenPurchaseManager {
         }
         return cleaned
     }
+
+    fun isValidCashAppTag(tag: String): Boolean =
+        cashAppTagRegex.matches(tag.trim())
 
     fun isValidBtcAddress(address: String): Boolean {
         val trimmed = address.trim()
@@ -201,7 +215,7 @@ object TokenPurchaseManager {
             PaymentRail.BTC -> btcTxRegex.matches(trimmed)
             PaymentRail.ETH -> ethTxRegex.matches(trimmed)
             PaymentRail.HBAR -> hederaTxRegex.matches(trimmed)
-            PaymentRail.CARD -> false
+            PaymentRail.CASH_APP, PaymentRail.CARD -> false
         }
     }
 
@@ -211,7 +225,7 @@ object TokenPurchaseManager {
             PaymentRail.BTC -> if (btcTxRegex.matches(trimmed)) trimmed.lowercase(Locale.US) else null
             PaymentRail.ETH -> if (ethTxRegex.matches(trimmed)) trimmed.lowercase(Locale.US) else null
             PaymentRail.HBAR -> normalizeHederaTxIdForMirrorNode(trimmed)
-            PaymentRail.CARD -> null
+            PaymentRail.CASH_APP, PaymentRail.CARD -> null
         }
     }
 
@@ -234,6 +248,28 @@ object TokenPurchaseManager {
         val cleanId = orderId.trim().uppercase(Locale.US).filter { it.isLetterOrDigit() }.take(12)
         val walletTail = buyerWalletAddress.trim().removePrefix("dtra-pq1").take(10)
         return "DTRA-$cleanId-$walletTail"
+    }
+
+    fun buildCashAppNote(
+        orderId: String,
+        buyerWalletAddress: String,
+        token: PurchasableToken
+    ): String {
+        val cleanId = orderId.trim().uppercase(Locale.US).filter { it.isLetterOrDigit() }.take(12)
+        val cleanWallet = buyerWalletAddress.trim().replace("\n", " ").take(80)
+        return "DTRA-$cleanId | ${token.symbol} | $cleanWallet"
+    }
+
+    fun buildCashAppPaymentUrl(cashTag: String, usdAmount: Double): String? {
+        val cleanTag = cashTag.trim()
+        if (!isValidCashAppTag(cleanTag)) return null
+        val url = if (usdAmount.isFinite() && usdAmount > 0.0) {
+            val formatted = String.format(Locale.US, "%.2f", usdAmount)
+            "https://cash.app/$cleanTag/$formatted"
+        } else {
+            "https://cash.app/$cleanTag"
+        }
+        return if (isValidHttpsUrl(url)) url else null
     }
 
     fun buildOrder(
@@ -262,6 +298,12 @@ object TokenPurchaseManager {
         } else {
             null
         }
+        val cashAppNote = if (rail == PaymentRail.CASH_APP) {
+            buildCashAppNote(orderId, buyerWalletAddress, token)
+        } else null
+        val cashAppUrl = if (rail == PaymentRail.CASH_APP && config.isRailConfigured(PaymentRail.CASH_APP)) {
+            buildCashAppPaymentUrl(config.cashAppTag, safeUsd)
+        } else null
         val order = TokenPurchaseOrder(
             orderId = orderId,
             orderMemo = memo,
@@ -272,7 +314,9 @@ object TokenPurchaseManager {
             nativeAmountText = nativeAmountText,
             recipientAddress = recipient,
             paymentUri = paymentUri,
-            hostedCheckoutUrl = null
+            hostedCheckoutUrl = null,
+            cashAppPaymentNote = cashAppNote,
+            cashAppPayUrl = cashAppUrl
         )
         val checkoutUrl = if (rail == PaymentRail.CARD && config.isRailConfigured(PaymentRail.CARD)) {
             buildHostedCardCheckoutUrl(config.fiatCheckoutUrl, order, buyerWalletAddress)
@@ -315,7 +359,7 @@ object TokenPurchaseManager {
                     "ethereum:$trimmed@1"
                 }
             }
-            PaymentRail.HBAR, PaymentRail.CARD -> null
+            PaymentRail.HBAR, PaymentRail.CASH_APP, PaymentRail.CARD -> null
         }
     }
 
@@ -343,7 +387,7 @@ object TokenPurchaseManager {
             PaymentRail.BTC -> "https://blockstream.info/tx/$normalized"
             PaymentRail.HBAR -> "https://hashscan.io/mainnet/transaction/$normalized"
             PaymentRail.ETH -> "https://etherscan.io/tx/$normalized"
-            PaymentRail.CARD -> null
+            PaymentRail.CASH_APP, PaymentRail.CARD -> null
         }
     }
 
@@ -398,6 +442,7 @@ object TokenPurchaseManager {
                     PaymentRail.BTC -> "Enter a valid 64-character hexadecimal Bitcoin transaction ID."
                     PaymentRail.ETH -> "Enter a valid Ethereum transaction hash starting with 0x (66 characters)."
                     PaymentRail.HBAR -> "Enter a valid Hedera transaction ID (e.g., 0.0.12345-1700000000-123456789)."
+                    PaymentRail.CASH_APP -> "Cash App payments are fulfilled manually after confirming your note."
                     PaymentRail.CARD -> "Unsupported rail."
                 }
             )
@@ -434,7 +479,7 @@ object TokenPurchaseManager {
                     )
                     parseEthereumTxJson(receiptBody, txBody, normalizedTx, recipient, explorerUrl)
                 }
-                PaymentRail.CARD -> OnChainVerificationResult.InvalidInput("Unsupported rail.")
+                PaymentRail.CASH_APP, PaymentRail.CARD -> OnChainVerificationResult.InvalidInput("Unsupported rail.")
             }
         } catch (e: HttpNotFoundException) {
             OnChainVerificationResult.PendingConfirmation(

@@ -19,7 +19,7 @@
     <string name="auth_title">DTRA Quantum DLT</string>
     <string name="auth_subtitle">Sign in to join the shared 4-node-per-phone post-quantum network, Product NFT marketplace, and tracking+feedback escrow ledger. © Safeth Ministries</string>
     <string name="buy_tokens_title">Buy Tokens Directly</string>
-    <string name="buy_tokens_subtitle">Direct BTC, Hedera (HBAR) &amp; Ethereum (ETH) wallet checkout — no extra service signup. Optional hosted card checkout.</string>
+    <string name="buy_tokens_subtitle">Pay directly via Cash App ($Safeth), BTC, Hedera (HBAR), Ethereum (ETH) — or MoonPay hosted card checkout.</string>
     <string name="buy_refresh_rates_cd">Refresh live crypto exchange rates</string>
     <string name="buy_step_select_token">1. Choose Token</string>
     <string name="buy_step_select_rail">2. Choose Payment Method</string>
