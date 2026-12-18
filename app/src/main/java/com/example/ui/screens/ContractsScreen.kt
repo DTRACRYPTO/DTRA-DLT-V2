@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,35 +17,45 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.ContractCallKind
 import com.example.dlt.ContractExecutionEvent
-import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraDeployedContract
 import com.example.dlt.LearnedDefenseRule
+import com.example.dlt.ProductCategory
 import com.example.ui.DltUiState
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
@@ -63,8 +74,9 @@ import com.example.ui.theme.QuantumTealContainer
 @Composable
 fun ContractsScreen(
     uiState: DltUiState,
+    onLaunchAllContracts: () -> Unit,
     onExecuteCall: (ContractCallKind) -> Unit,
-    onIssueDappCertificate: (DataSourcePlatform) -> Unit,
+    onMintProductNft: (category: String, title: String) -> Unit,
     onResetBaseline: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,6 +87,8 @@ fun ContractsScreen(
         contract.globalThreatScore >= 25 -> AmberWarning
         else -> EmeraldVerified
     }
+    var selectedCategory by remember { mutableStateOf(ProductCategory.ELECTRONICS.displayName) }
+    var productTitle by remember { mutableStateOf("") }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -90,14 +104,69 @@ fun ContractsScreen(
             item {
                 Column {
                     Text(
-                        text = "Hedera Smart Contracts",
+                        text = "DTRA Smart Contracts",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "Exploit-resistant HSCS execution & self-learning threat defense",
+                        text = "DAG-style Market, Tracking Escrow & CSV-to-SAFETH suite • $COPYRIGHT_SAFETH_MINISTRIES",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.55f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Deployed DTRA-DLT Contracts",
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = COPYRIGHT_SAFETH_MINISTRIES,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmeraldVerified
+                                )
+                            }
+                            StatusPill(
+                                text = "${contract.deployedContracts.size} LIVE",
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldVerified
+                            )
+                        }
+
+                        contract.deployedContracts.forEach { deployed ->
+                            DeployedContractCard(deployed)
+                        }
+
+                        Button(
+                            onClick = onLaunchAllContracts,
+                            enabled = !uiState.isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = QuantumTeal,
+                                contentColor = ObsidianBg
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("launch_dtra_contracts_button")
+                        ) {
+                            Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Launch / Upgrade All 3 Contracts on DTRA-DLT")
+                        }
+                    }
                 }
             }
 
@@ -117,7 +186,8 @@ fun ContractsScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Security,
@@ -126,11 +196,11 @@ fun ContractsScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "${contract.contractName} • ${contract.legacyTokenAnchor}",
+                                        text = contract.contractName,
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
-                                        text = "Contract ID ${contract.contractAddress}",
+                                        text = "${contract.contractAddress} • ${contract.copyrightNotice}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -218,11 +288,11 @@ fun ContractsScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Exploit & Threat Probe Lab",
+                                    text = "Smart Contract Execution & Threat Lab",
                                     style = MaterialTheme.typography.titleLarge
                                 )
                                 Text(
-                                    text = "Simulate real attacks to watch guards block exploits and tighten rules",
+                                    text = "Execute Market/Escrow/CSV calls or simulate attacks to tighten guards",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -249,7 +319,8 @@ fun ContractsScreen(
                                     Text(
                                         text = kind.displayName,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     Text(
                                         text = if (isAttack) "PROBE" else "EXECUTE",
@@ -272,21 +343,51 @@ fun ContractsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "dApp RPC & PQC NFT Minting",
+                            text = "Product NFT Contract Minting",
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "Endpoint: ${contract.dappRpcEndpoint} • Mints transferable SHA3 + ML-DSA Dataset NFTs",
+                            text = "All NFTs represent verified Products (Books, Electronics, Games, TVs). Minted via ${contract.dappRpcEndpoint} • $COPYRIGHT_SAFETH_MINISTRIES.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ProductCategory.entries.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat.displayName,
+                                    onClick = { selectedCategory = cat.displayName },
+                                    label = { Text(cat.displayName) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = productTitle,
+                            onValueChange = { productTitle = it },
+                            label = { Text("Product Name (e.g. Nintendo Switch OLED)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("contract_product_title_input")
+                        )
                         Button(
-                            onClick = { onIssueDappCertificate(uiState.selectedPlatform) },
+                            onClick = {
+                                onMintProductNft(
+                                    selectedCategory,
+                                    productTitle.ifBlank { "$selectedCategory Certified Product" }
+                                )
+                                productTitle = ""
+                            },
+                            enabled = !uiState.isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("issue_dapp_certificate_button")
                         ) {
-                            Text("dApp RPC: Mint ${uiState.selectedPlatform.displayName} Dataset NFT")
+                            Text("Mint $selectedCategory Product NFT")
                         }
                         contract.mintedNfts.take(4).forEach { nft ->
                             DappNftRow(nft)
@@ -336,6 +437,52 @@ fun ContractsScreen(
             items(contract.executionLog, key = { it.id }) { evt ->
                 ContractEventCard(evt)
             }
+        }
+    }
+}
+
+@Composable
+private fun DeployedContractCard(deployed: DtraDeployedContract) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = deployed.contractName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = QuantumTeal
+                )
+                StatusPill(
+                    text = "ROUND #${deployed.launchRound}",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+            }
+            Text(
+                text = "${deployed.module.title} • ${deployed.contractAddress}",
+                style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                text = deployed.module.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            MonospaceFieldRow(
+                "Bytecode SHA3 • Copyright",
+                "${deployed.bytecodeSha3.take(14)}... • ${deployed.copyrightOwner}"
+            )
         }
     }
 }
@@ -461,18 +608,21 @@ private fun DappNftRow(nft: DtraDataNft) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${nft.tokenId} (${nft.platform.displayName})",
+                    text = "${nft.tokenId} • ${nft.title}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = QuantumTeal
+                    color = QuantumTeal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 StatusPill(
-                    text = "${nft.rowCount} ROWS",
+                    text = nft.productCategory,
                     containerColor = EmeraldContainer,
                     contentColor = EmeraldVerified
                 )
             }
             Text(
-                text = "Owner: ${nft.ownerAddress} • ${nft.pqcSignaturePrefix}",
+                text = "${nft.copyrightNotice} • Owner: ${nft.ownerAddress}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

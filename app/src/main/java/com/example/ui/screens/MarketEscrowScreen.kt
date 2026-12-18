@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -35,9 +37,13 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NoPhotography
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
@@ -55,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,10 +79,12 @@ import androidx.compose.ui.unit.dp
 import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.SealedNftImage
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
 import com.example.ui.components.MonospaceFieldRow
@@ -98,17 +107,24 @@ private enum class MarketSubTab { BROWSE, ESCROWS, SELL }
 fun MarketEscrowScreen(
     uiState: DltUiState,
     onCaptureItemPhoto: (File) -> Unit,
+    onUploadItemPhoto: (Uri) -> Unit,
     onCreateListing: (title: String, description: String, category: String, priceText: String) -> Unit,
     onBuyWithEscrow: (MarketplaceItem) -> Unit,
-    onMarkDelivered: (String) -> Unit,
-    onApproveAndReleaseWithPgp: (String) -> Unit,
+    onUpdateTracking: (escrowId: String, carrier: String, trackingNumber: String, isDelivered: Boolean) -> Unit,
+    onSubmitFeedback: (escrowId: String, isPositive: Boolean, stars: Int, comment: String) -> Unit,
     onRefundEscrow: (String) -> Unit,
     onRegeneratePgpKey: () -> Unit,
     onInspectNft: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var activeTab by remember { mutableStateOf(MarketSubTab.BROWSE) }
+    var selectedCategoryFilter by remember { mutableStateOf("All") }
     var showPgpKeyDialog by remember { mutableStateOf(false) }
+
+    val filteredListings = remember(uiState.marketplaceItems, selectedCategoryFilter) {
+        if (selectedCategoryFilter == "All") uiState.marketplaceItems
+        else uiState.marketplaceItems.filter { it.category.equals(selectedCategoryFilter, ignoreCase = true) }
+    }
 
     if (showPgpKeyDialog && uiState.userPgpKey != null) {
         PgpKeyInspectorDialog(
@@ -137,11 +153,11 @@ fun MarketEscrowScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "P2P Marketplace & Escrow",
+                            text = "Product Marketplace & Escrow",
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text(
-                            text = "Bitcoin-style 2-of-3 HTLC escrow • Buyer PGP-style approval keys",
+                            text = "Held on hold until tracking DELIVERED & Positive Feedback • $COPYRIGHT_SAFETH_MINISTRIES",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -175,7 +191,7 @@ fun MarketEscrowScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Available SAFETH", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Available SAFETH Cash", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = formatSafeth(uiState.availableSafethMicro),
                                 style = MaterialTheme.typography.titleMedium,
@@ -187,7 +203,7 @@ fun MarketEscrowScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Locked in Escrow", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Escrow On Hold", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = formatSafeth(uiState.lockedInEscrowMicro),
                                 style = MaterialTheme.typography.labelLarge,
@@ -211,7 +227,7 @@ fun MarketEscrowScreen(
                     FilterChip(
                         selected = activeTab == MarketSubTab.BROWSE,
                         onClick = { activeTab = MarketSubTab.BROWSE },
-                        label = { Text("Listings (${uiState.marketplaceItems.size})") },
+                        label = { Text("Products (${uiState.marketplaceItems.size})") },
                         leadingIcon = {
                             Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
@@ -229,7 +245,7 @@ fun MarketEscrowScreen(
                     FilterChip(
                         selected = activeTab == MarketSubTab.SELL,
                         onClick = { activeTab = MarketSubTab.SELL },
-                        label = { Text("Sell Item") },
+                        label = { Text("Sell Product") },
                         leadingIcon = {
                             Icon(Icons.Filled.AddBusiness, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
@@ -240,16 +256,50 @@ fun MarketEscrowScreen(
 
             when (activeTab) {
                 MarketSubTab.BROWSE -> {
-                    items(uiState.marketplaceItems, key = { it.id }) { item ->
-                        MarketplaceListingCard(
-                            item = item,
-                            isBusy = uiState.isBusy,
-                            onInspectNft = { onInspectNft(item.nftTokenId) },
-                            onBuyWithEscrow = {
-                                onBuyWithEscrow(item)
-                                activeTab = MarketSubTab.ESCROWS
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val filterCats = listOf("All") + ProductCategory.entries.map { it.displayName }
+                            filterCats.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedCategoryFilter == cat,
+                                    onClick = { selectedCategoryFilter = cat },
+                                    label = { Text(cat) },
+                                    modifier = Modifier.testTag("filter_cat_${cat.lowercase()}")
+                                )
                             }
-                        )
+                        }
+                    }
+
+                    if (filteredListings.isEmpty()) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Text(
+                                    text = "No products listed in $selectedCategoryFilter yet. Tap 'Sell Product' to upload a photo & mint a Product NFT.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(20.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredListings, key = { it.id }) { item ->
+                            MarketplaceListingCard(
+                                item = item,
+                                isBusy = uiState.isBusy,
+                                onInspectNft = { onInspectNft(item.nftTokenId) },
+                                onBuyWithEscrow = {
+                                    onBuyWithEscrow(item)
+                                    activeTab = MarketSubTab.ESCROWS
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -274,7 +324,7 @@ fun MarketEscrowScreen(
                                     )
                                     Text("No active escrow contracts", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        text = "Buy any marketplace listing to lock SAFETH into a 2-of-3 Bitcoin-style HTLC escrow, then approve release with your PGP key to claim the bundled Image NFT.",
+                                        text = "Buy any product to lock SAFETH Cash on hold in DtraEscrowTrackFeedbackV1. Funds stay locked until tracking confirms package DELIVERED and Buyer submits Positive Feedback + PGP release.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -287,8 +337,12 @@ fun MarketEscrowScreen(
                                 escrow = escrow,
                                 isBusy = uiState.isBusy,
                                 onInspectNft = { onInspectNft(escrow.nftTokenId) },
-                                onMarkDelivered = { onMarkDelivered(escrow.id) },
-                                onApproveAndRelease = { onApproveAndReleaseWithPgp(escrow.id) },
+                                onUpdateTracking = { carrier, trackingNum, delivered ->
+                                    onUpdateTracking(escrow.id, carrier, trackingNum, delivered)
+                                },
+                                onSubmitFeedback = { isPositive, stars, comment ->
+                                    onSubmitFeedback(escrow.id, isPositive, stars, comment)
+                                },
                                 onRefund = { onRefundEscrow(escrow.id) }
                             )
                         }
@@ -301,6 +355,7 @@ fun MarketEscrowScreen(
                             isBusy = uiState.isBusy,
                             capturedItemImage = uiState.capturedItemImage,
                             onCaptureItemPhoto = onCaptureItemPhoto,
+                            onUploadItemPhoto = onUploadItemPhoto,
                             onCreateListing = { title, desc, cat, price ->
                                 onCreateListing(title, desc, cat, price)
                                 activeTab = MarketSubTab.BROWSE
@@ -362,7 +417,6 @@ private fun MarketplaceListingCard(
                 )
             }
 
-            // Shielded preview — crisp Image NFT only unlocks inside FLAG_SECURE ProtectedImageNftDialog
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -418,7 +472,7 @@ private fun MarketplaceListingCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Tap to view Item Image NFT (FLAG_SECURE Vault)",
+                            text = "Tap to view Product Image NFT (${item.copyrightNotice})",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White
                         )
@@ -432,7 +486,8 @@ private fun MarketplaceListingCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            MonospaceFieldRow("Included Image NFT", item.nftTokenId)
+            MonospaceFieldRow("Product Image NFT", item.nftTokenId)
+            MonospaceFieldRow("Copyright", item.copyrightNotice)
             MonospaceFieldRow("Seller PGP Key", item.sellerPgpKeyId)
             MonospaceFieldRow("Escrow Price", formatSafeth(item.priceMicroSafeth))
 
@@ -447,7 +502,7 @@ private fun MarketplaceListingCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     if (item.status == ListingStatus.AVAILABLE) {
-                        "Buy + Claim Image NFT (${formatSafeth(item.priceMicroSafeth)})"
+                        "Buy in Escrow (${formatSafeth(item.priceMicroSafeth)})"
                     } else {
                         item.status.label
                     }
@@ -462,12 +517,23 @@ private fun EscrowContractCard(
     escrow: EscrowTransaction,
     isBusy: Boolean,
     onInspectNft: () -> Unit,
-    onMarkDelivered: () -> Unit,
-    onApproveAndRelease: () -> Unit,
+    onUpdateTracking: (carrier: String, trackingNumber: String, isDelivered: Boolean) -> Unit,
+    onSubmitFeedback: (isPositive: Boolean, stars: Int, comment: String) -> Unit,
     onRefund: () -> Unit
 ) {
     var showArmoredApproval by remember(escrow.id) { mutableStateOf(false) }
+    var carrierInput by remember(escrow.id, escrow.trackingCarrier) {
+        mutableStateOf(escrow.trackingCarrier.ifBlank { "UPS" })
+    }
+    var trackingNumInput by remember(escrow.id, escrow.trackingNumber) {
+        mutableStateOf(escrow.trackingNumber.ifBlank { "1Z999AA101${escrow.id.takeLast(4).uppercase()}" })
+    }
+    var selectedStars by remember(escrow.id) { mutableIntStateOf(5) }
+    var feedbackComment by remember(escrow.id) {
+        mutableStateOf("Product arrived as described in great condition.")
+    }
 
+    val carriers = listOf("UPS", "FedEx", "USPS", "DHL")
     val statusColor = when (escrow.status) {
         EscrowStatus.FUNDED_LOCKED -> AmberContainer to AmberWarning
         EscrowStatus.DELIVERED_AWAITING_PGP -> LatticeCyanContainer to LatticeCyan
@@ -509,16 +575,22 @@ private fun EscrowContractCard(
             }
 
             MonospaceFieldRow(
-                "Bundled Image NFT",
+                "Bundled Product NFT",
                 if (escrow.status == EscrowStatus.RELEASED_SETTLED) {
                     "${escrow.nftTokenId} • Owned by Buyer"
                 } else {
-                    "${escrow.nftTokenId} • Auto-Transfers on PGP"
+                    "${escrow.nftTokenId} • Held Until Positive Feedback"
                 }
             )
-            MonospaceFieldRow("Buyer PGP Key", escrow.buyerPgpKeyId)
-            MonospaceFieldRow("Seller PGP Key", escrow.sellerPgpKeyId)
-            MonospaceFieldRow("2-of-3 Arbitrator", escrow.arbitratorNodeName)
+            MonospaceFieldRow(
+                "Package Tracking",
+                if (escrow.trackingNumber.isBlank()) {
+                    "Awaiting Carrier Tracking"
+                } else {
+                    "${escrow.trackingCarrier} #${escrow.trackingNumber} (${escrow.trackingStatus})"
+                }
+            )
+            MonospaceFieldRow("Buyer / Seller PGP", "${escrow.buyerPgpKeyId.take(10)} / ${escrow.sellerPgpKeyId.take(10)}")
             MonospaceFieldRow("HTLC SHA3 Lock", escrow.htlcHashLockSha3.take(20) + "...")
 
             OutlinedButton(
@@ -529,52 +601,186 @@ private fun EscrowContractCard(
             ) {
                 Icon(Icons.Filled.NoPhotography, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Inspect Protected Image NFT (${escrow.nftTokenId})")
+                Text("Inspect Product Image NFT (${escrow.nftTokenId})")
             }
 
             if (escrow.status == EscrowStatus.FUNDED_LOCKED) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
-                    Button(
-                        onClick = onMarkDelivered,
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("escrow_deliver_${escrow.id}")
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Seller Delivered", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = onRefund,
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("escrow_refund_${escrow.id}")
-                    ) {
-                        Text("Timelock Refund", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = "Step 1: Shipment Tracking (Escrow On Hold)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AmberWarning
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            carriers.forEach { c ->
+                                FilterChip(
+                                    selected = carrierInput == c,
+                                    onClick = { carrierInput = c },
+                                    label = { Text(c) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = trackingNumInput,
+                            onValueChange = { trackingNumInput = it },
+                            label = { Text("Tracking Number") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("escrow_tracking_input_${escrow.id}")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onUpdateTracking(carrierInput, trackingNumInput, false) },
+                                enabled = !isBusy && trackingNumInput.trim().length >= 4,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("escrow_in_transit_${escrow.id}")
+                            ) {
+                                Text("Save In Transit", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Button(
+                                onClick = { onUpdateTracking(carrierInput, trackingNumInput, true) },
+                                enabled = !isBusy && trackingNumInput.trim().length >= 4,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("escrow_deliver_${escrow.id}")
+                            ) {
+                                Icon(Icons.Filled.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Mark Delivered", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
 
-            if (escrow.status == EscrowStatus.FUNDED_LOCKED || escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP) {
-                Button(
-                    onClick = onApproveAndRelease,
+            if (escrow.isTrackingDelivered &&
+                (escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP || escrow.status == EscrowStatus.DISPUTED)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EmeraldContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Step 2: Leave Feedback to Release Escrow",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = EmeraldVerified
+                        )
+                        Text(
+                            text = "Package tracking confirms DELIVERED. Leaving Positive Feedback (4–5★) + PGP signature releases escrow funds on hold and claims the Product Image NFT. Negative feedback (1–3★) keeps funds on hold.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            (1..5).forEach { star ->
+                                FilterChip(
+                                    selected = selectedStars == star,
+                                    onClick = { selectedStars = star },
+                                    label = { Text("$star★") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Star,
+                                            contentDescription = null,
+                                            tint = if (star >= 4) EmeraldVerified else AmberWarning,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("escrow_star_${escrow.id}_$star")
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = feedbackComment,
+                            onValueChange = { feedbackComment = it },
+                            label = { Text("Buyer Feedback Comment") },
+                            minLines = 2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("escrow_feedback_input_${escrow.id}")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSubmitFeedback(true, selectedStars.coerceAtLeast(4), feedbackComment)
+                                },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldVerified,
+                                    contentColor = ObsidianBg
+                                ),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .testTag("escrow_pgp_approve_${escrow.id}")
+                            ) {
+                                Icon(Icons.Filled.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Positive + Release (PGP)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onSubmitFeedback(false, selectedStars.coerceAtMost(3), feedbackComment)
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("escrow_negative_feedback_${escrow.id}")
+                                ) {
+                                    Icon(Icons.Filled.ThumbDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Hold / Issue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (escrow.feedbackRating.isNotBlank()) {
+                MonospaceFieldRow(
+                    "Buyer Feedback",
+                    "${escrow.feedbackRating} (${escrow.feedbackStars}★) • ${escrow.feedbackComment}"
+                )
+            }
+
+            if (escrow.status == EscrowStatus.FUNDED_LOCKED || escrow.status == EscrowStatus.DISPUTED) {
+                OutlinedButton(
+                    onClick = onRefund,
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldVerified,
-                        contentColor = ObsidianBg
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("escrow_pgp_approve_${escrow.id}")
+                        .testTag("escrow_refund_${escrow.id}")
                 ) {
-                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Approve & Release with Buyer PGP Key")
+                    Text("Timelock Refund to Buyer")
                 }
             }
 
@@ -610,14 +816,15 @@ private fun CreateListingCard(
     isBusy: Boolean,
     capturedItemImage: SealedNftImage?,
     onCaptureItemPhoto: (File) -> Unit,
+    onUploadItemPhoto: (Uri) -> Unit,
     onCreateListing: (String, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Hardware") }
+    var category by remember { mutableStateOf(ProductCategory.ELECTRONICS.displayName) }
     var priceText by remember { mutableStateOf("1.500") }
-    val categories = listOf("Hardware", "Data Archive", "Node Service", "Digital Asset")
+    val categories = ProductCategory.entries.map { it.displayName }
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -625,6 +832,14 @@ private fun CreateListingCard(
     ) { saved ->
         if (saved) {
             pendingCameraFile?.let(onCaptureItemPhoto)
+        }
+    }
+
+    val pickPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUploadItemPhoto(uri)
         }
     }
 
@@ -641,11 +856,11 @@ private fun CreateListingCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "List Item & Auto-Mint Image NFT",
+                text = "List Product & Mint Image NFT",
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = "Sellers must take a real photo of their item. Publishing automatically mints a screenshot-protected Image NFT (FLAG_SECURE) that transfers to the buyer upon PGP escrow release.",
+                text = "Upload a product photo or take a picture while listing. Publishing executes DtraProductMarketV1 ($COPYRIGHT_SAFETH_MINISTRIES) to mint a screenshot-protected Product Image NFT (FLAG_SECURE).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -670,11 +885,11 @@ private fun CreateListingCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Item Photo (Required for NFT)",
+                            text = "Product Photo (Required for NFT)",
                             style = MaterialTheme.typography.titleSmall
                         )
                         StatusPill(
-                            text = if (capturedItemImage != null) "NFT PHOTO SEALED" else "CAMERA REQUIRED",
+                            text = if (capturedItemImage != null) "NFT IMAGE SEALED" else "IMAGE REQUIRED",
                             containerColor = if (capturedItemImage != null) EmeraldContainer else AmberContainer,
                             contentColor = if (capturedItemImage != null) EmeraldVerified else AmberWarning
                         )
@@ -690,7 +905,7 @@ private fun CreateListingCard(
                         ) {
                             Image(
                                 bitmap = shieldedCapturedBitmap.asImageBitmap(),
-                                contentDescription = "Captured item shielded preview",
+                                contentDescription = "Uploaded product shielded preview",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -721,31 +936,49 @@ private fun CreateListingCard(
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                val (uri, file) = ImageNftVault.createCameraCaptureUri(context)
-                                pendingCameraFile = file
-                                takePictureLauncher.launch(uri)
-                            }.onFailure { err ->
-                                Toast.makeText(
-                                    context,
-                                    err.message ?: "No camera app available to capture item photo.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("take_item_photo_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            if (capturedItemImage != null) "Retake Item Photo (Camera)"
-                            else "Take Item Photo (Camera Required)"
-                        )
+                        OutlinedButton(
+                            onClick = {
+                                pickPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("upload_item_photo_button")
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Upload Image", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val (uri, file) = ImageNftVault.createCameraCaptureUri(context)
+                                    pendingCameraFile = file
+                                    takePictureLauncher.launch(uri)
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "No camera app available.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("take_item_photo_button")
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Take Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -753,7 +986,7 @@ private fun CreateListingCard(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Item Title") },
+                label = { Text("Product Name (e.g. OLED TV, PS5 Game, Book)") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -762,7 +995,7 @@ private fun CreateListingCard(
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
-                label = { Text("Description & Delivery Terms") },
+                label = { Text("Product Condition & Shipping Details") },
                 minLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -786,7 +1019,7 @@ private fun CreateListingCard(
             OutlinedTextField(
                 value = priceText,
                 onValueChange = { priceText = it },
-                label = { Text("Escrow Price (SAFETH)") },
+                label = { Text("Escrow Price (SAFETH Cash)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier
@@ -803,8 +1036,8 @@ private fun CreateListingCard(
                 Icon(Icons.Filled.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    if (capturedItemImage == null) "Take Item Photo First to Publish"
-                    else "Publish Listing & Auto-Mint Image NFT"
+                    if (capturedItemImage == null) "Upload or Take Product Photo First"
+                    else "List Product & Mint Image NFT"
                 )
             }
         }

@@ -141,7 +141,7 @@ fun ProtectedImageNftDialog(
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Text(
-                                text = "${nft.tokenId} • Anti-Screenshot Vault",
+                                text = "${nft.tokenId} • ${nft.productCategory} • ${nft.copyrightNotice}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -192,8 +192,8 @@ fun ProtectedImageNftDialog(
                         }
                     }
 
-                    // Cryptographic owner & token watermark overlay
-                    val watermarkText = "${nft.tokenId} • ${nft.ownerAddress.take(16)}"
+                    // Cryptographic owner, product & © Safeth Ministries watermark overlay
+                    val watermarkText = "${nft.tokenId} • ${nft.copyrightNotice} • ${nft.ownerAddress.take(12)}"
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val measured = textMeasurer.measure(
                             text = watermarkText,
@@ -238,7 +238,7 @@ fun ProtectedImageNftDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Private App Storage • PQC Signed",
+                                text = "${nft.copyrightNotice} • Private App Vault",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White
                             )
@@ -246,7 +246,9 @@ fun ProtectedImageNftDialog(
                     }
                 }
 
-                MonospaceFieldRow("NFT Token ID", nft.tokenId)
+                MonospaceFieldRow("Product NFT ID", nft.tokenId)
+                MonospaceFieldRow("Product Category", nft.productCategory)
+                MonospaceFieldRow("Copyright", nft.copyrightNotice)
                 MonospaceFieldRow("Owner Wallet", nft.ownerAddress)
                 MonospaceFieldRow("Image SHA3-256", (nft.imageSha3 ?: nft.merkleRootSha3).take(26) + "...")
                 MonospaceFieldRow("PQC Signature", nft.pqcSignaturePrefix)

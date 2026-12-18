@@ -135,7 +135,7 @@ fun UploadScreen(
                     MetricStatCard(
                         title = "SAFETH Cash",
                         value = "${"%.2f".format(uiState.availableSafethMicro / 1000.0)}",
-                        subtitle = "0.0.1464649 -> DTRA-DLT",
+                        subtitle = "0.0.1464649 • © Safeth Ministries",
                         icon = Icons.Filled.Stars,
                         accentColor = QuantumTeal,
                         modifier = Modifier.weight(1f)
@@ -305,7 +305,7 @@ fun UploadScreen(
 
                         if (uiState.pendingRecords.isEmpty()) {
                             Text(
-                                text = "Instant Hedera-style finality active — CSV mints and SAFETH micropayments settle directly into DAG rounds with zero wait.",
+                                text = "Instant DAG-style finality active — CSV-to-SAFETH swaps, Product NFTs, and tracking+feedback escrow settle directly into DAG rounds with zero wait.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -402,7 +402,7 @@ private fun HeroLatticeBanner(
                         color = Color.White
                     )
                     Text(
-                        text = "Hedera-Style Gossip Consensus • NIST ML-DSA + ML-KEM-768 • Quorum $onlineQuorum/$totalValidators",
+                        text = "DAG-Style Gossip Consensus • NIST ML-DSA + ML-KEM-768 • Quorum $onlineQuorum/$totalValidators • © Safeth Ministries",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.84f),
                         maxLines = 2,
@@ -529,9 +529,12 @@ private fun PendingRecordRow(record: LedgerRecord) {
                     val badgeLabel = when (record.recordType) {
                         com.example.dlt.RecordType.SAFETH_TRANSFER -> "SAFETH"
                         com.example.dlt.RecordType.MARKET_LISTING -> "MARKET"
-                        com.example.dlt.RecordType.ESCROW_LOCK -> "HTLC LOCK"
-                        com.example.dlt.RecordType.ESCROW_RELEASE -> "PGP RELEASE"
-                        com.example.dlt.RecordType.ESCROW_REFUND -> "HTLC REFUND"
+                        com.example.dlt.RecordType.ESCROW_LOCK -> "ON HOLD"
+                        com.example.dlt.RecordType.ESCROW_TRACKING -> "TRACKING"
+                        com.example.dlt.RecordType.ESCROW_FEEDBACK -> "FEEDBACK"
+                        com.example.dlt.RecordType.ESCROW_RELEASE -> "RELEASED"
+                        com.example.dlt.RecordType.ESCROW_REFUND -> "REFUNDED"
+                        com.example.dlt.RecordType.CONTRACT_LAUNCH -> "DTRA-SC"
                         else -> record.dataSource.displayName
                     }
                     StatusPill(
@@ -570,9 +573,12 @@ private fun PendingRecordRow(record: LedgerRecord) {
                 val displayText = when (record.recordType) {
                     com.example.dlt.RecordType.CSV_CONTRIBUTION -> "+$amountStr"
                     com.example.dlt.RecordType.SAFETH_TRANSFER -> "-$amountStr"
-                    com.example.dlt.RecordType.ESCROW_LOCK -> "LOCK $amountStr"
+                    com.example.dlt.RecordType.ESCROW_LOCK -> "HOLD $amountStr"
+                    com.example.dlt.RecordType.ESCROW_TRACKING -> "TRACK"
+                    com.example.dlt.RecordType.ESCROW_FEEDBACK -> "RATE"
                     com.example.dlt.RecordType.ESCROW_RELEASE -> "REL $amountStr"
                     com.example.dlt.RecordType.ESCROW_REFUND -> "REF $amountStr"
+                    com.example.dlt.RecordType.CONTRACT_LAUNCH -> "LAUNCH"
                     else -> amountStr
                 }
                 Text(

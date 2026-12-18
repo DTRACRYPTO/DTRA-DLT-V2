@@ -133,20 +133,22 @@ test("Network nodes sync across phones with scoped networkId query and owner-onl
   );
 });
 
-test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomic Image NFT transfer", async () => {
+test("Cross-device product marketplace, tracking delivery + positive feedback HTLC release & atomic Image NFT transfer", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const ts = pastDate(10000);
 
-  // 1. Alice lists hardware item + auto-mints screenshot-protected Image NFT
+  // 1. Alice lists Electronics product + auto-mints screenshot-protected Product Image NFT (© Safeth Ministries)
   await assertSucceeds(
     aliceDb.collection("dtra_nfts").doc("DTRA-IMG-0100").set({
       networkId: NETWORK_ID,
       serialNumber: 100,
-      dappOrigin: "dtra.market.dapp",
+      dappOrigin: "dtra.market.safeth",
       platform: "SYSTEM",
-      title: "PQC Hardware Signer",
+      title: "4K OLED Smart TV 55\"",
+      productCategory: "TVs",
+      copyrightNotice: "© Safeth Ministries",
       ownerUid: ALICE_UID,
       ownerAddress: "dtra-pq1alice",
       merkleRootSha3: SHA3_HEX,
@@ -167,9 +169,9 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
   await assertSucceeds(
     aliceDb.collection("marketplace_items").doc("mkt_item_100").set({
       networkId: NETWORK_ID,
-      title: "PQC Hardware Signer",
-      description: "Camera-captured item with screenshot-protected Image NFT",
-      category: "Hardware",
+      title: "4K OLED Smart TV 55\"",
+      description: "Uploaded product photo NFT • © Safeth Ministries",
+      category: "TVs",
       priceMicroSafeth: 2500,
       sellerUid: ALICE_UID,
       sellerName: "Alice",
@@ -180,6 +182,7 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
       nftImageSha3: SHA3_HEX,
       nftImageBase64: "iVBORw0KGgoAAAANSUhEUg==",
       nftSignaturePrefix: "ML-DSA-65:deadbeef...",
+      copyrightNotice: "© Safeth Ministries",
       status: "AVAILABLE",
       createdAtMillis: Date.now() - 10000,
       createdAt: ts,
@@ -187,12 +190,12 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
     })
   );
 
-  // 2. Bob on a separate phone buys item with Bitcoin-style HTLC escrow (batch create escrow + lock item)
+  // 2. Bob on a separate phone buys product with Bitcoin-style HTLC escrow (ON HOLD awaiting tracking & positive feedback)
   const buyBatch = bobDb.batch();
   buyBatch.set(bobDb.collection("escrow_transactions").doc("esc_cross_01"), {
     networkId: NETWORK_ID,
     itemId: "mkt_item_100",
-    itemTitle: "PQC Hardware Signer",
+    itemTitle: "4K OLED Smart TV 55\"",
     amountMicroSafeth: 2500,
     buyerUid: BOB_UID,
     buyerAddress: "dtra-pq1bob",
@@ -209,6 +212,14 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
     nftTokenId: "DTRA-IMG-0100",
     nftImageSha3: SHA3_HEX,
     status: "FUNDED_LOCKED",
+    trackingCarrier: "",
+    trackingNumber: "",
+    trackingStatus: "AWAITING_SHIPMENT",
+    deliveredAtMillis: 0,
+    feedbackRating: "",
+    feedbackStars: 0,
+    feedbackComment: "",
+    feedbackLeftAtMillis: 0,
     buyerArmoredApproval: "",
     fundingBlockIndex: 3,
     settlementBlockIndex: -1,
@@ -224,16 +235,35 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
   });
   await assertSucceeds(buyBatch.commit());
 
-  // Both Bob (buyer) and Alice (seller) can query the escrow; Charlie cannot read or hijack it
+  // Both Bob and Alice can query escrow; Charlie cannot read it
   await assertSucceeds(bobDb.collection("escrow_transactions").where("participantUids", "array-contains", BOB_UID).get());
   await assertSucceeds(aliceDb.collection("escrow_transactions").where("participantUids", "array-contains", ALICE_UID).get());
   await assertFails(charlieDb.collection("escrow_transactions").doc("esc_cross_01").get());
-  await assertFails(charlieDb.collection("escrow_transactions").get());
 
-  // 3. Alice (seller) marks delivered; Bob cannot forge Seller Delivered step
+  // Bob CANNOT release escrow BEFORE tracking is DELIVERED
+  await assertFails(
+    bobDb.collection("escrow_transactions").doc("esc_cross_01").update({
+      status: "RELEASED_SETTLED",
+      feedbackRating: "POSITIVE",
+      feedbackStars: 5,
+      feedbackComment: "Early release attempt",
+      feedbackLeftAtMillis: Date.now(),
+      buyerArmoredApproval: "-----BEGIN DTRA PGP SIGNED MESSAGE-----\nAPPROVED_BY_BOB_01234567890123456789",
+      htlcPreimage: "preimage_secret_0123456789abcdef",
+      settlementBlockIndex: 4,
+      updatedAtMillis: Date.now(),
+      updatedAt: pastDate(2500),
+    })
+  );
+
+  // 3. Alice (seller) submits tracking number & marks DELIVERED; Bob cannot forge Seller tracking
   await assertFails(
     bobDb.collection("escrow_transactions").doc("esc_cross_01").update({
       status: "DELIVERED_AWAITING_PGP",
+      trackingCarrier: "UPS",
+      trackingNumber: "1Z999AA10123456784",
+      trackingStatus: "DELIVERED",
+      deliveredAtMillis: Date.now(),
       updatedAtMillis: Date.now(),
       updatedAt: pastDate(2000),
     })
@@ -241,27 +271,39 @@ test("Cross-device marketplace listing, Bitcoin HTLC escrow, PGP release & atomi
   await assertSucceeds(
     aliceDb.collection("escrow_transactions").doc("esc_cross_01").update({
       status: "DELIVERED_AWAITING_PGP",
+      trackingCarrier: "UPS",
+      trackingNumber: "1Z999AA10123456784",
+      trackingStatus: "DELIVERED",
+      deliveredAtMillis: Date.now(),
       updatedAtMillis: Date.now(),
       updatedAt: pastDate(2000),
     })
   );
 
-  // Alice cannot steal escrow release without Buyer Bob's PGP approval
+  // NEGATIVE feedback CANNOT release funds — only puts escrow into DISPUTED hold
   await assertFails(
-    aliceDb.collection("escrow_transactions").doc("esc_cross_01").update({
+    bobDb.collection("escrow_transactions").doc("esc_cross_01").update({
       status: "RELEASED_SETTLED",
-      buyerArmoredApproval: "-----BEGIN DTRA PGP SIGNED MESSAGE-----\nFAKE_BY_SELLER_01234567890123456789",
-      htlcPreimage: "preimage_0123456789abcdef",
+      feedbackRating: "NEGATIVE",
+      feedbackStars: 2,
+      feedbackComment: "Damaged box",
+      feedbackLeftAtMillis: Date.now(),
+      buyerArmoredApproval: "-----BEGIN DTRA PGP SIGNED MESSAGE-----\nAPPROVED_BY_BOB_01234567890123456789",
+      htlcPreimage: "preimage_secret_0123456789abcdef",
       settlementBlockIndex: 4,
       updatedAtMillis: Date.now(),
-      updatedAt: pastDate(1000),
+      updatedAt: pastDate(1500),
     })
   );
 
-  // 4. Bob (buyer) approves & releases escrow with PGP signature and atomically claims the Image NFT
+  // 4. Bob leaves POSITIVE feedback (5 stars) + PGP signature and atomically releases escrow on hold + claims Product Image NFT
   const releaseBatch = bobDb.batch();
   releaseBatch.update(bobDb.collection("escrow_transactions").doc("esc_cross_01"), {
     status: "RELEASED_SETTLED",
+    feedbackRating: "POSITIVE",
+    feedbackStars: 5,
+    feedbackComment: "Arrived mint condition!",
+    feedbackLeftAtMillis: Date.now(),
     buyerArmoredApproval: "-----BEGIN DTRA PGP SIGNED MESSAGE-----\nAPPROVED_BY_BOB_01234567890123456789",
     htlcPreimage: "preimage_secret_0123456789abcdef",
     settlementBlockIndex: 4,

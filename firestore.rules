@@ -129,6 +129,7 @@ service cloud.firestore {
              data.nftImageSha3 is string && data.nftImageSha3.size() >= 16 && data.nftImageSha3.size() <= 128 &&
              data.nftImageBase64 is string && data.nftImageBase64.size() <= 400000 &&
              data.nftSignaturePrefix is string && data.nftSignaturePrefix.size() >= 4 && data.nftSignaturePrefix.size() <= 160 &&
+             (!('copyrightNotice' in data) || (data.copyrightNotice is string && data.copyrightNotice.size() <= 120)) &&
              data.status is string && data.status in ['AVAILABLE', 'IN_ESCROW', 'SOLD'] &&
              data.createdAtMillis is int && data.createdAtMillis >= 0 &&
              isValidTimestamp(data.createdAt) &&
@@ -155,7 +156,15 @@ service cloud.firestore {
              data.htlcPreimage is string && data.htlcPreimage.size() <= 256 &&
              data.nftTokenId is string && isValidId(data.nftTokenId) &&
              data.nftImageSha3 is string && data.nftImageSha3.size() >= 16 && data.nftImageSha3.size() <= 128 &&
-             data.status is string && data.status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP', 'RELEASED_SETTLED', 'REFUNDED'] &&
+             data.status is string && data.status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP', 'RELEASED_SETTLED', 'DISPUTED', 'REFUNDED'] &&
+             (!('trackingCarrier' in data) || (data.trackingCarrier is string && data.trackingCarrier.size() <= 40)) &&
+             (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 64)) &&
+             (!('trackingStatus' in data) || (data.trackingStatus is string && data.trackingStatus in ['AWAITING_SHIPMENT', 'IN_TRANSIT', 'DELIVERED'])) &&
+             (!('deliveredAtMillis' in data) || (data.deliveredAtMillis is int && data.deliveredAtMillis >= 0)) &&
+             (!('feedbackRating' in data) || (data.feedbackRating is string && data.feedbackRating in ['', 'POSITIVE', 'NEGATIVE'])) &&
+             (!('feedbackStars' in data) || (data.feedbackStars is int && data.feedbackStars >= 0 && data.feedbackStars <= 5)) &&
+             (!('feedbackComment' in data) || (data.feedbackComment is string && data.feedbackComment.size() <= 500)) &&
+             (!('feedbackLeftAtMillis' in data) || (data.feedbackLeftAtMillis is int && data.feedbackLeftAtMillis >= 0)) &&
              data.buyerArmoredApproval is string && data.buyerArmoredApproval.size() <= 12000 &&
              data.fundingBlockIndex is int && data.fundingBlockIndex >= -1 &&
              data.settlementBlockIndex is int && data.settlementBlockIndex >= -1 &&
@@ -171,6 +180,8 @@ service cloud.firestore {
              data.dappOrigin is string && data.dappOrigin.size() >= 3 && data.dappOrigin.size() <= 120 &&
              data.platform is string && data.platform.size() >= 3 && data.platform.size() <= 64 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             (!('productCategory' in data) || (data.productCategory is string && data.productCategory.size() <= 60)) &&
+             (!('copyrightNotice' in data) || (data.copyrightNotice is string && data.copyrightNotice.size() <= 120)) &&
              data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
              data.ownerAddress is string && data.ownerAddress.size() >= 5 && data.ownerAddress.size() <= 120 &&
              data.merkleRootSha3 is string && data.merkleRootSha3.size() >= 16 && data.merkleRootSha3.size() <= 128 &&
@@ -299,8 +310,8 @@ service cloud.firestore {
                        incoming().sellerUid == request.auth.uid &&
                        incoming().buyerUid == '' &&
                        incoming().status == 'AVAILABLE' &&
-                       incoming().keys().hasAll(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'copyrightNotice', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'copyrightNotice', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
                        isValidMarketplaceItem(incoming());
 
       allow update: if isSignedIn() &&
@@ -350,7 +361,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(itemId) && existing().sellerUid == request.auth.uid && existing().status == 'AVAILABLE';
     }
 
-    // 6. Participant-Scoped 2-of-3 HTLC Escrows
+    // 6. Participant-Scoped 2-of-3 Tracking & Positive-Feedback HTLC Escrows
     match /escrow_transactions/{escrowId} {
       allow get: if isSignedIn() && isValidId(escrowId) && request.auth.uid in existing().participantUids;
       allow list: if isSignedIn() && request.auth.uid in existing().participantUids;
@@ -359,11 +370,14 @@ service cloud.firestore {
                        isValidId(escrowId) &&
                        incoming().buyerUid == request.auth.uid &&
                        incoming().status == 'FUNDED_LOCKED' &&
+                       incoming().trackingStatus == 'AWAITING_SHIPMENT' &&
+                       incoming().feedbackRating == '' &&
+                       incoming().feedbackStars == 0 &&
                        incoming().htlcPreimage == '' &&
                        incoming().buyerArmoredApproval == '' &&
                        incoming().settlementBlockIndex == -1 &&
-                       incoming().keys().hasAll(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'trackingCarrier', 'trackingNumber', 'trackingStatus', 'deliveredAtMillis', 'feedbackRating', 'feedbackStars', 'feedbackComment', 'feedbackLeftAtMillis', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'trackingCarrier', 'trackingNumber', 'trackingStatus', 'deliveredAtMillis', 'feedbackRating', 'feedbackStars', 'feedbackComment', 'feedbackLeftAtMillis', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                        isValidEscrowTransaction(incoming()) &&
                        incoming().participantUids[0] == request.auth.uid &&
                        incoming().participantUids[1] == incoming().sellerUid &&
@@ -373,7 +387,7 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(escrowId) &&
                        isValidEscrowTransaction(incoming()) &&
-                       existing().status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP'] &&
+                       existing().status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP', 'DISPUTED'] &&
                        incoming().networkId == existing().networkId &&
                        incoming().buyerUid == existing().buyerUid &&
                        incoming().sellerUid == existing().sellerUid &&
@@ -385,22 +399,41 @@ service cloud.firestore {
                        incoming().createdAtMillis == existing().createdAtMillis &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action 1: Seller marks item delivered
+                         // Action 1: Seller submits tracking number & marks IN_TRANSIT or DELIVERED
                          (
                            request.auth.uid == existing().sellerUid &&
                            existing().status == 'FUNDED_LOCKED' &&
-                           incoming().status == 'DELIVERED_AWAITING_PGP' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAtMillis', 'updatedAt'])
+                           incoming().trackingCarrier.size() >= 2 &&
+                           incoming().trackingNumber.size() >= 4 &&
+                           incoming().trackingStatus in ['IN_TRANSIT', 'DELIVERED'] &&
+                           incoming().status == (incoming().trackingStatus == 'DELIVERED' ? 'DELIVERED_AWAITING_PGP' : 'FUNDED_LOCKED') &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trackingCarrier', 'trackingNumber', 'trackingStatus', 'deliveredAtMillis', 'updatedAtMillis', 'updatedAt'])
                          ) ||
-                         // Action 2: Buyer approves & releases escrow with PGP signature & HTLC preimage
+                         // Action 2: After tracking DELIVERED, Buyer leaves POSITIVE feedback (4-5 stars) + PGP approval to release escrow on hold
                          (
                            request.auth.uid == existing().buyerUid &&
+                           existing().status in ['DELIVERED_AWAITING_PGP', 'DISPUTED'] &&
+                           incoming().trackingStatus == 'DELIVERED' &&
                            incoming().status == 'RELEASED_SETTLED' &&
+                           incoming().feedbackRating == 'POSITIVE' &&
+                           incoming().feedbackStars >= 4 &&
+                           incoming().feedbackStars <= 5 &&
                            incoming().buyerArmoredApproval.size() >= 40 &&
                            incoming().htlcPreimage.size() >= 16 &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerArmoredApproval', 'htlcPreimage', 'settlementBlockIndex', 'updatedAtMillis', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'feedbackRating', 'feedbackStars', 'feedbackComment', 'feedbackLeftAtMillis', 'buyerArmoredApproval', 'htlcPreimage', 'settlementBlockIndex', 'updatedAtMillis', 'updatedAt'])
                          ) ||
-                         // Action 3: Buyer or Seller executes timelock refund
+                         // Action 3: After tracking DELIVERED, Buyer leaves NEGATIVE feedback (1-3 stars) keeping escrow ON HOLD in DISPUTED
+                         (
+                           request.auth.uid == existing().buyerUid &&
+                           existing().status == 'DELIVERED_AWAITING_PGP' &&
+                           incoming().trackingStatus == 'DELIVERED' &&
+                           incoming().status == 'DISPUTED' &&
+                           incoming().feedbackRating == 'NEGATIVE' &&
+                           incoming().feedbackStars >= 1 &&
+                           incoming().feedbackStars <= 3 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'feedbackRating', 'feedbackStars', 'feedbackComment', 'feedbackLeftAtMillis', 'updatedAtMillis', 'updatedAt'])
+                         ) ||
+                         // Action 4: Buyer or Seller executes timelock refund
                          (
                            (request.auth.uid == existing().buyerUid || request.auth.uid == existing().sellerUid) &&
                            incoming().status == 'REFUNDED' &&
@@ -411,7 +444,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 7. Shared PQC & Screenshot-Protected Image NFTs
+    // 7. Shared PQC & Screenshot-Protected Product Image NFTs (© Safeth Ministries)
     match /dtra_nfts/{tokenId} {
       allow get: if isSignedIn() && isValidId(tokenId) && isSharedNetwork(existing());
       allow list: if isSignedIn() && isSharedNetwork(existing());
@@ -420,8 +453,8 @@ service cloud.firestore {
                        isValidId(tokenId) &&
                        incoming().ownerUid == request.auth.uid &&
                        incoming().lastEscrowId == '' &&
-                       incoming().keys().hasAll(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'productCategory', 'copyrightNotice', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'productCategory', 'copyrightNotice', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
                        isValidDtraNft(incoming());
 
       allow update: if isSignedIn() &&
@@ -438,7 +471,7 @@ service cloud.firestore {
                            existing().ownerUid == request.auth.uid &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'ownerAddress', 'pqcSignaturePrefix', 'updatedAt'])
                          ) ||
-                         // Action 2: Buyer claims bundled Image NFT atomically via settled escrow WriteBatch
+                         // Action 2: Buyer claims bundled Product Image NFT atomically via settled escrow WriteBatch
                          (
                            incoming().ownerUid == request.auth.uid &&
                            incoming().lastEscrowId.size() >= 1 &&
@@ -450,7 +483,7 @@ service cloud.firestore {
                          )
                        );
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && isValidId(tokenId) && existing().ownerUid == request.auth.uid && existing().lastEscrowId == '';
     }
   }
 }

@@ -54,6 +54,19 @@ object ImageNftVault {
         }
     }
 
+    fun sealImageUriToVault(context: Context, imageUri: Uri, nftIdHint: String): Result<SealedNftImage> {
+        return runCatching {
+            val rawBitmap = context.contentResolver.openInputStream(imageUri)?.use { input ->
+                BitmapFactory.decodeStream(input)
+            } ?: error("Unable to decode uploaded product image.")
+            val normalized = downscaleIfNeeded(rawBitmap, maxDimension = 1080)
+            val result = writeBitmapToVault(context, normalized, nftIdHint)
+            if (normalized !== rawBitmap) normalized.recycle()
+            rawBitmap.recycle()
+            result
+        }
+    }
+
     fun ensureSeededItemArtwork(
         context: Context,
         fileKey: String,
@@ -117,7 +130,7 @@ object ImageNftVault {
             textSize = 26f
             isFakeBoldText = true
         }
-        canvas.drawText("DTRA-DLT QUANTUM IMAGE NFT", 96f, 210f, tagPaint)
+        canvas.drawText("© SAFETH MINISTRIES • PRODUCT NFT", 96f, 210f, tagPaint)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -131,7 +144,7 @@ object ImageNftVault {
             textSize = 24f
         }
         canvas.drawText(subtitle.take(40), 96f, 326f, subPaint)
-        canvas.drawText("PROTECTED • ML-DSA-65 + SHA3-256", 96f, 376f, tagPaint)
+        canvas.drawText("ANTI-SCREENSHOT • ML-DSA + SHA3-256", 96f, 376f, tagPaint)
 
         val sealed = writeBitmapToVault(context, bmp, fileKey)
         bmp.recycle()

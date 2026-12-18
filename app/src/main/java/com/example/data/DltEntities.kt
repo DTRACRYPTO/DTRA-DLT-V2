@@ -72,7 +72,8 @@ data class MarketplaceItemEntity(
     val nftImageSha3: String,
     val nftSignaturePrefix: String,
     val status: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val copyrightNotice: String = "© Safeth Ministries"
 )
 
 @Entity(tableName = "escrow_transactions")
@@ -99,7 +100,15 @@ data class EscrowEntity(
     val fundingBlockIndex: Int,
     val settlementBlockIndex: Int?,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val trackingCarrier: String = "",
+    val trackingNumber: String = "",
+    val trackingStatus: String = "AWAITING_SHIPMENT",
+    val deliveredAtMillis: Long = 0L,
+    val feedbackRating: String = "",
+    val feedbackStars: Int = 0,
+    val feedbackComment: String = "",
+    val feedbackLeftAtMillis: Long = 0L
 )
 
 @Entity(tableName = "dtra_nfts")
@@ -118,5 +127,7 @@ data class NftEntity(
     val isImageNft: Boolean,
     val imagePath: String?,
     val imageSha3: String?,
-    val screenshotProtected: Boolean
+    val screenshotProtected: Boolean,
+    val productCategory: String = "Electronics",
+    val copyrightNotice: String = "© Safeth Ministries"
 )

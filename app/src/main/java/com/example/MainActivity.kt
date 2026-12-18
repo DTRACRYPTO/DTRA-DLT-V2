@@ -377,10 +377,11 @@ fun DtraQuantumApp(
                             MarketEscrowScreen(
                                 uiState = uiState,
                                 onCaptureItemPhoto = viewModel::sealCapturedItemPhoto,
+                                onUploadItemPhoto = { uri -> viewModel.sealUploadedProductPhoto(context, uri) },
                                 onCreateListing = viewModel::createMarketplaceListing,
                                 onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
-                                onMarkDelivered = viewModel::markEscrowDelivered,
-                                onApproveAndReleaseWithPgp = viewModel::approveAndReleaseEscrowWithPgp,
+                                onUpdateTracking = viewModel::updateEscrowTrackingDelivered,
+                                onSubmitFeedback = viewModel::submitEscrowFeedback,
                                 onRefundEscrow = viewModel::refundEscrow,
                                 onRegeneratePgpKey = viewModel::regenerateUserPgpKey,
                                 onInspectNft = viewModel::inspectProtectedNftById
@@ -392,7 +393,7 @@ fun DtraQuantumApp(
                                 onVerifyMerkleProof = viewModel::verifyRecordMerkleProof,
                                 onEncryptBuyerPackage = viewModel::encryptBuyerPackage,
                                 onTransferSafeth = viewModel::submitSafethTransfer,
-                                onMintNft = viewModel::issueDappProvenanceCertificate,
+                                onMintProductNft = viewModel::mintProductNft,
                                 onTransferNft = viewModel::transferDatasetNft,
                                 onInspectNft = viewModel::inspectProtectedNft,
                                 onBuildExportJson = viewModel::buildExportSnapshotJson
@@ -401,8 +402,9 @@ fun DtraQuantumApp(
                         composable<ContractsRoute> {
                             ContractsScreen(
                                 uiState = uiState,
+                                onLaunchAllContracts = viewModel::launchAllSmartContracts,
                                 onExecuteCall = viewModel::executeSmartContractCall,
-                                onIssueDappCertificate = viewModel::issueDappProvenanceCertificate,
+                                onMintProductNft = viewModel::mintProductNft,
                                 onResetBaseline = viewModel::resetContractBaseline
                             )
                         }

@@ -170,12 +170,34 @@ object DltConsensusEngine {
         return createSignedRecord(
             recordType = RecordType.NFT_MINT,
             dataSource = nft.platform,
-            subject = "Mint NFT: ${nft.tokenId} (${nft.title})",
-            payload = "nft_id=${nft.tokenId};owner=${nft.ownerAddress};sha3=${nft.merkleRootSha3};flag_secure=${nft.screenshotProtected}",
+            subject = "Product NFT: ${nft.tokenId} (${nft.title})",
+            payload = "nft_id=${nft.tokenId};category=${nft.productCategory};owner=${nft.ownerAddress};sha3=${nft.merkleRootSha3};flag_secure=${nft.screenshotProtected};copyright=${nft.copyrightNotice}",
             rowCount = nft.rowCount,
             dataBytes = nft.dataBytes,
             contributionCredits = 0L,
-            sanitizedColumns = "nft_id, owner, merkle_sha3, flag_secure",
+            sanitizedColumns = "nft_id, category, owner, sha3, copyright",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createContractLaunchRecord(
+        contractName: String,
+        contractAddress: String,
+        purpose: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.CONTRACT_LAUNCH,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Launch Contract: $contractName ($contractAddress)",
+            payload = "contract=$contractName;addr=$contractAddress;purpose=$purpose;copyright=$COPYRIGHT_SAFETH_MINISTRIES",
+            rowCount = 1,
+            dataBytes = 192L,
+            contributionCredits = 0L,
+            sanitizedColumns = "contract_name, address, purpose, copyright",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -230,6 +252,54 @@ object DltConsensusEngine {
         )
     }
 
+    fun createEscrowTrackingRecord(
+        escrowId: String,
+        itemTitle: String,
+        carrier: String,
+        trackingNumber: String,
+        trackingStatus: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.ESCROW_TRACKING,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Tracking $trackingStatus: $itemTitle ($carrier #$trackingNumber)",
+            payload = "escrow=$escrowId;carrier=$carrier;tracking=$trackingNumber;status=$trackingStatus;hold=AWAITING_POSITIVE_FEEDBACK",
+            rowCount = 1,
+            dataBytes = 160L,
+            contributionCredits = 0L,
+            sanitizedColumns = "escrow_id, carrier, tracking_number, status",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createEscrowFeedbackRecord(
+        escrowId: String,
+        itemTitle: String,
+        rating: String,
+        stars: Int,
+        comment: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.ESCROW_FEEDBACK,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Feedback $rating (${stars}★): $itemTitle",
+            payload = "escrow=$escrowId;rating=$rating;stars=$stars;comment=${comment.take(160)};action=${if (rating == "POSITIVE") "UNLOCK_HOLD" else "HOLD_DISPUTE"}",
+            rowCount = 1,
+            dataBytes = 160L,
+            contributionCredits = 0L,
+            sanitizedColumns = "escrow_id, rating, stars, action",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun createEscrowReleaseRecord(
         escrowId: String,
         itemTitle: String,
@@ -243,7 +313,7 @@ object DltConsensusEngine {
         return createSignedRecord(
             recordType = RecordType.ESCROW_RELEASE,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "PGP Release: $itemTitle (${formatSafeth(microSafethAmount)})",
+            subject = "Feedback + PGP Release: $itemTitle (${formatSafeth(microSafethAmount)})",
             payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3",
             rowCount = 1,
             dataBytes = 192L,
@@ -322,12 +392,12 @@ object DltConsensusEngine {
         if (onlineNodes.size < BFT_MIN_QUORUM) {
             return Result.failure(
                 IllegalStateException(
-                    "Hedera-style BFT quorum requires at least $BFT_MIN_QUORUM online validators (currently ${onlineNodes.size}/${allNodes.size})."
+                    "DAG-style BFT quorum requires at least $BFT_MIN_QUORUM online validators (currently ${onlineNodes.size}/${allNodes.size})."
                 )
             )
         }
         if (pendingRecords.isEmpty()) {
-            return Result.failure(IllegalStateException("Mempool has no signed CSV contributions to seal."))
+            return Result.failure(IllegalStateException("Mempool has no signed records to seal."))
         }
 
         val nodesById = allNodes.associateBy { it.id }
@@ -345,7 +415,7 @@ object DltConsensusEngine {
         val merkleRoot = MerkleTree.computeRoot(leafHashes)
         val consensusRound = (nextIndex + 1).toLong()
 
-        // Hedera-style virtual voting median consensus timestamp from gossiping validators
+        // DAG-style virtual voting median consensus timestamp from gossiping validators
         val validatorSeenTimes = onlineNodes.mapIndexed { idx, _ ->
             timestampMillis + (idx * 7L)
         }.sorted()
@@ -666,8 +736,8 @@ object DltConsensusEngine {
 
     fun exportLedgerSnapshotJson(blocks: List<LedgerBlock>, nodes: List<ValidatorNode>): String {
         val snapshot = ExportSnapshotDto(
-            ledgerProtocol = "DTRA-DLT Quantum-Resistant v3",
-            consensusModel = "Hedera-Style Gossip-About-Gossip + Virtual Voting BFT",
+            ledgerProtocol = "DTRA-DLT Quantum-Resistant v3 ($COPYRIGHT_SAFETH_MINISTRIES)",
+            consensusModel = "DAG-Style Gossip-About-Gossip + Virtual Voting BFT",
             hashAlgorithm = "SHA3-256 + SHAKE-256",
             kemStandard = "NIST FIPS 203 (ML-KEM-768)",
             exportedAtMillis = System.currentTimeMillis(),

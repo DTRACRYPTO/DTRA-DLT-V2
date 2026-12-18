@@ -14,7 +14,7 @@ import androidx.room.RoomDatabase
         EscrowEntity::class,
         NftEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class DltDatabase : RoomDatabase() {

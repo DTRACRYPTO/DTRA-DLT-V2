@@ -5,6 +5,7 @@ import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraDataNft
 import com.example.dlt.EscrowStatus
@@ -13,6 +14,7 @@ import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.QuorumVote
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
@@ -252,6 +254,7 @@ internal fun MarketplaceItem.toFirestoreCreateMap(
     "nftImageSha3" to nftImageSha3,
     "nftImageBase64" to imageBase64.take(399000),
     "nftSignaturePrefix" to nftSignaturePrefix.take(160),
+    "copyrightNotice" to copyrightNotice.ifBlank { COPYRIGHT_SAFETH_MINISTRIES }.take(80),
     "status" to ListingStatus.AVAILABLE.name,
     "createdAtMillis" to createdAtMillis,
     "createdAt" to FieldValue.serverTimestamp(),
@@ -273,7 +276,7 @@ internal fun DocumentSnapshot.toMarketplaceItem(context: Context): MarketplaceIt
         id = id,
         title = title,
         description = stringField("description"),
-        category = stringField("category", "General"),
+        category = stringField("category", ProductCategory.ELECTRONICS.displayName),
         priceMicroSafeth = longField("priceMicroSafeth", 1000L),
         sellerName = stringField("sellerName", "Peer"),
         sellerAddress = stringField("sellerAddress"),
@@ -286,7 +289,8 @@ internal fun DocumentSnapshot.toMarketplaceItem(context: Context): MarketplaceIt
         createdAtMillis = longField("createdAtMillis", 0L),
         sellerUid = stringField("sellerUid"),
         buyerUid = stringField("buyerUid"),
-        nftImageBase64 = imgBase64
+        nftImageBase64 = imgBase64,
+        copyrightNotice = stringField("copyrightNotice", COPYRIGHT_SAFETH_MINISTRIES)
     )
 }
 
@@ -313,6 +317,14 @@ internal fun EscrowTransaction.toFirestoreCreateMap(
     "nftTokenId" to nftTokenId,
     "nftImageSha3" to nftImageSha3,
     "status" to EscrowStatus.FUNDED_LOCKED.name,
+    "trackingCarrier" to "",
+    "trackingNumber" to "",
+    "trackingStatus" to "AWAITING_SHIPMENT",
+    "deliveredAtMillis" to 0L,
+    "feedbackRating" to "",
+    "feedbackStars" to 0,
+    "feedbackComment" to "",
+    "feedbackLeftAtMillis" to 0L,
     "buyerArmoredApproval" to "",
     "fundingBlockIndex" to fundingBlockIndex,
     "settlementBlockIndex" to -1,
@@ -361,7 +373,15 @@ internal fun DocumentSnapshot.toEscrowTransaction(
         createdAtMillis = longField("createdAtMillis", 0L),
         updatedAtMillis = longField("updatedAtMillis", 0L),
         buyerUid = stringField("buyerUid"),
-        sellerUid = stringField("sellerUid")
+        sellerUid = stringField("sellerUid"),
+        trackingCarrier = stringField("trackingCarrier"),
+        trackingNumber = stringField("trackingNumber"),
+        trackingStatus = stringField("trackingStatus", "AWAITING_SHIPMENT"),
+        deliveredAtMillis = longField("deliveredAtMillis", 0L),
+        feedbackRating = stringField("feedbackRating"),
+        feedbackStars = intField("feedbackStars", 0),
+        feedbackComment = stringField("feedbackComment"),
+        feedbackLeftAtMillis = longField("feedbackLeftAtMillis", 0L)
     )
 }
 
@@ -374,6 +394,8 @@ internal fun DtraDataNft.toFirestoreCreateMap(
     "dappOrigin" to dappOrigin.take(120),
     "platform" to platform.name,
     "title" to title.take(140),
+    "productCategory" to productCategory.ifBlank { ProductCategory.ELECTRONICS.displayName }.take(60),
+    "copyrightNotice" to copyrightNotice.ifBlank { COPYRIGHT_SAFETH_MINISTRIES }.take(80),
     "ownerUid" to ownerUid,
     "ownerAddress" to ownerAddress.take(120),
     "merkleRootSha3" to merkleRootSha3,
@@ -406,7 +428,7 @@ internal fun DocumentSnapshot.toDtraNft(context: Context): DtraDataNft? {
     return DtraDataNft(
         tokenId = id,
         serialNumber = longField("serialNumber", 0L),
-        dappOrigin = stringField("dappOrigin", "dtra.market.dapp"),
+        dappOrigin = stringField("dappOrigin", "dtra.market.safeth"),
         platform = platform,
         title = title,
         ownerAddress = stringField("ownerAddress"),
@@ -418,6 +440,8 @@ internal fun DocumentSnapshot.toDtraNft(context: Context): DtraDataNft? {
         isImageNft = isImg,
         imagePath = localPath,
         imageSha3 = imgSha3,
-        screenshotProtected = boolField("screenshotProtected", isImg)
+        screenshotProtected = boolField("screenshotProtected", isImg),
+        productCategory = stringField("productCategory", ProductCategory.ELECTRONICS.displayName),
+        copyrightNotice = stringField("copyrightNotice", COPYRIGHT_SAFETH_MINISTRIES)
     )
 }

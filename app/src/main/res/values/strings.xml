@@ -5,7 +5,8 @@
     <string name="nav_ledger">Ledger</string>
     <string name="nav_contracts">Contracts</string>
     <string name="nav_audit">Audit</string>
-    <string name="hero_subtitle">Hedera-Style DAG • NIST ML-DSA + ML-KEM-768 + SHA3-256</string>
+    <string name="hero_subtitle">DAG-Style DLT • NIST ML-DSA + ML-KEM-768 + SHA3-256</string>
+    <string name="copyright_notice">© Safeth Ministries • DTRA Quantum DLT</string>
     <string name="pick_csv_file">Pick CSV File</string>
     <string name="load_sample_csv">Load Sample CSV</string>
     <string name="sign_and_submit">Sign (ML-DSA) &amp; Submit</string>
@@ -16,5 +17,5 @@
     <string name="sign_in_with_google">Join Shared DLT with Google</string>
     <string name="sign_out">Sign Out</string>
     <string name="auth_title">DTRA Quantum DLT</string>
-    <string name="auth_subtitle">Sign in to join the shared 4-node-per-phone post-quantum network, P2P marketplace, and HTLC escrow ledger.</string>
+    <string name="auth_subtitle">Sign in to join the shared 4-node-per-phone post-quantum network, Product NFT marketplace, and tracking+feedback escrow ledger. © Safeth Ministries</string>
 </resources>

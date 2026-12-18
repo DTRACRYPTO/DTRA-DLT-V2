@@ -25,19 +25,21 @@ import com.example.dlt.AdaptiveContractState
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.BuyerEncryptedBundleResult
 import com.example.dlt.ChainAuditReport
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.ContractCallKind
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraSmartContractEngine
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
-import com.example.dlt.HederaSmartContractEngine
 import com.example.dlt.KemHandshakeResult
 import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
@@ -143,7 +145,7 @@ class DltViewModel(
         currentUid = currentUid,
         userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') }
     )
-    private val contractEngine = HederaSmartContractEngine()
+    private val contractEngine = DtraSmartContractEngine()
     private val localTamperedRecords = MutableStateFlow<Set<String>>(emptySet())
 
     private val _uiState = MutableStateFlow(
@@ -461,19 +463,40 @@ class DltViewModel(
     fun sealCapturedItemPhoto(sourceFile: File) {
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isBusy = true) }
-            val keyHint = "item_nft_${UUID.randomUUID().toString().take(8)}"
+            val keyHint = "prod_nft_${UUID.randomUUID().toString().take(8)}"
             val res = ImageNftVault.sealCapturedImageToVault(getApplication(), sourceFile, keyHint)
             res.onSuccess { sealed ->
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         capturedItemImage = sealed,
-                        statusMessage = "Item photo sealed in private vault (SHA3: ${sealed.sha3Digest.take(12)}...) — ready to mint & sync Image NFT."
+                        statusMessage = "Product image sealed in private vault (SHA3: ${sealed.sha3Digest.take(12)}...) — ready to mint Image NFT."
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = err.message ?: "Failed to process item photo.")
+                    it.copy(isBusy = false, statusMessage = err.message ?: "Failed to process product photo.")
+                }
+            }
+        }
+    }
+
+    fun sealUploadedProductPhoto(context: Context, imageUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            val keyHint = "prod_upload_${UUID.randomUUID().toString().take(8)}"
+            val res = ImageNftVault.sealImageUriToVault(context, imageUri, keyHint)
+            res.onSuccess { sealed ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        capturedItemImage = sealed,
+                        statusMessage = "Uploaded product image sealed in FLAG_SECURE vault (SHA3: ${sealed.sha3Digest.take(12)}...)."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = err.message ?: "Failed to upload product image.")
                 }
             }
         }
@@ -497,7 +520,7 @@ class DltViewModel(
                     activeProtectedNft = DtraDataNft(
                         tokenId = fromItem.nftTokenId,
                         serialNumber = 0L,
-                        dappOrigin = "dtra.market.dapp",
+                        dappOrigin = "dtra.market.safeth",
                         platform = DataSourcePlatform.SYSTEM,
                         title = fromItem.title,
                         ownerAddress = fromItem.sellerAddress,
@@ -509,7 +532,9 @@ class DltViewModel(
                         isImageNft = true,
                         imagePath = fromItem.nftImagePath,
                         imageSha3 = fromItem.nftImageSha3,
-                        screenshotProtected = true
+                        screenshotProtected = true,
+                        productCategory = fromItem.category,
+                        copyrightNotice = fromItem.copyrightNotice
                     )
                 )
             }
@@ -524,14 +549,15 @@ class DltViewModel(
         val state = _uiState.value
         val sealedImg = state.capturedItemImage
         if (sealedImg == null) {
-            _uiState.update { it.copy(statusMessage = "Please take a picture of the item first to auto-mint its Image NFT.") }
+            _uiState.update { it.copy(statusMessage = "Upload or capture a product image first to mint its NFT.") }
             return
         }
         val priceDouble = priceText.toDoubleOrNull()
         if (title.isBlank() || priceDouble == null || priceDouble <= 0.0) {
-            _uiState.update { it.copy(statusMessage = "Enter a valid item title and SAFETH price.") }
+            _uiState.update { it.copy(statusMessage = "Enter a valid product title and SAFETH price.") }
             return
         }
+        val cleanCategory = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
         val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceAtLeast(1L)
         val pgpKeyId = state.userPgpKey?.keyId ?: "0xDTRA000000000001"
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
@@ -542,6 +568,7 @@ class DltViewModel(
             val (updatedContract, mintedNft) = withContext(Dispatchers.Default) {
                 contractEngine.mintItemImageNft(
                     itemTitle = title,
+                    category = cleanCategory,
                     ownerAddress = state.walletAddress,
                     imagePath = sealedImg.internalPath,
                     imageSha3 = sealedImg.sha3Digest,
@@ -549,11 +576,11 @@ class DltViewModel(
                     issuer = signerNode
                 )
             }
-            val sellerAlias = state.userDisplayName.ifBlank { "Peer (${state.walletAddress.take(10)})" }
+            val sellerAlias = state.userDisplayName.ifBlank { "SafethMerchant (${state.walletAddress.take(10)})" }
             val res = cloudRepository.createMarketplaceListingWithImageNft(
                 title = title,
-                description = description.ifBlank { "Verified item settled via DTRA-DLT HTLC Escrow with screenshot-protected Image NFT." },
-                category = category,
+                description = description.ifBlank { "Verified $cleanCategory product held in tracking+feedback HTLC escrow ($COPYRIGHT_SAFETH_MINISTRIES)." },
+                category = cleanCategory,
                 priceMicroSafeth = microPrice,
                 sellerName = sellerAlias,
                 sellerAddress = state.walletAddress,
@@ -569,7 +596,7 @@ class DltViewModel(
                         isBusy = false,
                         capturedItemImage = null,
                         contractState = updatedContract,
-                        statusMessage = "Published '${item.title}' & synced Image NFT ${nft.tokenId} across network (Round #${blk.consensusRound})."
+                        statusMessage = "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound})."
                     )
                 }
             }.onFailure { err ->
@@ -626,15 +653,36 @@ class DltViewModel(
         }
     }
 
-    fun markEscrowDelivered(escrowId: String) {
+    fun updateEscrowTrackingDelivered(
+        escrowId: String,
+        carrier: String,
+        trackingNumber: String,
+        isDelivered: Boolean
+    ) {
+        val state = _uiState.value
+        val escrow = state.escrows.find { it.id == escrowId } ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = cloudRepository.markEscrowDelivered(escrowId)
-            res.onSuccess {
+            val res = cloudRepository.updateEscrowTrackingDelivered(
+                escrow = escrow,
+                carrier = carrier,
+                trackingNumber = trackingNumber,
+                isDelivered = isDelivered,
+                localValidators = localNodes,
+                signerNodeId = signerNode.id
+            )
+            res.onSuccess { (updated, _) ->
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusMessage = "Seller marked item delivered — synced to Buyer for PGP key approval."
+                        statusMessage = if (isDelivered) {
+                            "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} DELIVERED — Buyer can now leave feedback to release escrow."
+                        } else {
+                            "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} synced (In Transit — Escrow remains On Hold)."
+                        }
                     )
                 }
             }.onFailure { err ->
@@ -645,7 +693,22 @@ class DltViewModel(
         }
     }
 
-    fun approveAndReleaseEscrowWithPgp(escrowId: String) {
+    fun markEscrowDelivered(escrowId: String) {
+        val escrow = _uiState.value.escrows.find { it.id == escrowId } ?: return
+        updateEscrowTrackingDelivered(
+            escrowId = escrowId,
+            carrier = escrow.trackingCarrier.ifBlank { "DTRA-Express" },
+            trackingNumber = escrow.trackingNumber.ifBlank { "1Z${escrowId.takeLast(8).uppercase()}" },
+            isDelivered = true
+        )
+    }
+
+    fun submitEscrowFeedback(
+        escrowId: String,
+        isPositive: Boolean,
+        stars: Int,
+        comment: String
+    ) {
         val state = _uiState.value
         val escrow = state.escrows.find { it.id == escrowId } ?: return
         val pgpKey = state.userPgpKey ?: return
@@ -654,26 +717,38 @@ class DltViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = cloudRepository.approveAndReleaseEscrowWithPgp(
+            val res = cloudRepository.submitFeedbackAndSettleEscrow(
                 escrow = escrow,
+                isPositive = isPositive,
+                stars = stars,
+                comment = comment,
                 buyerPgpKey = pgpKey,
                 localValidators = localNodes,
                 signerNodeId = signerNode.id
             )
-            res.onSuccess { (released, _) ->
-                val updatedContract = withContext(Dispatchers.Default) {
-                    contractEngine.executeContractCall(
-                        kind = ContractCallKind.VALID_CSV_SETTLEMENT,
-                        caller = signerNode,
-                        samplePayloadSha3 = released.htlcHashLockSha3
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        contractState = updatedContract,
-                        statusMessage = "PGP key ${released.buyerPgpKeyId} verified! Released ${formatSafeth(released.amountMicroSafeth)} & claimed Image NFT ${released.nftTokenId}."
-                    )
+            res.onSuccess { (settled, _) ->
+                if (isPositive) {
+                    val updatedContract = withContext(Dispatchers.Default) {
+                        contractEngine.executeContractCall(
+                            kind = ContractCallKind.ESCROW_TRACKING_FEEDBACK_RELEASE,
+                            caller = signerNode,
+                            samplePayloadSha3 = settled.htlcHashLockSha3
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            contractState = updatedContract,
+                            statusMessage = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId}!"
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = "Negative feedback ($stars★) recorded — Escrow kept ON HOLD in Disputed state."
+                        )
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -681,6 +756,15 @@ class DltViewModel(
                 }
             }
         }
+    }
+
+    fun approveAndReleaseEscrowWithPgp(escrowId: String) {
+        submitEscrowFeedback(
+            escrowId = escrowId,
+            isPositive = true,
+            stars = 5,
+            comment = "Delivered & verified positive ($COPYRIGHT_SAFETH_MINISTRIES)"
+        )
     }
 
     fun refundEscrow(escrowId: String) {
@@ -709,7 +793,7 @@ class DltViewModel(
 
     fun sealPendingRound() {
         _uiState.update {
-            it.copy(statusMessage = "All transactions settle instantaneously via Hedera-style virtual voting across peers.")
+            it.copy(statusMessage = "All transactions settle instantaneously via DAG-style virtual voting across peers.")
         }
     }
 
@@ -790,6 +874,32 @@ class DltViewModel(
         }
     }
 
+    fun launchAllSmartContracts() {
+        val state = _uiState.value
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.launchSmartContractsSuite(localNodes, caller.id)
+            res.onSuccess { round ->
+                val updated = withContext(Dispatchers.Default) {
+                    contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
+                }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updated,
+                        statusMessage = "Launched Market (MKT), Escrow (ESC), and CSV-to-SAFETH (CSV) contracts on Round #${round.consensusRound} ($COPYRIGHT_SAFETH_MINISTRIES)."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
+            }
+        }
+    }
+
     fun executeSmartContractCall(kind: ContractCallKind) {
         val state = _uiState.value
         val caller = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
@@ -802,7 +912,7 @@ class DltViewModel(
                 it.copy(
                     contractState = updated,
                     statusMessage = if (latest?.allowed == true) {
-                        "HSCS Contract call verified (${latest.gasUsed} gas)."
+                        "DTRA-SC contract verified (${latest.gasUsed} gas) • $COPYRIGHT_SAFETH_MINISTRIES."
                     } else {
                         "Threat Blocked: ${latest?.callKind?.displayName} — defense rules adapted."
                     }
@@ -811,23 +921,24 @@ class DltViewModel(
         }
     }
 
-    fun issueDappProvenanceCertificate(platform: DataSourcePlatform) {
+    fun mintProductNft(category: String, productTitle: String) {
         val state = _uiState.value
         val issuer = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
             ?: state.validators.firstOrNull { it.isLocalDeviceNode }
             ?: return
         val latestMerkle = state.blocks.firstOrNull()?.merkleRoot
-            ?: QuantumCryptoEngine.sha3_256Hex("DTRA_DEFAULT_ROOT")
-        val matchingPkg = state.buyerPackages.find { it.platform == platform }
+            ?: QuantumCryptoEngine.sha3_256Hex("DTRA_PROD_ROOT")
+        val cleanCategory = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
+        val cleanTitle = productTitle.trim().ifBlank { "$cleanCategory Product Edition" }
+
         viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
             val (updated, nft) = withContext(Dispatchers.Default) {
-                contractEngine.mintDatasetNftFromDapp(
-                    dappOrigin = "dtra.safeth.dapp",
-                    platform = platform,
+                contractEngine.mintProductNftFromDapp(
+                    category = cleanCategory,
+                    productTitle = cleanTitle,
                     ownerAddress = state.walletAddress,
-                    merkleRootSha3 = matchingPkg?.latestMerkleRoot ?: latestMerkle,
-                    rowCount = matchingPkg?.totalRows ?: 5,
-                    dataBytes = matchingPkg?.totalBytes ?: 512L,
+                    merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("$latestMerkle|$cleanTitle|${System.currentTimeMillis()}"),
                     issuer = issuer
                 )
             }
@@ -835,14 +946,28 @@ class DltViewModel(
             res.onSuccess {
                 _uiState.update {
                     it.copy(
+                        isBusy = false,
                         contractState = updated,
-                        statusMessage = "dApp RPC minted & synced ${nft.tokenId} (${nft.platform.displayName}) to ${nft.ownerAddress}."
+                        statusMessage = "Minted Product NFT ${nft.tokenId} ($cleanCategory: ${nft.title}) • $COPYRIGHT_SAFETH_MINISTRIES."
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(statusMessage = extractFriendlyFirestoreMessage(err)) }
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
+    }
+
+    fun issueDappProvenanceCertificate(platform: DataSourcePlatform) {
+        val cat = when (platform) {
+            DataSourcePlatform.AMAZON -> ProductCategory.BOOKS.displayName
+            DataSourcePlatform.EBAY -> ProductCategory.COLLECTIBLES.displayName
+            DataSourcePlatform.TEMU -> ProductCategory.ELECTRONICS.displayName
+            DataSourcePlatform.FACEBOOK -> ProductCategory.GAMES.displayName
+            DataSourcePlatform.SYSTEM -> ProductCategory.TVS.displayName
+        }
+        mintProductNft(cat, "$cat Verified Product NFT")
     }
 
     fun transferDatasetNft(tokenId: String, recipientAddress: String) {

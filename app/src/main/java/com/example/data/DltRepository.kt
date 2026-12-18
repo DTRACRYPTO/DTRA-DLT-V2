@@ -7,6 +7,7 @@ import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import com.example.crypto.SealedNftImage
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
@@ -18,6 +19,7 @@ import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.QuorumVote
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
@@ -124,12 +126,12 @@ class DltRepository(
         val genesisRecord = DltConsensusEngine.createSignedRecord(
             recordType = RecordType.KEY_ATTESTATION,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "DTRA-DLT Quantum DAG Charter",
-            payload = "Hedera-style DAG + SAFETH Cash (0.0.1464649) + Bitcoin-style PGP Escrow initialized with ML-DSA, ML-KEM-768, SLH-DSA, SHA3-256.",
+            subject = "DTRA-DLT Quantum DAG Charter ($COPYRIGHT_SAFETH_MINISTRIES)",
+            payload = "DAG-style consensus + SAFETH Cash (0.0.1464649) + Tracking & Positive-Feedback PGP Escrow initialized. $COPYRIGHT_SAFETH_MINISTRIES.",
             rowCount = 1,
             dataBytes = 128L,
             contributionCredits = 0L,
-            sanitizedColumns = "protocol, pqc_suite, bft_quorum, escrow_htlc",
+            sanitizedColumns = "protocol, pqc_suite, bft_quorum, escrow_htlc, copyright",
             signerNode = alpha,
             timestampMillis = now - 120_000L
         )
@@ -191,144 +193,140 @@ class DltRepository(
         dao.insertBlock(round3Block.toEntity())
         dao.insertRecords((genesisBlock.records + round2Block.records + round3Block.records).map { it.toEntity() })
 
-        val amzArt = ImageNftVault.ensureSeededItemArtwork(
+        val tvArt = ImageNftVault.ensureSeededItemArtwork(
             context = appContext,
-            fileKey = "seed_amz_bundle",
-            title = "Amazon Retail Feed",
-            subtitle = "DTRA-IMG-0002 • Verified CSV Archive",
+            fileKey = "seed_prod_tv",
+            title = "4K OLED Smart TV 55\"",
+            subtitle = "DTRA-PROD-0001 • TVs • $COPYRIGHT_SAFETH_MINISTRIES",
             accentHex = 0xFF006D77.toInt()
         )
-        val hwArt = ImageNftVault.ensureSeededItemArtwork(
+        val gamesArt = ImageNftVault.ensureSeededItemArtwork(
             context = appContext,
-            fileKey = "seed_hw_key",
-            title = "PQC Hardware Signer",
-            subtitle = "DTRA-IMG-0003 • ML-DSA Offline Key",
+            fileKey = "seed_prod_games",
+            title = "Retro Console & Games",
+            subtitle = "DTRA-PROD-0002 • Games • $COPYRIGHT_SAFETH_MINISTRIES",
             accentHex = 0xFF1D4E89.toInt()
         )
-        val fbArt = ImageNftVault.ensureSeededItemArtwork(
+        val bookArt = ImageNftVault.ensureSeededItemArtwork(
             context = appContext,
-            fileKey = "seed_fb_insights",
-            title = "Facebook Ad Snapshot",
-            subtitle = "DTRA-IMG-0004 • Telemetry Image NFT",
+            fileKey = "seed_prod_book",
+            title = "Applied Cryptography Book",
+            subtitle = "DTRA-PROD-0003 • Books • $COPYRIGHT_SAFETH_MINISTRIES",
             accentHex = 0xFF2B6777.toInt()
         )
 
         val seededNfts = listOf(
             DtraDataNft(
-                tokenId = "DTRA-NFT-0001",
+                tokenId = "DTRA-PROD-0001",
                 serialNumber = 1L,
-                dappOrigin = "dtra.safeth.dapp",
-                platform = DataSourcePlatform.AMAZON,
-                title = "Amazon Verified Retail Dataset #1",
-                ownerAddress = "dtra-pq1${alpha.sigFingerprint.take(14)}",
-                merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("GENESIS_AMAZON_NFT_0001"),
-                rowCount = 5,
-                dataBytes = 512L,
-                pqcSignaturePrefix = "${alpha.sigAlgorithm.displayName}:9f84b2c1a0e3...",
-                mintedAtMillis = now - 50_000L
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "4K OLED Smart TV 55\"",
+                ownerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
+                merkleRootSha3 = tvArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = tvArt.byteSize,
+                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${tvArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 50_000L,
+                isImageNft = true,
+                imagePath = tvArt.internalPath,
+                imageSha3 = tvArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.TVS.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             ),
             DtraDataNft(
-                tokenId = "DTRA-IMG-0002",
+                tokenId = "DTRA-PROD-0002",
                 serialNumber = 2L,
-                dappOrigin = "dtra.market.dapp",
-                platform = DataSourcePlatform.AMAZON,
-                title = "Amazon Q4 Verified Retail Feed",
-                ownerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
-                merkleRootSha3 = amzArt.sha3Digest,
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "Retro Console & Collector Games",
+                ownerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
+                merkleRootSha3 = gamesArt.sha3Digest,
                 rowCount = 1,
-                dataBytes = amzArt.byteSize,
-                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${amzArt.sha3Digest.take(16)}...",
+                dataBytes = gamesArt.byteSize,
+                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${gamesArt.sha3Digest.take(16)}...",
                 mintedAtMillis = now - 40_000L,
                 isImageNft = true,
-                imagePath = amzArt.internalPath,
-                imageSha3 = amzArt.sha3Digest,
-                screenshotProtected = true
+                imagePath = gamesArt.internalPath,
+                imageSha3 = gamesArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.GAMES.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             ),
             DtraDataNft(
-                tokenId = "DTRA-IMG-0003",
+                tokenId = "DTRA-PROD-0003",
                 serialNumber = 3L,
-                dappOrigin = "dtra.market.dapp",
+                dappOrigin = "dtra.market.safeth",
                 platform = DataSourcePlatform.SYSTEM,
-                title = "PQC Hardware Security Key",
-                ownerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
-                merkleRootSha3 = hwArt.sha3Digest,
+                title = "Applied Cryptography Hardcover Book",
+                ownerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
+                merkleRootSha3 = bookArt.sha3Digest,
                 rowCount = 1,
-                dataBytes = hwArt.byteSize,
-                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${hwArt.sha3Digest.take(16)}...",
+                dataBytes = bookArt.byteSize,
+                pqcSignaturePrefix = "${nodes[3].sigAlgorithm.displayName}:${bookArt.sha3Digest.take(16)}...",
                 mintedAtMillis = now - 30_000L,
                 isImageNft = true,
-                imagePath = hwArt.internalPath,
-                imageSha3 = hwArt.sha3Digest,
-                screenshotProtected = true
-            ),
-            DtraDataNft(
-                tokenId = "DTRA-IMG-0004",
-                serialNumber = 4L,
-                dappOrigin = "dtra.market.dapp",
-                platform = DataSourcePlatform.FACEBOOK,
-                title = "Facebook Ad Telemetry Snapshot",
-                ownerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
-                merkleRootSha3 = fbArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = fbArt.byteSize,
-                pqcSignaturePrefix = "${nodes[3].sigAlgorithm.displayName}:${fbArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 20_000L,
-                isImageNft = true,
-                imagePath = fbArt.internalPath,
-                imageSha3 = fbArt.sha3Digest,
-                screenshotProtected = true
+                imagePath = bookArt.internalPath,
+                imageSha3 = bookArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.BOOKS.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             )
         )
         dao.insertNfts(seededNfts.map { it.toEntity() })
 
         val seededListings = listOf(
             MarketplaceItemEntity(
-                id = "mkt_amz_bundle",
-                title = "Amazon Q4 Verified Retail Feed",
-                description = "Sanitized 5-row Amazon purchase CSV archive bundled with screenshot-protected Image NFT.",
-                category = "Data Archive",
-                priceMicroSafeth = 2_500L,
-                sellerName = "DataVault-Beta",
+                id = "mkt_prod_tv",
+                title = "4K OLED Smart TV 55\"",
+                description = "55-inch 4K OLED HDR Smart TV bundled with screenshot-protected Product Image NFT.",
+                category = ProductCategory.TVS.displayName,
+                priceMicroSafeth = 4_500L,
+                sellerName = "SafethStore-Beta",
                 sellerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xB74E1192A08C33D1",
-                nftTokenId = "DTRA-IMG-0002",
-                nftImagePath = amzArt.internalPath,
-                nftImageSha3 = amzArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[1].pqcSignaturePrefix,
+                nftTokenId = "DTRA-PROD-0001",
+                nftImagePath = tvArt.internalPath,
+                nftImageSha3 = tvArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[0].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 40_000L
+                createdAtMillis = now - 40_000L,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             ),
             MarketplaceItemEntity(
-                id = "mkt_hw_key",
-                title = "PQC Hardware Security Key",
-                description = "FIDO2 + ML-DSA offline signing dongle; includes screenshot-protected Item Photo NFT.",
-                category = "Hardware",
-                priceMicroSafeth = 4_250L,
+                id = "mkt_prod_games",
+                title = "Retro Console & Collector Games",
+                description = "Dual-controller console + boxed games; includes screenshot-protected Product Image NFT.",
+                category = ProductCategory.GAMES.displayName,
+                priceMicroSafeth = 2_400L,
                 sellerName = "CryptoForge-Gamma",
                 sellerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xC91A5502E4F812B9",
-                nftTokenId = "DTRA-IMG-0003",
-                nftImagePath = hwArt.internalPath,
-                nftImageSha3 = hwArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[2].pqcSignaturePrefix,
+                nftTokenId = "DTRA-PROD-0002",
+                nftImagePath = gamesArt.internalPath,
+                nftImageSha3 = gamesArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[1].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 30_000L
+                createdAtMillis = now - 30_000L,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             ),
             MarketplaceItemEntity(
-                id = "mkt_fb_insights",
-                title = "Facebook Ad Telemetry Snapshot",
-                description = "Anonymized campaign interaction CSV batch + screenshot-protected Image NFT proof.",
-                category = "Data Archive",
-                priceMicroSafeth = 1_500L,
+                id = "mkt_prod_book",
+                title = "Applied Cryptography Hardcover Book",
+                description = "Hardcover cryptography reference book + screenshot-protected Product Image NFT proof.",
+                category = ProductCategory.BOOKS.displayName,
+                priceMicroSafeth = 1_200L,
                 sellerName = "EdgeRelay-Delta",
                 sellerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xD308F22177BA410E",
-                nftTokenId = "DTRA-IMG-0004",
-                nftImagePath = fbArt.internalPath,
-                nftImageSha3 = fbArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[3].pqcSignaturePrefix,
+                nftTokenId = "DTRA-PROD-0003",
+                nftImagePath = bookArt.internalPath,
+                nftImageSha3 = bookArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[2].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 20_000L
+                createdAtMillis = now - 20_000L,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             )
         )
         dao.insertMarketplaceItems(seededListings)
@@ -431,12 +429,39 @@ class DltRepository(
         Result.success(escrow to sealedBlock)
     }
 
+    suspend fun updateEscrowTrackingDelivered(
+        escrowId: String,
+        carrier: String,
+        trackingNumber: String,
+        isDelivered: Boolean,
+        signerNodeId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val entity = dao.getEscrowById(escrowId) ?: return@withContext false
+        val now = System.currentTimeMillis()
+        dao.upsertEscrow(
+            entity.copy(
+                status = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP.name else EscrowStatus.FUNDED_LOCKED.name,
+                trackingCarrier = carrier.trim(),
+                trackingNumber = trackingNumber.trim(),
+                trackingStatus = if (isDelivered) "DELIVERED" else "IN_TRANSIT",
+                deliveredAtMillis = if (isDelivered) now else 0L,
+                updatedAtMillis = now
+            )
+        )
+        true
+    }
+
     suspend fun markEscrowDelivered(escrowId: String): Boolean = withContext(Dispatchers.IO) {
         val entity = dao.getEscrowById(escrowId) ?: return@withContext false
+        val now = System.currentTimeMillis()
         dao.upsertEscrow(
             entity.copy(
                 status = EscrowStatus.DELIVERED_AWAITING_PGP.name,
-                updatedAtMillis = System.currentTimeMillis()
+                trackingCarrier = entity.trackingCarrier.ifBlank { "DTRA-Express" },
+                trackingNumber = entity.trackingNumber.ifBlank { "1Z${escrowId.takeLast(8).uppercase()}" },
+                trackingStatus = "DELIVERED",
+                deliveredAtMillis = now,
+                updatedAtMillis = now
             )
         )
         true
@@ -817,7 +842,8 @@ class DltRepository(
         nftImageSha3 = nftImageSha3,
         nftSignaturePrefix = nftSignaturePrefix,
         status = runCatching { ListingStatus.valueOf(status) }.getOrDefault(ListingStatus.AVAILABLE),
-        createdAtMillis = createdAtMillis
+        createdAtMillis = createdAtMillis,
+        copyrightNotice = copyrightNotice
     )
 
     private fun MarketplaceItem.toEntity(): MarketplaceItemEntity = MarketplaceItemEntity(
@@ -834,7 +860,8 @@ class DltRepository(
         nftImageSha3 = nftImageSha3,
         nftSignaturePrefix = nftSignaturePrefix,
         status = status.name,
-        createdAtMillis = createdAtMillis
+        createdAtMillis = createdAtMillis,
+        copyrightNotice = copyrightNotice
     )
 
     private fun EscrowEntity.toDomain(): EscrowTransaction = EscrowTransaction(
@@ -860,7 +887,15 @@ class DltRepository(
         fundingBlockIndex = fundingBlockIndex,
         settlementBlockIndex = settlementBlockIndex,
         createdAtMillis = createdAtMillis,
-        updatedAtMillis = updatedAtMillis
+        updatedAtMillis = updatedAtMillis,
+        trackingCarrier = trackingCarrier,
+        trackingNumber = trackingNumber,
+        trackingStatus = trackingStatus,
+        deliveredAtMillis = deliveredAtMillis,
+        feedbackRating = feedbackRating,
+        feedbackStars = feedbackStars,
+        feedbackComment = feedbackComment,
+        feedbackLeftAtMillis = feedbackLeftAtMillis
     )
 
     private fun EscrowTransaction.toEntity(): EscrowEntity = EscrowEntity(
@@ -886,7 +921,15 @@ class DltRepository(
         fundingBlockIndex = fundingBlockIndex,
         settlementBlockIndex = settlementBlockIndex,
         createdAtMillis = createdAtMillis,
-        updatedAtMillis = updatedAtMillis
+        updatedAtMillis = updatedAtMillis,
+        trackingCarrier = trackingCarrier,
+        trackingNumber = trackingNumber,
+        trackingStatus = trackingStatus,
+        deliveredAtMillis = deliveredAtMillis,
+        feedbackRating = feedbackRating,
+        feedbackStars = feedbackStars,
+        feedbackComment = feedbackComment,
+        feedbackLeftAtMillis = feedbackLeftAtMillis
     )
 
     private fun NftEntity.toDomain(): DtraDataNft = DtraDataNft(
@@ -904,7 +947,9 @@ class DltRepository(
         isImageNft = isImageNft,
         imagePath = imagePath,
         imageSha3 = imageSha3,
-        screenshotProtected = screenshotProtected
+        screenshotProtected = screenshotProtected,
+        productCategory = productCategory,
+        copyrightNotice = copyrightNotice
     )
 
     private fun DtraDataNft.toEntity(): NftEntity = NftEntity(
@@ -922,6 +967,8 @@ class DltRepository(
         isImageNft = isImageNft,
         imagePath = imagePath,
         imageSha3 = imageSha3,
-        screenshotProtected = screenshotProtected
+        screenshotProtected = screenshotProtected,
+        productCategory = productCategory,
+        copyrightNotice = copyrightNotice
     )
 }

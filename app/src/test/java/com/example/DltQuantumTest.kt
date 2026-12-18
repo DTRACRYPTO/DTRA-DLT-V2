@@ -8,14 +8,16 @@ import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import com.example.data.DltDatabase
 import com.example.data.DltRepository
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.ContractCallKind
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraSmartContractEngine
 import com.example.dlt.EscrowStatus
-import com.example.dlt.HederaSmartContractEngine
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import kotlinx.coroutines.flow.first
@@ -125,10 +127,14 @@ class DltQuantumTest {
     }
 
     @Test
-    fun `hedera smart contract blocks exploits adapts rules and mints transfers pqc nfts`() {
+    fun `dtra smart contract launches suite blocks exploits adapts rules and mints transfers product nfts`() {
         val nodes = buildValidators()
-        val engine = HederaSmartContractEngine()
+        val engine = DtraSmartContractEngine()
         val initialRules = engine.currentState().learnedRules.size
+
+        val launched = engine.launchAllContractsOnDlt(nodes[0], roundNumber = 3L)
+        assertEquals(3, launched.deployedContracts.size)
+        assertTrue(launched.deployedContracts.all { it.isLaunchedOnDlt && it.copyrightOwner == COPYRIGHT_SAFETH_MINISTRIES })
 
         val afterReentrancy = engine.executeContractCall(ContractCallKind.REENTRANCY_PROBE, nodes[0])
         assertEquals(1, afterReentrancy.blockedThreatsCount)
@@ -139,15 +145,15 @@ class DltQuantumTest {
         assertEquals(2, afterOverflow.blockedThreatsCount)
         assertTrue(afterOverflow.maxPayloadBytesCap < 5_242_880L)
 
-        val (_, nft) = engine.mintDatasetNftFromDapp(
-            dappOrigin = "dtra.safeth.dapp",
-            platform = DataSourcePlatform.FACEBOOK,
+        val (_, nft) = engine.mintProductNftFromDapp(
+            category = ProductCategory.BOOKS.displayName,
+            productTitle = "Post-Quantum Field Guide",
             ownerAddress = "dtra-pq1alpha8842f19a",
-            merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("FB_MERKLE"),
-            rowCount = 5,
-            dataBytes = 640L,
+            merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("BOOK_MERKLE"),
             issuer = nodes[0]
         )
+        assertEquals(ProductCategory.BOOKS.displayName, nft.productCategory)
+        assertEquals(COPYRIGHT_SAFETH_MINISTRIES, nft.copyrightNotice)
         val (_, transferred) = engine.transferDatasetNft(
             tokenId = nft.tokenId,
             recipientAddress = "dtra-pq1buyer7739a40c",
@@ -167,19 +173,20 @@ class DltQuantumTest {
 
         val item = MarketplaceItem(
             id = "mkt_test_01",
-            title = "PQC Hardware Dongle",
-            description = "Offline signer",
-            category = "Hardware",
+            title = "4K OLED Gaming Monitor",
+            description = "Calibrated display product",
+            category = ProductCategory.TVS.displayName,
             priceMicroSafeth = 2_500L,
             sellerName = "Seller-Beta",
             sellerAddress = "dtra-pq1seller",
             sellerPgpKeyId = "0xSELLER1234",
-            nftTokenId = "DTRA-IMG-0099",
+            nftTokenId = "DTRA-PROD-0099",
             nftImagePath = "/tmp/test_nft.png",
             nftImageSha3 = QuantumCryptoEngine.sha3_256Hex("IMG_99"),
             nftSignaturePrefix = "ML-DSA-65:abc123...",
             status = ListingStatus.AVAILABLE,
-            createdAtMillis = 1_000L
+            createdAtMillis = 1_000L,
+            copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
         )
         val listingRec = DltConsensusEngine.createMarketListingRecord(item, nodes[0])
         val lockRec = DltConsensusEngine.createEscrowLockRecord(
@@ -277,12 +284,16 @@ class DltQuantumTest {
             val repo = DltRepository(db.dltDao(), context)
             repo.ensureInitialized()
 
-            // Verify seeded listings each include a screenshot-protected Image NFT
+            // Verify seeded listings each include a screenshot-protected Product Image NFT
             val initialItems = repo.marketplaceItemsFlow.first()
             assertTrue(initialItems.isNotEmpty())
-            assertTrue(initialItems.all { it.nftTokenId.startsWith("DTRA-IMG-") && it.nftImagePath.isNotBlank() })
+            assertTrue(initialItems.all {
+                it.nftTokenId.startsWith("DTRA-PROD-") &&
+                    it.nftImagePath.isNotBlank() &&
+                    it.copyrightNotice == COPYRIGHT_SAFETH_MINISTRIES
+            })
 
-            // Simulate sealing a captured item photo into private app storage
+            // Simulate sealing an uploaded/captured product photo into private app storage
             val tempPhoto = java.io.File(context.cacheDir, "sample_capture.png")
             val bitmap = android.graphics.Bitmap.createBitmap(120, 90, android.graphics.Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(android.graphics.Color.CYAN)
@@ -301,9 +312,10 @@ class DltQuantumTest {
             val sellerAddress = "dtra-pq1seller_alpha"
             val buyerAddress = "dtra-pq1buyer_omega"
 
-            val engine = HederaSmartContractEngine()
+            val engine = DtraSmartContractEngine()
             val (_, mintedNft) = engine.mintItemImageNft(
-                itemTitle = "Signed Hardware Token",
+                itemTitle = "Nintendo Switch OLED",
+                category = ProductCategory.GAMES.displayName,
                 ownerAddress = sellerAddress,
                 imagePath = sealedImg.internalPath,
                 imageSha3 = sealedImg.sha3Digest,
@@ -313,11 +325,12 @@ class DltQuantumTest {
             assertTrue(mintedNft.isImageNft)
             assertTrue(mintedNft.screenshotProtected)
             assertEquals(sellerAddress, mintedNft.ownerAddress)
+            assertEquals(COPYRIGHT_SAFETH_MINISTRIES, mintedNft.copyrightNotice)
 
             val (listedItem, _, listingBlock) = repo.createMarketplaceListingWithImageNft(
-                title = "Signed Hardware Token",
-                description = "Includes camera-captured PQC Image NFT",
-                category = "Hardware",
+                title = "Nintendo Switch OLED",
+                description = "Includes uploaded Product Image NFT",
+                category = ProductCategory.GAMES.displayName,
                 priceMicroSafeth = 1_500L,
                 sellerName = "Seller-Alpha",
                 sellerAddress = sellerAddress,
@@ -337,6 +350,16 @@ class DltQuantumTest {
                 signerNodeId = signer.id
             ).getOrThrow()
             assertEquals(mintedNft.tokenId, escrow.nftTokenId)
+
+            assertTrue(
+                repo.updateEscrowTrackingDelivered(
+                    escrowId = escrow.id,
+                    carrier = "UPS",
+                    trackingNumber = "1Z999AA10123456784",
+                    isDelivered = true,
+                    signerNodeId = signer.id
+                )
+            )
 
             val (releasedEscrow, releaseBlock) = repo.approveAndReleaseEscrowWithPgp(
                 escrowId = escrow.id,

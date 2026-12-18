@@ -60,10 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.BuyerEncryptedBundleResult
-import com.example.dlt.DataSourcePlatform
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraDataNft
 import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
+import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
 import com.example.dlt.formatSafeth
 import com.example.dlt.formatSafethAmount
@@ -89,7 +90,7 @@ fun LedgerScreen(
     onVerifyMerkleProof: (LedgerBlock, LedgerRecord) -> Unit,
     onEncryptBuyerPackage: (BuyerDatasetPackage) -> Unit,
     onTransferSafeth: (recipient: String, amountText: String, memo: String) -> Unit,
-    onMintNft: (DataSourcePlatform) -> Unit,
+    onMintProductNft: (category: String, title: String) -> Unit,
     onTransferNft: (tokenId: String, recipient: String) -> Unit,
     onInspectNft: (DtraDataNft) -> Unit,
     onBuildExportJson: () -> String,
@@ -267,8 +268,8 @@ fun LedgerScreen(
                 LedgerSubTab.NFTS -> {
                     item {
                         MintNftActionCard(
-                            selectedPlatform = uiState.selectedPlatform,
-                            onMintNft = { onMintNft(uiState.selectedPlatform) }
+                            isBusy = uiState.isBusy,
+                            onMintProductNft = onMintProductNft
                         )
                     }
                     items(uiState.contractState.mintedNfts, key = { it.tokenId }) { nft ->
@@ -316,7 +317,7 @@ private fun SafethWalletTransferCard(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "HTS 0.0.1464649 Relaunched on DTRA-DLT",
+                        text = "SAFETH Cash Token 0.0.1464649 • $COPYRIGHT_SAFETH_MINISTRIES",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -397,9 +398,12 @@ private fun SafethWalletTransferCard(
 
 @Composable
 private fun MintNftActionCard(
-    selectedPlatform: DataSourcePlatform,
-    onMintNft: () -> Unit
+    isBusy: Boolean,
+    onMintProductNft: (category: String, title: String) -> Unit
 ) {
+    var selectedCategory by remember { mutableStateOf(ProductCategory.ELECTRONICS.displayName) }
+    var productTitle by remember { mutableStateOf("") }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.45f))
@@ -409,16 +413,46 @@ private fun MintNftActionCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Quantum-Resistant Dataset NFTs",
+                text = "Product NFTs ($COPYRIGHT_SAFETH_MINISTRIES)",
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = "Mint transferable SHA3-256 + ML-DSA-65 Dataset NFTs on DTRA-DLT from contributed Amazon, eBay, Temu, and Facebook archives.",
+                text = "All NFTs represent physical or digital products (Books, Electronics, Games, TVs) minted with SHA3-256 + ML-DSA-65 provenance on DTRA-DLT.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ProductCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat.displayName,
+                        onClick = { selectedCategory = cat.displayName },
+                        label = { Text(cat.displayName) }
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = productTitle,
+                onValueChange = { productTitle = it },
+                label = { Text("Product Name (e.g. 65\" QLED TV, Hardcover Book)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_nft_title_input")
+            )
             Button(
-                onClick = onMintNft,
+                onClick = {
+                    onMintProductNft(
+                        selectedCategory,
+                        productTitle.ifBlank { "$selectedCategory Product Edition" }
+                    )
+                    productTitle = ""
+                },
+                enabled = !isBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("mint_dataset_nft_button")
@@ -429,7 +463,7 @@ private fun MintNftActionCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Mint ${selectedPlatform.displayName} Dataset NFT")
+                Text("Mint $selectedCategory Product NFT")
             }
         }
     }
@@ -465,21 +499,19 @@ private fun DataNftCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (nft.isImageNft) {
-                            "${nft.tokenId} • Protected Image NFT (${formatBytes(nft.dataBytes)})"
-                        } else {
-                            "${nft.tokenId} • ${nft.rowCount} rows (${formatBytes(nft.dataBytes)})"
-                        },
+                        text = "${nft.tokenId} • ${nft.productCategory} • ${nft.copyrightNotice}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 StatusPill(
-                    text = if (nft.screenshotProtected) "NO-SCREENSHOT" else nft.platform.displayName,
+                    text = if (nft.screenshotProtected) "NO-SCREENSHOT" else nft.productCategory,
                     containerColor = if (nft.screenshotProtected) EmeraldContainer else LatticeCyanContainer,
                     contentColor = if (nft.screenshotProtected) EmeraldVerified else LatticeCyan
                 )
             }
+            MonospaceFieldRow("Category", nft.productCategory)
+            MonospaceFieldRow("Copyright", nft.copyrightNotice)
             MonospaceFieldRow("Owner", nft.ownerAddress)
             MonospaceFieldRow("Merkle / SHA3", nft.merkleRootSha3.take(20) + "...")
             MonospaceFieldRow("PQC Proof", nft.pqcSignaturePrefix)
@@ -626,11 +658,14 @@ private fun DagRoundCard(
                                         val badgeLabel = when (rec.recordType) {
                                             RecordType.SAFETH_TRANSFER -> "SAFETH"
                                             RecordType.MARKET_LISTING -> "MARKET"
-                                            RecordType.ESCROW_LOCK -> "HTLC LOCK"
-                                            RecordType.ESCROW_RELEASE -> "PGP RELEASE"
-                                            RecordType.ESCROW_REFUND -> "HTLC REFUND"
-                                            RecordType.NFT_MINT -> "NFT MINT"
+                                            RecordType.ESCROW_LOCK -> "ON HOLD"
+                                            RecordType.ESCROW_TRACKING -> "TRACKING"
+                                            RecordType.ESCROW_FEEDBACK -> "FEEDBACK"
+                                            RecordType.ESCROW_RELEASE -> "RELEASED"
+                                            RecordType.ESCROW_REFUND -> "REFUND"
+                                            RecordType.NFT_MINT -> "PROD NFT"
                                             RecordType.NFT_TRANSFER -> "NFT XFER"
+                                            RecordType.CONTRACT_LAUNCH -> "DTRA-SC"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

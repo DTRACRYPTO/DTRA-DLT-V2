@@ -3,24 +3,39 @@ package com.example.dlt
 import com.example.crypto.PqcSignatureAlgorithm
 import kotlinx.serialization.Serializable
 
+const val COPYRIGHT_SAFETH_MINISTRIES = "© Safeth Ministries"
+
+enum class ProductCategory(val displayName: String) {
+    ELECTRONICS("Electronics"),
+    TVS("TVs"),
+    BOOKS("Books"),
+    GAMES("Games"),
+    AUDIO("Audio"),
+    APPLIANCES("Appliances"),
+    COLLECTIBLES("Collectibles")
+}
+
 enum class DataSourcePlatform(val displayName: String, val subtitle: String) {
     AMAZON("Amazon", "Order & Purchase History CSV"),
     EBAY("eBay", "Marketplace Activity CSV"),
     TEMU("Temu", "Order & Browsing Export CSV"),
     FACEBOOK("Facebook", "Ad & Activity Archive CSV"),
-    SYSTEM("System", "Protocol Governance Event")
+    SYSTEM("Product", "Physical & Digital Product Asset")
 }
 
 enum class RecordType(val label: String) {
-    CSV_CONTRIBUTION("CSV Data Mint (SAFETH)"),
+    CSV_CONTRIBUTION("CSV -> SAFETH Cash Mint"),
     SAFETH_TRANSFER("SAFETH Cash Transfer"),
-    ESCROW_LOCK("Escrow HTLC Lock"),
+    ESCROW_LOCK("Escrow HTLC Lock (On Hold)"),
+    ESCROW_TRACKING("Escrow Tracking Delivered"),
+    ESCROW_FEEDBACK("Positive Feedback Verification"),
     ESCROW_RELEASE("Escrow PGP Release"),
     ESCROW_REFUND("Escrow Timelock Refund"),
-    MARKET_LISTING("Marketplace Listing"),
-    NFT_MINT("PQC Dataset NFT Mint"),
-    NFT_TRANSFER("PQC NFT Transfer"),
-    BUYER_LICENSE("Buyer Dataset Purchase"),
+    MARKET_LISTING("Product Marketplace Listing"),
+    NFT_MINT("Product NFT Mint"),
+    NFT_TRANSFER("Product NFT Transfer"),
+    CONTRACT_LAUNCH("DTRA Smart Contract Launch"),
+    BUYER_LICENSE("CSV Exchange Bundle"),
     KEY_ATTESTATION("Key Attestation")
 }
 
@@ -31,10 +46,10 @@ enum class ListingStatus(val label: String) {
 }
 
 enum class EscrowStatus(val label: String) {
-    FUNDED_LOCKED("Escrow Locked (2-of-3)"),
-    DELIVERED_AWAITING_PGP("Delivered • Awaiting Buyer PGP"),
-    RELEASED_SETTLED("Settled & Released"),
-    DISPUTED("Arbitration Dispute"),
+    FUNDED_LOCKED("On Hold • Awaiting Delivery"),
+    DELIVERED_AWAITING_PGP("Delivered • Awaiting Feedback"),
+    RELEASED_SETTLED("Positive Feedback • Released"),
+    DISPUTED("Disputed • Held in Escrow"),
     REFUNDED("Refunded to Buyer")
 }
 
@@ -55,7 +70,8 @@ data class MarketplaceItem(
     val createdAtMillis: Long,
     val sellerUid: String = "",
     val buyerUid: String = "",
-    val nftImageBase64: String = ""
+    val nftImageBase64: String = "",
+    val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES
 ) {
     val priceSafeth: Double
         get() = priceMicroSafeth / 1000.0
@@ -86,8 +102,21 @@ data class EscrowTransaction(
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
     val buyerUid: String = "",
-    val sellerUid: String = ""
-)
+    val sellerUid: String = "",
+    val trackingCarrier: String = "",
+    val trackingNumber: String = "",
+    val trackingStatus: String = "AWAITING_SHIPMENT",
+    val deliveredAtMillis: Long = 0L,
+    val feedbackRating: String = "",
+    val feedbackStars: Int = 0,
+    val feedbackComment: String = "",
+    val feedbackLeftAtMillis: Long = 0L
+) {
+    val isTrackingDelivered: Boolean
+        get() = trackingStatus == "DELIVERED" ||
+            status == EscrowStatus.DELIVERED_AWAITING_PGP ||
+            status == EscrowStatus.RELEASED_SETTLED
+}
 
 data class ValidatorNode(
     val id: String,

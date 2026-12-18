@@ -229,7 +229,7 @@ fun AuthScreen(
                 }
 
                 StatusPill(
-                    text = "SHARED DTRA-DLT • SAFETH 0.0.1464649",
+                    text = "DTRA-DLT • SAFETH 0.0.1464649 • © Safeth Ministries",
                     containerColor = EmeraldContainer,
                     contentColor = EmeraldVerified
                 )
@@ -264,13 +264,13 @@ fun AuthScreen(
                         )
                         AuthFeatureRow(
                             icon = Icons.Filled.AccountTree,
-                            title = "Hedera-Style Instant DAG",
-                            detail = "ML-DSA & ML-KEM-768 consensus rounds sync blocks, SAFETH Cash, and NFTs live."
+                            title = "DAG-Style Instant Consensus",
+                            detail = "ML-DSA & ML-KEM-768 consensus rounds sync blocks, SAFETH Cash, and Product NFTs live."
                         )
                         AuthFeatureRow(
                             icon = Icons.Filled.Lock,
-                            title = "Bitcoin HTLC + PGP Escrow",
-                            detail = "Buyers & sellers on separate phones settle camera Image NFTs with PGP approval."
+                            title = "Tracking + Feedback Escrow",
+                            detail = "Buyers & sellers on separate phones hold escrow until delivered and rated positive."
                         )
                     }
                 }
@@ -340,7 +340,7 @@ fun AuthScreen(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Private PGP & PQC signing keys stay protected on your device.",
+                        text = "Private PGP & PQC signing keys stay protected on your device. © Safeth Ministries",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -10,10 +10,12 @@ import com.example.crypto.QuantumCryptoEngine
 import com.example.crypto.SealedNftImage
 import com.example.data.DltDao
 import com.example.data.ValidatorEntity
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraContractModule
 import com.example.dlt.DtraDataNft
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
@@ -21,6 +23,7 @@ import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
@@ -315,6 +318,7 @@ class FirestoreDltRepository(
             val localNodes = ensureLocal4NodesAndSyncToNetwork()
             ensureUserWalletInitialized(localNodes.first())
             seedSharedGenesisIfNetworkEmpty(localNodes)
+            migrateLegacyTemplatesToProductsIfOwned(localNodes)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -445,20 +449,29 @@ class FirestoreDltRepository(
         val genesisRecord = DltConsensusEngine.createSignedRecord(
             recordType = RecordType.KEY_ATTESTATION,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "DTRA-DLT Quantum DAG Charter",
-            payload = "Shared Multi-Phone DTRA-DLT + SAFETH Cash (0.0.1464649) + Bitcoin-style PGP Escrow initialized.",
+            subject = "DTRA-DLT Quantum DAG Charter ($COPYRIGHT_SAFETH_MINISTRIES)",
+            payload = "Shared Multi-Phone DAG-style DTRA-DLT + SAFETH Cash (0.0.1464649) + Tracking & Positive-Feedback PGP Escrow initialized. $COPYRIGHT_SAFETH_MINISTRIES.",
             rowCount = 1,
             dataBytes = 128L,
             contributionCredits = 0L,
-            sanitizedColumns = "protocol, pqc_suite, bft_quorum, escrow_htlc",
+            sanitizedColumns = "protocol, pqc_suite, bft_quorum, escrow_htlc, copyright",
             signerNode = alpha,
             timestampMillis = now - 120_000L
         )
+        val contractRecords = DtraContractModule.entries.mapIndexed { idx, mod ->
+            DltConsensusEngine.createContractLaunchRecord(
+                contractName = mod.contractName,
+                contractAddress = mod.contractAddress,
+                purpose = mod.summary,
+                signerNode = localNodes[idx % localNodes.size],
+                timestampMillis = now - 118_000L + idx * 500L
+            )
+        }
         val genesisBlock = DltConsensusEngine.sealConsensusRound(
             nextIndex = 0,
             previousHash = "0".repeat(64),
             otherParentHash = QuantumCryptoEngine.sha3_256Hex("DTRA_DAG_ROOT_ANCHOR"),
-            pendingRecords = listOf(genesisRecord),
+            pendingRecords = listOf(genesisRecord) + contractRecords,
             proposer = alpha,
             allNodes = localNodes,
             timestampMillis = now - 115_000L
@@ -496,168 +509,7 @@ class FirestoreDltRepository(
             timestampMillis = now - 8_000L
         ).getOrThrow()
 
-        val amzArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_amz_bundle",
-            title = "Amazon Retail Feed",
-            subtitle = "DTRA-IMG-0002 • Verified CSV Archive",
-            accentHex = 0xFF006D77.toInt()
-        )
-        val hwArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_hw_key",
-            title = "PQC Hardware Signer",
-            subtitle = "DTRA-IMG-0003 • ML-DSA Offline Key",
-            accentHex = 0xFF1D4E89.toInt()
-        )
-        val fbArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_fb_insights",
-            title = "Facebook Ad Snapshot",
-            subtitle = "DTRA-IMG-0004 • Telemetry Image NFT",
-            accentHex = 0xFF2B6777.toInt()
-        )
-        val amzB64 = ImageNftVault.encodeFileToCompactBase64(amzArt.internalPath)
-        val hwB64 = ImageNftVault.encodeFileToCompactBase64(hwArt.internalPath)
-        val fbB64 = ImageNftVault.encodeFileToCompactBase64(fbArt.internalPath)
-
-        val wallet = cachedWallet
-        val ownerAddr = wallet?.walletAddress ?: "dtra-pq1${alpha.sigFingerprint.take(14)}"
-        val sellerPgp = wallet?.pgpKey?.keyId ?: "0xDTRA000000000001"
-        val sellerAlias = userDisplayName.ifBlank { "GenesisPeer-$uidPrefix" }.take(40)
-
-        val seededNfts = listOf(
-            DtraDataNft(
-                tokenId = "DTRA-NFT-0001",
-                serialNumber = 1L,
-                dappOrigin = "dtra.safeth.dapp",
-                platform = DataSourcePlatform.AMAZON,
-                title = "Amazon Verified Retail Dataset #1",
-                ownerAddress = ownerAddr,
-                merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("GENESIS_AMAZON_NFT_0001"),
-                rowCount = 5,
-                dataBytes = 512L,
-                pqcSignaturePrefix = "${alpha.sigAlgorithm.displayName}:9f84b2c1a0e3...",
-                mintedAtMillis = now - 50_000L
-            ) to "",
-            DtraDataNft(
-                tokenId = "DTRA-IMG-0002",
-                serialNumber = 2L,
-                dappOrigin = "dtra.market.dapp",
-                platform = DataSourcePlatform.AMAZON,
-                title = "Amazon Q4 Verified Retail Feed",
-                ownerAddress = ownerAddr,
-                merkleRootSha3 = amzArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = amzArt.byteSize,
-                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${amzArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 40_000L,
-                isImageNft = true,
-                imagePath = amzArt.internalPath,
-                imageSha3 = amzArt.sha3Digest,
-                screenshotProtected = true
-            ) to amzB64,
-            DtraDataNft(
-                tokenId = "DTRA-IMG-0003",
-                serialNumber = 3L,
-                dappOrigin = "dtra.market.dapp",
-                platform = DataSourcePlatform.SYSTEM,
-                title = "PQC Hardware Security Key",
-                ownerAddress = ownerAddr,
-                merkleRootSha3 = hwArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = hwArt.byteSize,
-                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${hwArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 30_000L,
-                isImageNft = true,
-                imagePath = hwArt.internalPath,
-                imageSha3 = hwArt.sha3Digest,
-                screenshotProtected = true
-            ) to hwB64,
-            DtraDataNft(
-                tokenId = "DTRA-IMG-0004",
-                serialNumber = 4L,
-                dappOrigin = "dtra.market.dapp",
-                platform = DataSourcePlatform.FACEBOOK,
-                title = "Facebook Ad Telemetry Snapshot",
-                ownerAddress = ownerAddr,
-                merkleRootSha3 = fbArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = fbArt.byteSize,
-                pqcSignaturePrefix = "${localNodes[3].sigAlgorithm.displayName}:${fbArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 20_000L,
-                isImageNft = true,
-                imagePath = fbArt.internalPath,
-                imageSha3 = fbArt.sha3Digest,
-                screenshotProtected = true
-            ) to fbB64
-        )
-
-        val seededListings = listOf(
-            Triple(
-                MarketplaceItem(
-                    id = "mkt_amz_bundle",
-                    title = "Amazon Q4 Verified Retail Feed",
-                    description = "Sanitized 5-row Amazon purchase CSV archive bundled with screenshot-protected Image NFT.",
-                    category = "Data Archive",
-                    priceMicroSafeth = 2_500L,
-                    sellerName = sellerAlias,
-                    sellerAddress = ownerAddr,
-                    sellerPgpKeyId = sellerPgp,
-                    nftTokenId = "DTRA-IMG-0002",
-                    nftImagePath = amzArt.internalPath,
-                    nftImageSha3 = amzArt.sha3Digest,
-                    nftSignaturePrefix = seededNfts[1].first.pqcSignaturePrefix,
-                    status = ListingStatus.AVAILABLE,
-                    createdAtMillis = now - 40_000L,
-                    sellerUid = currentUid
-                ),
-                amzB64,
-                "mkt_amz_bundle"
-            ),
-            Triple(
-                MarketplaceItem(
-                    id = "mkt_hw_key",
-                    title = "PQC Hardware Security Key",
-                    description = "FIDO2 + ML-DSA offline signing dongle; includes screenshot-protected Item Photo NFT.",
-                    category = "Hardware",
-                    priceMicroSafeth = 4_250L,
-                    sellerName = sellerAlias,
-                    sellerAddress = ownerAddr,
-                    sellerPgpKeyId = sellerPgp,
-                    nftTokenId = "DTRA-IMG-0003",
-                    nftImagePath = hwArt.internalPath,
-                    nftImageSha3 = hwArt.sha3Digest,
-                    nftSignaturePrefix = seededNfts[2].first.pqcSignaturePrefix,
-                    status = ListingStatus.AVAILABLE,
-                    createdAtMillis = now - 30_000L,
-                    sellerUid = currentUid
-                ),
-                hwB64,
-                "mkt_hw_key"
-            ),
-            Triple(
-                MarketplaceItem(
-                    id = "mkt_fb_insights",
-                    title = "Facebook Ad Telemetry Snapshot",
-                    description = "Anonymized campaign interaction CSV batch + screenshot-protected Image NFT proof.",
-                    category = "Data Archive",
-                    priceMicroSafeth = 1_500L,
-                    sellerName = sellerAlias,
-                    sellerAddress = ownerAddr,
-                    sellerPgpKeyId = sellerPgp,
-                    nftTokenId = "DTRA-IMG-0004",
-                    nftImagePath = fbArt.internalPath,
-                    nftImageSha3 = fbArt.sha3Digest,
-                    nftSignaturePrefix = seededNfts[3].first.pqcSignaturePrefix,
-                    status = ListingStatus.AVAILABLE,
-                    createdAtMillis = now - 20_000L,
-                    sellerUid = currentUid
-                ),
-                fbB64,
-                "mkt_fb_insights"
-            )
-        )
+        val (seededNfts, seededListings) = buildSeededProducts(localNodes, now)
 
         val batch = db.batch()
         listOf(genesisBlock, round2Block, round3Block).forEach { blk ->
@@ -686,6 +538,293 @@ class FirestoreDltRepository(
             )
         }
         batch.commit().awaitTask()
+    }
+
+    private suspend fun migrateLegacyTemplatesToProductsIfOwned(localNodes: List<ValidatorNode>) {
+        val legacyListingIds = listOf("mkt_amz_bundle", "mkt_hw_key", "mkt_fb_insights")
+        val legacyNftIds = listOf("DTRA-NFT-0001", "DTRA-IMG-0002", "DTRA-IMG-0003", "DTRA-IMG-0004")
+        val marketDocs = db.collection("marketplace_items")
+            .whereEqualTo("networkId", DTRA_SHARED_NETWORK_ID)
+            .get()
+            .awaitTask()
+            .documents
+        val nftDocs = db.collection("dtra_nfts")
+            .whereEqualTo("networkId", DTRA_SHARED_NETWORK_ID)
+            .get()
+            .awaitTask()
+            .documents
+
+        val myLegacyListings = marketDocs.filter {
+            it.id in legacyListingIds &&
+                it.stringField("sellerUid") == currentUid &&
+                it.stringField("status") == ListingStatus.AVAILABLE.name
+        }
+        val myLegacyNfts = nftDocs.filter {
+            it.id in legacyNftIds &&
+                it.stringField("ownerUid") == currentUid &&
+                it.stringField("lastEscrowId").isBlank()
+        }
+        val existingProductIds = marketDocs.map { it.id }.toSet()
+        val existingProdNftIds = nftDocs.map { it.id }.toSet()
+
+        if (myLegacyListings.isEmpty() && myLegacyNfts.isEmpty() && existingProductIds.contains("mkt_prod_tv")) {
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val (seededNfts, seededListings) = buildSeededProducts(localNodes, now)
+        val batch = db.batch()
+        var hasOps = false
+
+        myLegacyListings.forEach { doc ->
+            batch.delete(db.collection("marketplace_items").document(doc.id))
+            hasOps = true
+        }
+        myLegacyNfts.forEach { doc ->
+            batch.delete(db.collection("dtra_nfts").document(doc.id))
+            hasOps = true
+        }
+        seededNfts.forEach { (nft, b64) ->
+            if (nft.tokenId !in existingProdNftIds) {
+                batch.set(
+                    db.collection("dtra_nfts").document(nft.tokenId),
+                    nft.toFirestoreCreateMap(currentUid, b64)
+                )
+                hasOps = true
+            }
+        }
+        seededListings.forEach { (item, b64, id) ->
+            if (id !in existingProductIds && existingProductIds.none { it.startsWith("mkt_prod_") }) {
+                batch.set(
+                    db.collection("marketplace_items").document(id),
+                    item.toFirestoreCreateMap(currentUid, b64)
+                )
+                hasOps = true
+            }
+        }
+        if (hasOps) {
+            batch.commit().awaitTask()
+        }
+    }
+
+    private fun buildSeededProducts(
+        localNodes: List<ValidatorNode>,
+        now: Long
+    ): Pair<List<Pair<DtraDataNft, String>>, List<Triple<MarketplaceItem, String, String>>> {
+        val alpha = localNodes[0]
+        val beta = localNodes[1]
+        val gamma = localNodes[2]
+        val delta = localNodes.getOrElse(3) { gamma }
+
+        val tvArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_prod_tv",
+            title = "4K OLED Smart TV 55\"",
+            subtitle = "DTRA-PROD-0001 • TVs • $COPYRIGHT_SAFETH_MINISTRIES",
+            accentHex = 0xFF006D77.toInt()
+        )
+        val gamesArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_prod_games",
+            title = "Retro Console & Games",
+            subtitle = "DTRA-PROD-0002 • Games • $COPYRIGHT_SAFETH_MINISTRIES",
+            accentHex = 0xFF1D4E89.toInt()
+        )
+        val bookArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_prod_book",
+            title = "Applied Cryptography Book",
+            subtitle = "DTRA-PROD-0003 • Books • $COPYRIGHT_SAFETH_MINISTRIES",
+            accentHex = 0xFF2B6777.toInt()
+        )
+        val audioArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_prod_audio",
+            title = "Studio ANC Headphones",
+            subtitle = "DTRA-PROD-0004 • Electronics • $COPYRIGHT_SAFETH_MINISTRIES",
+            accentHex = 0xFF3A5A40.toInt()
+        )
+
+        val tvB64 = ImageNftVault.encodeFileToCompactBase64(tvArt.internalPath)
+        val gamesB64 = ImageNftVault.encodeFileToCompactBase64(gamesArt.internalPath)
+        val bookB64 = ImageNftVault.encodeFileToCompactBase64(bookArt.internalPath)
+        val audioB64 = ImageNftVault.encodeFileToCompactBase64(audioArt.internalPath)
+
+        val wallet = cachedWallet
+        val ownerAddr = wallet?.walletAddress ?: "dtra-pq1${alpha.sigFingerprint.take(14)}"
+        val sellerPgp = wallet?.pgpKey?.keyId ?: "0xDTRA000000000001"
+        val sellerAlias = userDisplayName.ifBlank { "SafethMerchant-$uidPrefix" }.take(40)
+
+        val seededNfts = listOf(
+            DtraDataNft(
+                tokenId = "DTRA-PROD-0001",
+                serialNumber = 1L,
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "4K OLED Smart TV 55\"",
+                ownerAddress = ownerAddr,
+                merkleRootSha3 = tvArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = tvArt.byteSize,
+                pqcSignaturePrefix = "${alpha.sigAlgorithm.displayName}:${tvArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 50_000L,
+                isImageNft = true,
+                imagePath = tvArt.internalPath,
+                imageSha3 = tvArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.TVS.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+            ) to tvB64,
+            DtraDataNft(
+                tokenId = "DTRA-PROD-0002",
+                serialNumber = 2L,
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "Retro Console & Collector Games",
+                ownerAddress = ownerAddr,
+                merkleRootSha3 = gamesArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = gamesArt.byteSize,
+                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${gamesArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 40_000L,
+                isImageNft = true,
+                imagePath = gamesArt.internalPath,
+                imageSha3 = gamesArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.GAMES.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+            ) to gamesB64,
+            DtraDataNft(
+                tokenId = "DTRA-PROD-0003",
+                serialNumber = 3L,
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "Applied Cryptography Hardcover Book",
+                ownerAddress = ownerAddr,
+                merkleRootSha3 = bookArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = bookArt.byteSize,
+                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${bookArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 30_000L,
+                isImageNft = true,
+                imagePath = bookArt.internalPath,
+                imageSha3 = bookArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.BOOKS.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+            ) to bookB64,
+            DtraDataNft(
+                tokenId = "DTRA-PROD-0004",
+                serialNumber = 4L,
+                dappOrigin = "dtra.market.safeth",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "Studio Noise-Canceling Headphones",
+                ownerAddress = ownerAddr,
+                merkleRootSha3 = audioArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = audioArt.byteSize,
+                pqcSignaturePrefix = "${delta.sigAlgorithm.displayName}:${audioArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 20_000L,
+                isImageNft = true,
+                imagePath = audioArt.internalPath,
+                imageSha3 = audioArt.sha3Digest,
+                screenshotProtected = true,
+                productCategory = ProductCategory.ELECTRONICS.displayName,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+            ) to audioB64
+        )
+
+        val seededListings = listOf(
+            Triple(
+                MarketplaceItem(
+                    id = "mkt_prod_tv",
+                    title = "4K OLED Smart TV 55\"",
+                    description = "Brand-new 55-inch 4K OLED HDR Smart TV. Includes screenshot-protected Product Image NFT & tracked delivery escrow.",
+                    category = ProductCategory.TVS.displayName,
+                    priceMicroSafeth = 4_500L,
+                    sellerName = sellerAlias,
+                    sellerAddress = ownerAddr,
+                    sellerPgpKeyId = sellerPgp,
+                    nftTokenId = "DTRA-PROD-0001",
+                    nftImagePath = tvArt.internalPath,
+                    nftImageSha3 = tvArt.sha3Digest,
+                    nftSignaturePrefix = seededNfts[0].first.pqcSignaturePrefix,
+                    status = ListingStatus.AVAILABLE,
+                    createdAtMillis = now - 50_000L,
+                    sellerUid = currentUid,
+                    copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                ),
+                tvB64,
+                "mkt_prod_tv"
+            ),
+            Triple(
+                MarketplaceItem(
+                    id = "mkt_prod_games",
+                    title = "Retro Console & Collector Games",
+                    description = "Dual-controller retro gaming console with 3 boxed cartridge classics. Screenshot-protected Image NFT transfers on Positive Feedback.",
+                    category = ProductCategory.GAMES.displayName,
+                    priceMicroSafeth = 2_400L,
+                    sellerName = sellerAlias,
+                    sellerAddress = ownerAddr,
+                    sellerPgpKeyId = sellerPgp,
+                    nftTokenId = "DTRA-PROD-0002",
+                    nftImagePath = gamesArt.internalPath,
+                    nftImageSha3 = gamesArt.sha3Digest,
+                    nftSignaturePrefix = seededNfts[1].first.pqcSignaturePrefix,
+                    status = ListingStatus.AVAILABLE,
+                    createdAtMillis = now - 40_000L,
+                    sellerUid = currentUid,
+                    copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                ),
+                gamesB64,
+                "mkt_prod_games"
+            ),
+            Triple(
+                MarketplaceItem(
+                    id = "mkt_prod_book",
+                    title = "Applied Cryptography Hardcover Book",
+                    description = "Collector hardcover reference book with signed Certificate Image NFT. Held in escrow until carrier tracking delivers & positive feedback is left.",
+                    category = ProductCategory.BOOKS.displayName,
+                    priceMicroSafeth = 1_200L,
+                    sellerName = sellerAlias,
+                    sellerAddress = ownerAddr,
+                    sellerPgpKeyId = sellerPgp,
+                    nftTokenId = "DTRA-PROD-0003",
+                    nftImagePath = bookArt.internalPath,
+                    nftImageSha3 = bookArt.sha3Digest,
+                    nftSignaturePrefix = seededNfts[2].first.pqcSignaturePrefix,
+                    status = ListingStatus.AVAILABLE,
+                    createdAtMillis = now - 30_000L,
+                    sellerUid = currentUid,
+                    copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                ),
+                bookB64,
+                "mkt_prod_book"
+            ),
+            Triple(
+                MarketplaceItem(
+                    id = "mkt_prod_audio",
+                    title = "Studio Noise-Canceling Headphones",
+                    description = "Wireless lossless studio headphones with PQC Product Authenticity Image NFT ($COPYRIGHT_SAFETH_MINISTRIES).",
+                    category = ProductCategory.ELECTRONICS.displayName,
+                    priceMicroSafeth = 1_850L,
+                    sellerName = sellerAlias,
+                    sellerAddress = ownerAddr,
+                    sellerPgpKeyId = sellerPgp,
+                    nftTokenId = "DTRA-PROD-0004",
+                    nftImagePath = audioArt.internalPath,
+                    nftImageSha3 = audioArt.sha3Digest,
+                    nftSignaturePrefix = seededNfts[3].first.pqcSignaturePrefix,
+                    status = ListingStatus.AVAILABLE,
+                    createdAtMillis = now - 20_000L,
+                    sellerUid = currentUid,
+                    copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                ),
+                audioB64,
+                "mkt_prod_audio"
+            )
+        )
+        return seededNfts to seededListings
     }
 
     suspend fun regenerateUserPgpKey(): Result<PgpStyleKeyPair> = withContext(Dispatchers.Default) {
@@ -854,7 +993,7 @@ class FirestoreDltRepository(
                 id = itemId,
                 title = title.trim().take(120),
                 description = description.trim().take(800),
-                category = category.trim().ifBlank { "General" }.take(60),
+                category = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }.take(60),
                 priceMicroSafeth = priceMicroSafeth,
                 sellerName = sellerName.trim().take(80),
                 sellerAddress = sellerAddress.trim().take(120),
@@ -866,7 +1005,8 @@ class FirestoreDltRepository(
                 status = ListingStatus.AVAILABLE,
                 createdAtMillis = System.currentTimeMillis(),
                 sellerUid = currentUid,
-                nftImageBase64 = imgBase64
+                nftImageBase64 = imgBase64,
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
             )
             val signer = localValidators.find { it.id == signerNodeId }
                 ?: localValidators.firstOrNull { it.isLocalDeviceNode }
@@ -1010,34 +1150,174 @@ class FirestoreDltRepository(
         }
     }
 
-    suspend fun markEscrowDelivered(escrowId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun updateEscrowTrackingDelivered(
+        escrow: EscrowTransaction,
+        carrier: String,
+        trackingNumber: String,
+        isDelivered: Boolean,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
-            db.collection("escrow_transactions")
-                .document(escrowId)
-                .update(
-                    mapOf(
-                        "status" to EscrowStatus.DELIVERED_AWAITING_PGP.name,
-                        "updatedAtMillis" to System.currentTimeMillis(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            val cleanCarrier = carrier.trim().ifBlank { "UPS" }.take(40)
+            val cleanTracking = trackingNumber.trim().take(64)
+            if (cleanCarrier.length < 2 || cleanTracking.length < 4) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Enter carrier name and tracking number (at least 4 characters).")
                 )
-                .awaitTask()
-            Result.success(Unit)
+            }
+            val now = System.currentTimeMillis()
+            val newTrackingStatus = if (isDelivered) "DELIVERED" else "IN_TRANSIT"
+            val newEscrowStatus = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP else EscrowStatus.FUNDED_LOCKED
+            val deliveredAt = if (isDelivered) now else 0L
+
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+
+            val trackingRec = DltConsensusEngine.createEscrowTrackingRecord(
+                escrowId = escrow.id,
+                itemTitle = escrow.itemTitle,
+                carrier = cleanCarrier,
+                trackingNumber = cleanTracking,
+                trackingStatus = newTrackingStatus,
+                signerNode = signer,
+                timestampMillis = now
+            )
+            val sealed = buildSharedRound(listOf(trackingRec), signer, localValidators)
+            val roundDocId = "round_${sealed.index}_${sealed.blockHash.take(10)}"
+
+            val batch = db.batch()
+            batch.update(
+                db.collection("escrow_transactions").document(escrow.id),
+                mapOf(
+                    "status" to newEscrowStatus.name,
+                    "trackingCarrier" to cleanCarrier,
+                    "trackingNumber" to cleanTracking,
+                    "trackingStatus" to newTrackingStatus,
+                    "deliveredAtMillis" to deliveredAt,
+                    "updatedAtMillis" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                db.collection("consensus_rounds").document(roundDocId),
+                sealed.toConsensusRoundCreateMap(currentUid)
+            )
+            sealed.records.forEach { rec ->
+                batch.set(
+                    db.collection("ledger_records").document(rec.id),
+                    rec.toLedgerRecordCreateMap(currentUid, roundDocId)
+                )
+            }
+            batch.commit().awaitTask()
+
+            val updated = escrow.copy(
+                status = newEscrowStatus,
+                trackingCarrier = cleanCarrier,
+                trackingNumber = cleanTracking,
+                trackingStatus = newTrackingStatus,
+                deliveredAtMillis = deliveredAt,
+                updatedAtMillis = now
+            )
+            Result.success(updated to sealed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, "escrow_transactions/$escrowId")
+            handleFirestoreError(e, OperationType.UPDATE, "escrow_transactions/${escrow.id}")
             Result.failure(e)
         }
     }
 
-    suspend fun approveAndReleaseEscrowWithPgp(
+    suspend fun markEscrowDelivered(
         escrow: EscrowTransaction,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<Unit> {
+        val carrier = escrow.trackingCarrier.ifBlank { "DTRA-Express" }
+        val number = escrow.trackingNumber.ifBlank { "1Z${escrow.id.takeLast(8).uppercase()}" }
+        return updateEscrowTrackingDelivered(
+            escrow = escrow,
+            carrier = carrier,
+            trackingNumber = number,
+            isDelivered = true,
+            localValidators = localValidators,
+            signerNodeId = signerNodeId
+        ).map { Unit }
+    }
+
+    suspend fun submitFeedbackAndSettleEscrow(
+        escrow: EscrowTransaction,
+        isPositive: Boolean,
+        stars: Int,
+        comment: String,
         buyerPgpKey: PgpStyleKeyPair,
         localValidators: List<ValidatorNode>,
         signerNodeId: String
     ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
+            if (!escrow.isTrackingDelivered) {
+                return@withContext Result.failure(
+                    IllegalStateException("Escrow remains on hold until package tracking confirms DELIVERED.")
+                )
+            }
+            val now = System.currentTimeMillis()
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val cleanComment = comment.trim().take(240)
+
+            if (!isPositive) {
+                val negStars = stars.coerceIn(1, 3)
+                val feedbackRec = DltConsensusEngine.createEscrowFeedbackRecord(
+                    escrowId = escrow.id,
+                    itemTitle = escrow.itemTitle,
+                    rating = "NEGATIVE",
+                    stars = negStars,
+                    comment = cleanComment.ifBlank { "Buyer reported issue — keep escrow on hold" },
+                    signerNode = signer,
+                    timestampMillis = now
+                )
+                val sealed = buildSharedRound(listOf(feedbackRec), signer, localValidators)
+                val roundDocId = "round_${sealed.index}_${sealed.blockHash.take(10)}"
+
+                val batch = db.batch()
+                batch.update(
+                    db.collection("escrow_transactions").document(escrow.id),
+                    mapOf(
+                        "status" to EscrowStatus.DISPUTED.name,
+                        "feedbackRating" to "NEGATIVE",
+                        "feedbackStars" to negStars,
+                        "feedbackComment" to cleanComment,
+                        "feedbackLeftAtMillis" to now,
+                        "updatedAtMillis" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    db.collection("consensus_rounds").document(roundDocId),
+                    sealed.toConsensusRoundCreateMap(currentUid)
+                )
+                sealed.records.forEach { rec ->
+                    batch.set(
+                        db.collection("ledger_records").document(rec.id),
+                        rec.toLedgerRecordCreateMap(currentUid, roundDocId)
+                    )
+                }
+                batch.commit().awaitTask()
+
+                val disputed = escrow.copy(
+                    status = EscrowStatus.DISPUTED,
+                    feedbackRating = "NEGATIVE",
+                    feedbackStars = negStars,
+                    feedbackComment = cleanComment,
+                    feedbackLeftAtMillis = now,
+                    updatedAtMillis = now
+                )
+                return@withContext Result.success(disputed to sealed)
+            }
+
+            val posStars = stars.coerceIn(4, 5)
             val preimage = escrow.htlcPreimage.ifBlank {
                 val secSnap = db.collection("user_wallets")
                     .document(currentUid)
@@ -1068,13 +1348,19 @@ class FirestoreDltRepository(
                 return@withContext Result.failure(IllegalStateException("PGP approval verification failed: $reason"))
             }
 
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
-            val txMsg = "DTRA-NFT-XFER|${escrow.nftTokenId}|${escrow.sellerAddress}->${escrow.buyerAddress}|${System.currentTimeMillis()}"
+            val txMsg = "DTRA-NFT-XFER|${escrow.nftTokenId}|${escrow.sellerAddress}->${escrow.buyerAddress}|$now"
                 .toByteArray(Charsets.UTF_8)
             val nftSig = QuantumCryptoEngine.sign(signer.sigAlgorithm, signer.sigPrivateKeyBase64, txMsg)
 
+            val feedbackRec = DltConsensusEngine.createEscrowFeedbackRecord(
+                escrowId = escrow.id,
+                itemTitle = escrow.itemTitle,
+                rating = "POSITIVE",
+                stars = posStars,
+                comment = cleanComment.ifBlank { "Package delivered as described ($COPYRIGHT_SAFETH_MINISTRIES)" },
+                signerNode = signer,
+                timestampMillis = now
+            )
             val transferRecord = DltConsensusEngine.createNftTransferRecord(
                 tokenId = escrow.nftTokenId,
                 itemTitle = escrow.itemTitle,
@@ -1092,15 +1378,18 @@ class FirestoreDltRepository(
                 signerNode = signer
             )
 
-            val sealed = buildSharedRound(listOf(releaseRecord, transferRecord), signer, localValidators)
+            val sealed = buildSharedRound(listOf(feedbackRec, releaseRecord, transferRecord), signer, localValidators)
             val roundDocId = "round_${sealed.index}_${sealed.blockHash.take(10)}"
-            val now = System.currentTimeMillis()
 
             val batch = db.batch()
             batch.update(
                 db.collection("escrow_transactions").document(escrow.id),
                 mapOf(
                     "status" to EscrowStatus.RELEASED_SETTLED.name,
+                    "feedbackRating" to "POSITIVE",
+                    "feedbackStars" to posStars,
+                    "feedbackComment" to cleanComment,
+                    "feedbackLeftAtMillis" to now,
                     "buyerArmoredApproval" to armoredApproval,
                     "htlcPreimage" to preimage,
                     "settlementBlockIndex" to sealed.index,
@@ -1139,6 +1428,10 @@ class FirestoreDltRepository(
 
             val updated = escrow.copy(
                 status = EscrowStatus.RELEASED_SETTLED,
+                feedbackRating = "POSITIVE",
+                feedbackStars = posStars,
+                feedbackComment = cleanComment,
+                feedbackLeftAtMillis = now,
                 buyerArmoredApproval = armoredApproval,
                 htlcPreimage = preimage,
                 settlementBlockIndex = sealed.index,
@@ -1149,6 +1442,49 @@ class FirestoreDltRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "escrow_transactions/${escrow.id}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveAndReleaseEscrowWithPgp(
+        escrow: EscrowTransaction,
+        buyerPgpKey: PgpStyleKeyPair,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<Pair<EscrowTransaction, LedgerBlock>> = submitFeedbackAndSettleEscrow(
+        escrow = escrow,
+        isPositive = true,
+        stars = 5,
+        comment = "Positive feedback verified ($COPYRIGHT_SAFETH_MINISTRIES)",
+        buyerPgpKey = buyerPgpKey,
+        localValidators = localValidators,
+        signerNodeId = signerNodeId
+    )
+
+    suspend fun launchSmartContractsSuite(
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        try {
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val now = System.currentTimeMillis()
+            val launchRecords = DtraContractModule.entries.mapIndexed { idx, mod ->
+                DltConsensusEngine.createContractLaunchRecord(
+                    contractName = mod.contractName,
+                    contractAddress = mod.contractAddress,
+                    purpose = mod.summary,
+                    signerNode = signer,
+                    timestampMillis = now + idx
+                )
+            }
+            val sealed = sealAndCommitSharedRound(launchRecords, signer, localValidators)
+            Result.success(sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "consensus_rounds")
             Result.failure(e)
         }
     }
@@ -1270,7 +1606,7 @@ class FirestoreDltRepository(
     ): LedgerBlock {
         val onlineLocal = localValidators.filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
         if (onlineLocal.size < DltConsensusEngine.BFT_MIN_QUORUM) {
-            error("Hedera-style BFT quorum requires at least ${DltConsensusEngine.BFT_MIN_QUORUM} online local validators (currently ${onlineLocal.size}/4).")
+            error("DAG-style BFT quorum requires at least ${DltConsensusEngine.BFT_MIN_QUORUM} online local validators (currently ${onlineLocal.size}/4).")
         }
 
         val allRoundsSnap = db.collection("consensus_rounds")
