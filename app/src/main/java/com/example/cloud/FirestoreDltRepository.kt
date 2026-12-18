@@ -1005,7 +1005,7 @@ class FirestoreDltRepository(
                 nftSignaturePrefix = mintedNft.pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE,
                 createdAtMillis = System.currentTimeMillis(),
-                sellerUid = if (isAnonymous) "ANONYMOUS_ZK" else currentUid,
+                sellerUid = currentUid,
                 nftImageBase64 = imgBase64,
                 copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
                 isAnonymous = isAnonymous

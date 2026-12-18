@@ -130,6 +130,7 @@ service cloud.firestore {
              data.nftImageBase64 is string && data.nftImageBase64.size() <= 400000 &&
              data.nftSignaturePrefix is string && data.nftSignaturePrefix.size() >= 4 && data.nftSignaturePrefix.size() <= 160 &&
              (!('copyrightNotice' in data) || (data.copyrightNotice is string && data.copyrightNotice.size() <= 120)) &&
+             (!('isAnonymous' in data) || data.isAnonymous is bool) &&
              data.status is string && data.status in ['AVAILABLE', 'IN_ESCROW', 'SOLD'] &&
              data.createdAtMillis is int && data.createdAtMillis >= 0 &&
              isValidTimestamp(data.createdAt) &&
@@ -311,7 +312,7 @@ service cloud.firestore {
                        incoming().buyerUid == '' &&
                        incoming().status == 'AVAILABLE' &&
                        incoming().keys().hasAll(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'copyrightNotice', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'copyrightNotice', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'copyrightNotice', 'status', 'createdAtMillis', 'isAnonymous', 'createdAt', 'updatedAt']) &&
                        isValidMarketplaceItem(incoming());
 
       allow update: if isSignedIn() &&

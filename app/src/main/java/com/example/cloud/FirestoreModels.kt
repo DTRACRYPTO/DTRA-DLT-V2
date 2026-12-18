@@ -245,7 +245,7 @@ internal fun MarketplaceItem.toFirestoreCreateMap(
     "description" to description.take(800),
     "category" to category.take(60),
     "priceMicroSafeth" to priceMicroSafeth,
-    "sellerUid" to if (isAnonymous) "ANONYMOUS_ZK" else sellerUid,
+    "sellerUid" to sellerUid,
     "sellerName" to if (isAnonymous) "Anonymous ZK Peer" else sellerName.take(80),
     "sellerAddress" to if (isAnonymous) "dtra-pq1zk0000000000" else sellerAddress.take(120),
     "sellerPgpKeyId" to sellerPgpKeyId.take(64),
