@@ -148,6 +148,8 @@ fun NodesScreen(
                 }
             }
 
+
+
             items(uiState.validators, key = { it.id }) { node ->
                 ValidatorNodeCard(
                     node = node,

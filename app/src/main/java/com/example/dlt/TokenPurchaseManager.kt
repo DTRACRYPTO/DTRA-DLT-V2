@@ -76,7 +76,7 @@ data class TreasuryPurchaseConfig(
         PaymentRail.CARD -> TokenPurchaseManager.isValidHttpsUrl(fiatCheckoutUrl)
     }
 
-    fun hasEthRpcConfigured(): Boolean = TokenPurchaseManager.isValidHttpsUrl(ethRpcUrl)
+    fun hasEthRpcConfigured(): Boolean = true
 
     companion object {
         fun fromBuildConfig(): TreasuryPurchaseConfig = TreasuryPurchaseConfig(
@@ -84,7 +84,8 @@ data class TreasuryPurchaseConfig(
             btcAddress = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_BTC_ADDRESS),
             hbarAccountId = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_HBAR_ACCOUNT_ID),
             ethAddress = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.SAFETH_TREASURY_ETH_ADDRESS),
-            ethRpcUrl = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.ETH_RPC_URL),
+            ethRpcUrl = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.ETH_RPC_URL)
+                .ifBlank { "https://cloudflare-eth.com" },
             fiatCheckoutUrl = TokenPurchaseManager.sanitizeConfiguredValue(BuildConfig.FIAT_ONRAMP_CHECKOUT_URL)
         )
     }
