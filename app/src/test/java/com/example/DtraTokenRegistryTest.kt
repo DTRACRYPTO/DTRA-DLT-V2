@@ -752,4 +752,92 @@ class DtraTokenRegistryTest {
         assertEquals(BigInteger("3000"), peer2Bal["SAFETH"])
         assertNull(peer2Bal["SFT"])
     }
+
+    @Test
+    fun rotatedAddressReceiptAndSpend_retainsMainAndHistoricalAddresses() {
+        val nodes = makeValidators()
+        val adminNode = nodes[0]
+        val cynthiaNode = nodes[1]
+        val thirdPeerNode = nodes[2]
+
+        val cynthiaMainAddr = "dtra-pq1cynthiamain01"
+        val cynthiaRotatedTxAddr = "dtra-pq1cee9dd9738c24186"
+        val cynthiaNextActiveAddr = "dtra-pq1nextactive9911"
+        val thirdPeerAddr = "dtra-pq1thirdpeer0001"
+        val cynthiaAllKnownAddrs = setOf(cynthiaMainAddr, cynthiaNextActiveAddr, cynthiaRotatedTxAddr)
+
+        val launchRecords = DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, adminNode, timestampMillis = 1_000L + idx)
+        }
+        val r0 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("HIST_R0"),
+            pendingRecords = launchRecords,
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        // Admin sends 10,000 SAFETH Cash to Cynthia's rotated tag dtra-pq1cee9dd9738c24186
+        val r1 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = r0.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("HIST_R1"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("10000"),
+                    recipientAddress = cynthiaRotatedTxAddr,
+                    paymentRef = "Cynthia Deposit",
+                    memo = "10,000 SAFETH Cash",
+                    signerNode = adminNode,
+                    timestampMillis = 3_000L
+                )
+            ),
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 4_000L
+        ).getOrThrow()
+
+        val afterDeposit = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0, r1), cynthiaAllKnownAddrs)
+        assertEquals(BigInteger("10000"), afterDeposit["SAFETH"])
+
+        // Spending 2,500 SAFETH from dtra-pq1cee9dd9738c24186 must pass validation and leave 7,500 SAFETH
+        val singleAddrBal = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0, r1), setOf(cynthiaRotatedTxAddr))
+        assertTrue(
+            DtraTokenRegistry.validatePeerTokenTransferRequest(
+                symbol = "SAFETH",
+                rawAmountText = "2500",
+                fromAddress = cynthiaRotatedTxAddr,
+                recipientAddress = thirdPeerAddr,
+                ownedBalances = singleAddrBal
+            ) is com.example.dlt.PeerTokenSendValidationResult.Allowed
+        )
+
+        val r2 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 2,
+            previousHash = r1.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("HIST_R2"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("2500"),
+                    fromAddress = cynthiaRotatedTxAddr,
+                    recipientAddress = thirdPeerAddr,
+                    memo = "Spend from historical address",
+                    signerNode = cynthiaNode,
+                    timestampMillis = 5_000L
+                )
+            ),
+            proposer = thirdPeerNode,
+            allNodes = nodes,
+            timestampMillis = 6_000L
+        ).getOrThrow()
+
+        val cynthiaFinal = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0, r1, r2), cynthiaAllKnownAddrs)
+        val thirdPeerFinal = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0, r1, r2), setOf(thirdPeerAddr))
+        assertEquals(BigInteger("7500"), cynthiaFinal["SAFETH"])
+        assertEquals(BigInteger("2500"), thirdPeerFinal["SAFETH"])
+    }
 }

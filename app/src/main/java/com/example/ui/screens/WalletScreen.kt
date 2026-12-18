@@ -152,17 +152,22 @@ fun WalletScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Your Receiving Wallet Address",
+                                    text = "Main Receiving Address (Permanent)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = uiState.walletAddress,
+                                    text = uiState.walletAddress.ifBlank { "Syncing permanent address..." },
                                     style = MaterialTheme.typography.titleMedium,
                                     color = EmeraldVerified,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("receiving_wallet_address")
+                                )
+                                Text(
+                                    text = "Always stays the same — share this address to receive tokens",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -177,15 +182,18 @@ fun WalletScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Receiving Address", uiState.walletAddress))
-                                        Toast.makeText(context, "Receiving wallet address copied!", Toast.LENGTH_SHORT).show()
+                                        val permanentAddr = uiState.walletAddress
+                                        if (permanentAddr.isNotBlank()) {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Main Receiving Address", permanentAddr))
+                                            Toast.makeText(context, "Main receiving address copied!", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                     modifier = Modifier.testTag("copy_receiving_wallet_address_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.ContentCopy,
-                                        contentDescription = "Copy Receiving Wallet Address",
+                                        contentDescription = "Copy Main Receiving Address",
                                         tint = EmeraldVerified
                                     )
                                 }
@@ -199,7 +207,7 @@ fun WalletScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Fresh Random DTRA TX Address",
+                                    text = "One-Time TX Privacy Tag (Auto-Rotates)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -210,7 +218,7 @@ fun WalletScreen(
                                     modifier = Modifier.testTag("active_random_dtra_address")
                                 )
                                 Text(
-                                    text = "Auto-rotates after every transaction for privacy",
+                                    text = "Used on outgoing TX • Main & all past addresses still receive",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -579,7 +587,7 @@ fun WalletScreen(
 
             item {
                 BuyTokensCard(
-                    walletAddress = uiState.activeRandomDtraAddress,
+                    walletAddress = uiState.walletAddress,
                     orderId = uiState.purchaseOrderId,
                     config = uiState.treasuryConfig,
                     spotQuotes = uiState.purchaseSpotQuotes,

@@ -121,6 +121,7 @@ data class DltUiState(
     val walletSendMessage: String? = null,
     val walletSendIsError: Boolean = false,
     val activeRandomDtraAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+    val knownWalletAddresses: Set<String> = emptySet(),
     val localPrivateTxCount: Int = 0,
     val localPrivateFeeTenThousandths: Long = 0L,
     val localPrivateDirectReserveUnits: Long = 0L,
@@ -143,6 +144,10 @@ data class DltUiState(
         get() = buildSet {
             if (cloudWalletAddress.isNotBlank()) add(cloudWalletAddress.trim().lowercase(Locale.US))
             if (activeRandomDtraAddress.isNotBlank()) add(activeRandomDtraAddress.trim().lowercase(Locale.US))
+            knownWalletAddresses.forEach { addr ->
+                val clean = addr.trim().lowercase(Locale.US)
+                if (clean.isNotEmpty()) add(clean)
+            }
             val fallbackAddr = walletAddress
             if (fallbackAddr.isNotBlank()) add(fallbackAddr.trim().lowercase(Locale.US))
         }
@@ -270,8 +275,9 @@ data class DltUiState(
         get() {
             if (cloudWalletAddress.isNotBlank()) return cloudWalletAddress
             val fp = validators.firstOrNull { it.id == selectedSignerNodeId }?.sigFingerprint
-                ?: validators.firstOrNull()?.sigFingerprint ?: "alpha8842f19a"
-            return "dtra-pq1${fp.take(14)}"
+                ?: validators.firstOrNull { it.isLocalDeviceNode }?.sigFingerprint
+                ?: ""
+            return if (fp.isNotBlank()) "dtra-pq1${fp.take(14)}" else ""
         }
 
     val totalRowsContributed: Int
@@ -356,15 +362,31 @@ class DltViewModel(
         val safeSuffix = currentUid.ifBlank { "default" }.take(28)
         getApplication<Application>().getSharedPreferences("dtra_deposit_alerts_$safeSuffix", Context.MODE_PRIVATE)
     }
+    private val walletAddrPrefs by lazy {
+        val safeSuffix = currentUid.ifBlank { "default" }.take(28)
+        getApplication<Application>().getSharedPreferences("dtra_wallet_addrs_$safeSuffix", Context.MODE_PRIVATE)
+    }
+    private val initialMainAddress: String by lazy {
+        walletAddrPrefs.getString(KEY_MAIN_ADDRESS, "").orEmpty().trim()
+    }
+    private val activeRandomAddressFlow: MutableStateFlow<String> by lazy {
+        MutableStateFlow(loadOrInitActiveRandomAddress())
+    }
+    private val knownWalletAddressesFlow: MutableStateFlow<Set<String>> by lazy {
+        MutableStateFlow(loadAndEnsureKnownAddresses())
+    }
 
     private val _uiState = MutableStateFlow(
         DltUiState(
             currentUid = currentUid,
             userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') },
             userEmail = userEmail,
+            cloudWalletAddress = initialMainAddress,
             contractState = contractEngine.currentState(),
             purchaseOrderId = TokenPurchaseManager.generateOrderId(),
-            treasuryConfig = TreasuryPurchaseConfig.fromBuildConfig()
+            treasuryConfig = TreasuryPurchaseConfig.fromBuildConfig(),
+            activeRandomDtraAddress = activeRandomAddressFlow.value,
+            knownWalletAddresses = knownWalletAddressesFlow.value
         )
     )
     val uiState: StateFlow<DltUiState> = _uiState.asStateFlow()
@@ -385,7 +407,16 @@ class DltViewModel(
                     emit(emptyList())
                 }
                 .collect { peers ->
-                    _uiState.update { it.copy(peerWallets = peers) }
+                    val myPeer = peers.find { it.userId == currentUid }
+                    if (myPeer != null && isCynthiaPustelakIdentity(myPeer.displayName, userEmail)) {
+                        rememberKnownAddresses(RECOVERED_CYNTHIA_TX_ADDRESS)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            peerWallets = peers,
+                            knownWalletAddresses = knownWalletAddressesFlow.value
+                        )
+                    }
                 }
         }
         viewModelScope.launch {
@@ -455,7 +486,7 @@ class DltViewModel(
                 ::Triple
             )
 
-            combine(networkCoreFlow, marketFlow, localTamperedRecords) { (wallet, validators, rawBlocks), (items, escrows, nfts), tamperedIds ->
+            combine(networkCoreFlow, marketFlow, localTamperedRecords, knownWalletAddressesFlow) { (wallet, validators, rawBlocks), (items, escrows, nfts), tamperedIds, knownAddrs ->
                 val blocks = if (tamperedIds.isEmpty()) rawBlocks else rawBlocks.map { blk ->
                     blk.copy(
                         records = blk.records.map { rec ->
@@ -475,13 +506,23 @@ class DltViewModel(
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
-                val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty()
+                val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty().trim()
+                val persistedMainAddr = walletAddrPrefs.getString(KEY_MAIN_ADDRESS, "").orEmpty().trim()
+                val effectiveMainAddr = cloudAddr.ifBlank { persistedMainAddr }
+                if (cloudAddr.isNotBlank() && cloudAddr != persistedMainAddr) {
+                    walletAddrPrefs.edit().putString(KEY_MAIN_ADDRESS, cloudAddr).apply()
+                    rememberKnownAddresses(cloudAddr)
+                }
+                val currentActiveRand = activeRandomAddressFlow.value
+                val latestKnownAddrs = knownWalletAddressesFlow.value
+
                 val adminWalletAddresses = collectAdminWalletAddresses(
                     validators = validators,
                     blocks = blocks,
                     peerWallets = _uiState.value.peerWallets,
-                    cloudWalletAddr = cloudAddr,
-                    activeRandomAddr = _uiState.value.activeRandomDtraAddress
+                    cloudWalletAddr = effectiveMainAddr,
+                    activeRandomAddr = currentActiveRand,
+                    knownWalletAddresses = latestKnownAddrs
                 )
                 val tokenStates = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveTokenStates(blocks, adminWalletAddresses)
@@ -490,8 +531,9 @@ class DltViewModel(
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
                 }
                 val walletTargets = buildSet {
-                    if (cloudAddr.isNotBlank()) add(cloudAddr)
-                    if (_uiState.value.activeRandomDtraAddress.isNotBlank()) add(_uiState.value.activeRandomDtraAddress)
+                    if (effectiveMainAddr.isNotBlank()) add(effectiveMainAddr)
+                    if (currentActiveRand.isNotBlank()) add(currentActiveRand)
+                    addAll(latestKnownAddrs)
                 }
                 val receivedBalances = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveReceivedTokenBalances(blocks, walletTargets)
@@ -504,7 +546,7 @@ class DltViewModel(
                     .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
                     .map { it.id }
                     .toSet()
-                val newlyArrivedAlert = if (cloudAddr.isNotBlank()) {
+                val newlyArrivedAlert = if (effectiveMainAddr.isNotBlank()) {
                     detectAndPersistNewDeposits(
                         blocks = blocks,
                         normalizedTargets = normalizedTargets,
@@ -524,7 +566,8 @@ class DltViewModel(
                     val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
                         isInitializing = false,
-                        cloudWalletAddress = cloudAddr.ifBlank { curr.cloudWalletAddress },
+                        cloudWalletAddress = effectiveMainAddr.ifBlank { curr.cloudWalletAddress },
+                        knownWalletAddresses = latestKnownAddrs,
                         userPgpKey = (wallet as? CloudUserWallet)?.pgpKey ?: curr.userPgpKey,
                         validators = validators,
                         blocks = blocks,
@@ -664,11 +707,13 @@ class DltViewModel(
                     )
                 }
                 _uiState.update {
+                    val nextAddr = rotateAndPersistRandomAddress(it.activeRandomDtraAddress)
                     it.copy(
                         isBusy = false,
                         csvPreview = null,
                         contractState = updatedContract,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = nextAddr,
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "Shared DLT finality in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}) • +${formatSafeth(record.contributionCredits)} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve"
                     )
                 }
@@ -681,10 +726,11 @@ class DltViewModel(
     }
 
     fun rotateRandomDtraAddress() {
-        val next = DtraTransactionPolicy.generateRandomDtraAddress()
+        val next = rotateAndPersistRandomAddress()
         _uiState.update {
             it.copy(
                 activeRandomDtraAddress = next,
+                knownWalletAddresses = knownWalletAddressesFlow.value,
                 statusMessage = "Generated fresh random DTRA address: $next"
             )
         }
@@ -821,7 +867,8 @@ class DltViewModel(
                             localDirectSafethUnits = newDirectUnits,
                             localDirectDepositCount = newDirectCount
                         ),
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(curr.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = okMsg,
                         walletSendMessage = okMsg,
                         walletSendIsError = false
@@ -849,7 +896,8 @@ class DltViewModel(
                         it.copy(
                             isBusy = false,
                             contractState = updatedContract,
-                            activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                            activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                            knownWalletAddresses = knownWalletAddressesFlow.value,
                             statusMessage = "Sent ${formatSafeth(microAmount)} via DtraWalletVaultV1 (Round #${sealedBlock.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
                         )
                     }
@@ -1027,7 +1075,8 @@ class DltViewModel(
                         isBusy = false,
                         capturedItemImage = null,
                         contractState = contractRouted,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
                         else "Listed '${item.title}' via DtraProductMarketV1 & minted NFT ${nft.tokenId} (Round #${blk.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
@@ -1078,7 +1127,8 @@ class DltViewModel(
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "Escrow ${escrow.id} locked via DtraEscrowFeedbackV1 in ${"%.1f".format(elapsedMs)} ms • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
@@ -1176,7 +1226,8 @@ class DltViewModel(
                         it.copy(
                             isBusy = false,
                             contractState = updatedContract,
-                            activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                            activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                            knownWalletAddresses = knownWalletAddressesFlow.value,
                             statusMessage = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
                         )
                     }
@@ -1219,7 +1270,8 @@ class DltViewModel(
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
@@ -1653,12 +1705,85 @@ class DltViewModel(
         _uiState.update { it.copy(activeDepositAlert = null) }
     }
 
+    private fun isCynthiaPustelakIdentity(displayName: String, email: String): Boolean {
+        val cleanName = displayName.trim().lowercase(Locale.US)
+        val cleanEmail = email.trim().lowercase(Locale.US)
+        return cleanName.contains("pustelak") ||
+            cleanEmail.contains("pustelak") ||
+            (cleanName.contains("cynthia") && !DtraTokenRegistry.isAuthorizedMinter(email))
+    }
+
+    private fun loadOrInitActiveRandomAddress(): String {
+        val saved = walletAddrPrefs.getString(KEY_ACTIVE_RANDOM_ADDRESS, null)
+            ?.trim()
+            ?.takeIf { DtraTransactionPolicy.isValidDtraAddress(it) }
+        if (saved != null) return saved
+        val fresh = DtraTransactionPolicy.generateRandomDtraAddress()
+        walletAddrPrefs.edit().putString(KEY_ACTIVE_RANDOM_ADDRESS, fresh).apply()
+        return fresh
+    }
+
+    private fun loadAndEnsureKnownAddresses(): Set<String> {
+        val set = mutableSetOf<String>()
+        walletAddrPrefs.getStringSet(KEY_KNOWN_RANDOM_ADDRESSES, emptySet())
+            ?.forEach { addr ->
+                val clean = addr.trim().lowercase(Locale.US)
+                if (clean.isNotEmpty()) set.add(clean)
+            }
+        walletAddrPrefs.getString(KEY_MAIN_ADDRESS, null)
+            ?.trim()
+            ?.lowercase(Locale.US)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let(set::add)
+        activeRandomAddressFlow.value
+            .trim()
+            .lowercase(Locale.US)
+            .takeIf { it.isNotEmpty() }
+            ?.let(set::add)
+        if (isCynthiaPustelakIdentity(userDisplayName, userEmail)) {
+            set.add(RECOVERED_CYNTHIA_TX_ADDRESS)
+        }
+        walletAddrPrefs.edit().putStringSet(KEY_KNOWN_RANDOM_ADDRESSES, set).apply()
+        return set
+    }
+
+    private fun rememberKnownAddresses(vararg addresses: String) {
+        val normalizedIncoming = addresses
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+        if (normalizedIncoming.isEmpty()) return
+        val existing = knownWalletAddressesFlow.value
+        if (normalizedIncoming.all { it in existing }) return
+        val updated = existing + normalizedIncoming
+        walletAddrPrefs.edit().putStringSet(KEY_KNOWN_RANDOM_ADDRESSES, updated).apply()
+        knownWalletAddressesFlow.value = updated
+    }
+
+    private fun rotateAndPersistRandomAddress(
+        currentActive: String = activeRandomAddressFlow.value
+    ): String {
+        val next = DtraTransactionPolicy.generateRandomDtraAddress()
+        val updatedSet = buildSet {
+            addAll(knownWalletAddressesFlow.value)
+            currentActive.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() }?.let(::add)
+            next.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() }?.let(::add)
+        }
+        walletAddrPrefs.edit()
+            .putString(KEY_ACTIVE_RANDOM_ADDRESS, next)
+            .putStringSet(KEY_KNOWN_RANDOM_ADDRESSES, updatedSet)
+            .apply()
+        activeRandomAddressFlow.value = next
+        knownWalletAddressesFlow.value = updatedSet
+        return next
+    }
+
     private fun collectAdminWalletAddresses(
         validators: List<ValidatorNode>,
         blocks: List<LedgerBlock>,
         peerWallets: List<PeerWalletSummary>,
         cloudWalletAddr: String,
-        activeRandomAddr: String
+        activeRandomAddr: String,
+        knownWalletAddresses: Set<String> = emptySet()
     ): Set<String> {
         val adminUids = buildSet {
             if (DtraTokenRegistry.isAuthorizedMinter(userEmail) && currentUid.isNotBlank()) {
@@ -1687,6 +1812,10 @@ class DltViewModel(
             if (DtraTokenRegistry.isAuthorizedMinter(userEmail)) {
                 if (cloudWalletAddr.isNotBlank()) add(cloudWalletAddr.trim())
                 if (activeRandomAddr.isNotBlank()) add(activeRandomAddr.trim())
+                knownWalletAddresses.forEach { addr ->
+                    val clean = addr.trim()
+                    if (clean.isNotEmpty()) add(clean)
+                }
             }
         }
     }
@@ -1871,7 +2000,8 @@ class DltViewModel(
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "Minted +$deltaStr Safeth Cash on Round #${round.consensusRound} (Total: $totalStr • Unlimited) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
@@ -1896,7 +2026,8 @@ class DltViewModel(
             blocks = state.blocks,
             peerWallets = state.peerWallets,
             cloudWalletAddr = state.cloudWalletAddress,
-            activeRandomAddr = state.activeRandomDtraAddress
+            activeRandomAddr = state.activeRandomDtraAddress,
+            knownWalletAddresses = state.knownWalletAddresses
         )
         val validation = DtraTokenRegistry.validateTreasurySendRequest(
             symbol = symbol,
@@ -1952,7 +2083,8 @@ class DltViewModel(
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve.",
                         walletSendMessage = okMsg,
                         walletSendIsError = false
@@ -1980,27 +2112,35 @@ class DltViewModel(
     ) {
         val state = _uiState.value
         val permanentAddr = state.walletAddress
-        val permBal = DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(permanentAddr))
         val requestedWhole = DtraTokenRegistry.parsePositiveWholeAmount(rawAmountText)
-        val cleanSymbol = symbol.trim().uppercase()
-        val chosenFromAddress = if (
-            requestedWhole != null &&
-            (permBal[cleanSymbol] ?: java.math.BigInteger.ZERO) < requestedWhole &&
-            state.activeRandomDtraAddress.isNotBlank() &&
-            !state.activeRandomDtraAddress.equals(permanentAddr, ignoreCase = true)
-        ) {
-            val activeBal = DtraTokenRegistry.deriveReceivedTokenBalances(
-                state.blocks,
-                setOf(state.activeRandomDtraAddress)
-            )
-            if ((activeBal[cleanSymbol] ?: java.math.BigInteger.ZERO) >= requestedWhole) {
-                state.activeRandomDtraAddress
-            } else {
-                permanentAddr
-            }
-        } else {
-            permanentAddr
+        val cleanSymbol = symbol.trim().uppercase(Locale.US)
+        val candidateAddresses = buildList {
+            if (permanentAddr.isNotBlank()) add(permanentAddr)
+            if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
+            addAll(state.knownWalletAddresses)
         }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.US) }
+
+        val addressBalances = candidateAddresses.map { addr ->
+            val bal = DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[cleanSymbol]
+                ?: BigInteger.ZERO
+            addr to bal
+        }
+        val totalAvailable = DtraTokenRegistry.deriveReceivedTokenBalances(
+            state.blocks,
+            candidateAddresses.toSet()
+        )[cleanSymbol] ?: BigInteger.ZERO
+
+        val chosenFromAddress = if (requestedWhole != null) {
+            addressBalances.firstOrNull { (_, bal) -> bal >= requestedWhole }?.first
+                ?: addressBalances.maxByOrNull { it.second }?.first
+                ?: permanentAddr
+        } else {
+            addressBalances.maxByOrNull { it.second }?.first ?: permanentAddr
+        }
+
         val effectiveBalances = DtraTokenRegistry.deriveReceivedTokenBalances(
             state.blocks,
             setOf(chosenFromAddress)
@@ -2013,10 +2153,16 @@ class DltViewModel(
             ownedBalances = effectiveBalances
         )
         if (validation is PeerTokenSendValidationResult.Rejected) {
+            val maxSingleBal = addressBalances.maxOfOrNull { it.second } ?: BigInteger.ZERO
+            val splitNotice = if (requestedWhole != null && totalAvailable >= requestedWhole && maxSingleBal < requestedWhole) {
+                "Your $cleanSymbol balance is split across multiple receiving tags (largest single tag holds ${DtraTokenRegistry.formatWholeUnits(maxSingleBal)} $cleanSymbol). Send up to ${DtraTokenRegistry.formatWholeUnits(maxSingleBal)} $cleanSymbol per transaction."
+            } else {
+                validation.reason
+            }
             _uiState.update {
                 it.copy(
-                    statusMessage = validation.reason,
-                    walletSendMessage = validation.reason,
+                    statusMessage = splitNotice,
+                    walletSendMessage = splitNotice,
                     walletSendIsError = true
                 )
             }
@@ -2051,13 +2197,15 @@ class DltViewModel(
                     )
                 }
                 val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
-                val remainStr = DtraTokenRegistry.formatWholeUnits(allowed.remainingBalance)
+                val totalRemain = totalAvailable.subtract(allowed.amount).coerceAtLeast(BigInteger.ZERO)
+                val remainStr = DtraTokenRegistry.formatWholeUnits(totalRemain)
                 val okMsg = "Sent $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve.",
                         walletSendMessage = okMsg,
                         walletSendIsError = false
@@ -2095,7 +2243,8 @@ class DltViewModel(
         _uiState.update {
             it.copy(
                 purchaseOrderId = TokenPurchaseManager.generateOrderId(),
-                activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                knownWalletAddresses = knownWalletAddressesFlow.value,
                 purchaseFeedbackMessage = null,
                 purchaseFeedbackIsError = false
             )
@@ -2244,6 +2393,11 @@ class DltViewModel(
     }
 
     companion object {
+        private const val KEY_MAIN_ADDRESS = "main_wallet_address"
+        private const val KEY_ACTIVE_RANDOM_ADDRESS = "active_random_address"
+        private const val KEY_KNOWN_RANDOM_ADDRESSES = "known_random_addresses"
+        private const val RECOVERED_CYNTHIA_TX_ADDRESS = "dtra-pq1cee9dd9738c24186"
+
         fun factory(
             application: Application,
             uid: String,
