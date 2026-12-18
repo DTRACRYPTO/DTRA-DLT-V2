@@ -1491,6 +1491,33 @@ class FirestoreDltRepository(
         }
     }
 
+    suspend fun deployCustomSmartContract(
+        contractName: String,
+        contractAddress: String,
+        purpose: String,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        try {
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val record = DltConsensusEngine.createContractLaunchRecord(
+                contractName = contractName,
+                contractAddress = contractAddress,
+                purpose = purpose,
+                signerNode = signer
+            )
+            val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
+            Result.success(sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "consensus_rounds")
+            Result.failure(e)
+        }
+    }
+
     suspend fun refundEscrow(
         escrow: EscrowTransaction,
         localValidators: List<ValidatorNode>,

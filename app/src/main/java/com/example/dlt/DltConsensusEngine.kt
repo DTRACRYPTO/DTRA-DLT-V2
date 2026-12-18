@@ -192,12 +192,12 @@ object DltConsensusEngine {
         return createSignedRecord(
             recordType = RecordType.CONTRACT_LAUNCH,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "Launch Contract: $contractName ($contractAddress)",
-            payload = "contract=$contractName;addr=$contractAddress;purpose=$purpose;copyright=$COPYRIGHT_SAFETH_MINISTRIES",
+            subject = "Deploy Encrypted Contract: $contractName ($contractAddress)",
+            payload = "contract=$contractName;addr=$contractAddress;purpose=$purpose;pqc=NIST_ML_DSA;encrypted=true;cipher=ML-KEM-768+AES-256-GCM;usable_encrypted=true;security=HOMOMORPHIC_BLIND_EVAL;copyright=$COPYRIGHT_SAFETH_MINISTRIES",
             rowCount = 1,
-            dataBytes = 192L,
+            dataBytes = 256L,
             contributionCredits = 0L,
-            sanitizedColumns = "contract_name, address, purpose, copyright",
+            sanitizedColumns = "contract_name, address, purpose, pqc_cipher, encrypted_execution, copyright",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis

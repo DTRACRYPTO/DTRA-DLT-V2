@@ -415,7 +415,9 @@ fun DtraQuantumApp(
                                 onToggleNodeOnline = viewModel::toggleNodeOnline,
                                 onRotateKemKey = viewModel::rotateNodeKemKey,
                                 onRunKemHandshake = viewModel::runKemHandshakeTest,
-                                onLaunchAllContracts = viewModel::launchAllSmartContracts
+                                onLaunchAllContracts = viewModel::launchAllSmartContracts,
+                                onDeployCustomContract = viewModel::deployCustomEncryptedContract,
+                                onTestEncryptedContract = viewModel::testEncryptedContractExecution
                             )
                         }
                     }

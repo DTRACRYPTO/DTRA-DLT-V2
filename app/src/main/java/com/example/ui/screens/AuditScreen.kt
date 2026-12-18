@@ -61,6 +61,21 @@ import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.QuantumTeal
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import com.example.ui.theme.LatticeCyan
+import com.example.ui.theme.LatticeCyanContainer
+
 @Composable
 fun AuditScreen(
     uiState: DltUiState,
@@ -73,6 +88,8 @@ fun AuditScreen(
     onRotateKemKey: (String) -> Unit,
     onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
     onLaunchAllContracts: () -> Unit,
+    onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit = { _, _, _ -> },
+    onTestEncryptedContract: (contractAddress: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showNodesView by remember { mutableStateOf(false) }
@@ -235,7 +252,9 @@ fun AuditScreen(
                 SmartContractsSummaryCard(
                     deployedContracts = uiState.contractState.deployedContracts,
                     isBusy = uiState.isBusy,
-                    onLaunchAllContracts = onLaunchAllContracts
+                    onLaunchAllContracts = onLaunchAllContracts,
+                    onDeployCustomContract = onDeployCustomContract,
+                    onTestEncryptedContract = onTestEncryptedContract
                 )
             }
 
@@ -481,11 +500,38 @@ private fun BenchmarkResultCard(bench: BenchmarkResult) {
 private fun SmartContractsSummaryCard(
     deployedContracts: List<DtraDeployedContract>,
     isBusy: Boolean,
-    onLaunchAllContracts: () -> Unit
+    onLaunchAllContracts: () -> Unit,
+    onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit,
+    onTestEncryptedContract: (contractAddress: String) -> Unit
 ) {
+    var selectedContractForInspection by remember { mutableStateOf<DtraDeployedContract?>(null) }
+    var showDeployDialog by remember { mutableStateOf(false) }
+
+    if (selectedContractForInspection != null) {
+        EncryptedContractInspectorDialog(
+            contract = selectedContractForInspection!!,
+            isBusy = isBusy,
+            onTestEncryptedCall = {
+                onTestEncryptedContract(selectedContractForInspection!!.contractAddress)
+            },
+            onDismiss = { selectedContractForInspection = null }
+        )
+    }
+
+    if (showDeployDialog) {
+        DeployCustomContractDialog(
+            isBusy = isBusy,
+            onDeploy = { name, suffix, purpose ->
+                onDeployCustomContract(name, suffix, purpose)
+                showDeployDialog = false
+            },
+            onDismiss = { showDeployDialog = false }
+        )
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.45f))
+        border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -498,11 +544,11 @@ private fun SmartContractsSummaryCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "DTRA Smart Contracts",
+                        text = "Encrypted Post-Quantum Smart Contracts",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = COPYRIGHT_SAFETH_MINISTRIES,
+                        text = "Quantum-resistant & encrypted for security (NIST ML-KEM-768). Fully usable while encrypted via homomorphic blind evaluation • $COPYRIGHT_SAFETH_MINISTRIES",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -513,57 +559,300 @@ private fun SmartContractsSummaryCard(
                     contentColor = EmeraldVerified
                 )
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusPill(text = "NIST ML-DSA (FIPS 204)", containerColor = EmeraldContainer, contentColor = EmeraldVerified)
+                StatusPill(text = "ENCRYPTED (ML-KEM-768)", containerColor = LatticeCyanContainer, contentColor = LatticeCyan)
+                StatusPill(text = "USABLE WHILE ENCRYPTED", containerColor = QuantumTeal.copy(alpha = 0.25f), contentColor = QuantumTeal)
+            }
+
             deployedContracts.forEach { contract ->
                 Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedContractForInspection = contract }
+                        .testTag("contract_item_${contract.contractAddress}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = contract.contractName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${contract.contractAddress} • ${contract.module.category}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = QuantumTeal
+                                )
+                            }
+                            StatusPill(
+                                text = "Round #${contract.launchRound}",
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldVerified
+                            )
+                        }
+
+                        Text(
+                            text = contract.module.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StatusPill(
+                                text = "QUANTUM SAFE",
+                                containerColor = EmeraldContainer.copy(alpha = 0.7f),
+                                contentColor = EmeraldVerified
+                            )
+                            StatusPill(
+                                text = "ML-KEM ENCRYPTED",
+                                containerColor = LatticeCyanContainer,
+                                contentColor = LatticeCyan
+                            )
+                            StatusPill(
+                                text = "USABLE IN-USE (ZK)",
+                                containerColor = QuantumTeal.copy(alpha = 0.25f),
+                                contentColor = QuantumTeal
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${contract.executionsCount} executions (${contract.encryptedExecutionsCount} encrypted-in-use)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Tap to Inspect & Test >",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onLaunchAllContracts,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("launch_dtra_contracts_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.RocketLaunch,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Upgrade 5 Encrypted Contracts", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                Button(
+                    onClick = { showDeployDialog = true },
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("deploy_custom_contract_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Deploy Custom", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EncryptedContractInspectorDialog(
+    contract: DtraDeployedContract,
+    isBusy: Boolean,
+    onTestEncryptedCall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Filled.Security, contentDescription = null, tint = QuantumTeal)
+        },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(contract.contractName)
+                Text(
+                    text = "${contract.contractAddress} • ${contract.copyrightOwner}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MonospaceFieldRow("Purpose", contract.module.summary)
+                MonospaceFieldRow("Quantum Security", contract.pqcSignatureScheme)
+                MonospaceFieldRow("Quantum Transport", contract.pqcKeyEncapsulation)
+                MonospaceFieldRow("Encryption Cipher", contract.encryptionCipher)
+                MonospaceFieldRow("Usability Mode", contract.executionSecurityModel)
+                MonospaceFieldRow("Encrypted State Root", contract.encryptedStateRootSha3.take(24) + "...")
+                MonospaceFieldRow("ZK Commitment Hash", contract.zkCommitmentHash)
+                MonospaceFieldRow("Bytecode SHA3", contract.bytecodeSha3.take(24) + "...")
+
+                Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = EmeraldContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.5f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = contract.module.contractName,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${contract.module.contractAddress} • ${contract.module.summary}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = EmeraldVerified,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
-                            text = "R#${contract.launchRound}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EmeraldVerified
+                            text = "This contract is fully encrypted and usable while encrypted. State transitions are verified using homomorphic blind evaluation and zero-knowledge proofs without exposing underlying data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
-            OutlinedButton(
-                onClick = onLaunchAllContracts,
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onTestEncryptedCall,
                 enabled = !isBusy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("launch_dtra_contracts_button")
+                modifier = Modifier.testTag("test_encrypted_call_button_${contract.contractAddress}")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.RocketLaunch,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Launch / Upgrade Contracts on DTRA-DLT")
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Test Encrypted Call")
             }
         }
-    }
+    )
+}
+
+@Composable
+private fun DeployCustomContractDialog(
+    isBusy: Boolean,
+    onDeploy: (name: String, suffix: String, purpose: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("DtraAssetBridgeV1") }
+    var suffix by remember { mutableStateOf("BRG") }
+    var purpose by remember { mutableStateOf("Quantum-resistant asset bridge with homomorphic encrypted state ($COPYRIGHT_SAFETH_MINISTRIES)") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Filled.RocketLaunch, contentDescription = null, tint = QuantumTeal)
+        },
+        title = {
+            Text("Deploy Encrypted Smart Contract")
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Deploy a new post-quantum smart contract to the shared DTRA DAG network. Bytecode and initial state will be encrypted via ML-KEM-768.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Contract Name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("deploy_contract_name_input")
+                )
+                OutlinedTextField(
+                    value = suffix,
+                    onValueChange = { suffix = it },
+                    label = { Text("Address Suffix (e.g. BRG, STK, GOV)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("deploy_contract_suffix_input")
+                )
+                OutlinedTextField(
+                    value = purpose,
+                    onValueChange = { purpose = it },
+                    label = { Text("Contract Purpose & Specification") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("deploy_contract_purpose_input")
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onDeploy(name, suffix, purpose) },
+                enabled = !isBusy && name.isNotBlank() && suffix.isNotBlank(),
+                modifier = Modifier.testTag("confirm_deploy_contract_button")
+            ) {
+                Text("Deploy to DAG Network")
+            }
+        }
+    )
 }

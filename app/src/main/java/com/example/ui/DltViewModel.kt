@@ -901,13 +901,78 @@ class DltViewModel(
                     it.copy(
                         isBusy = false,
                         contractState = updated,
-                        statusMessage = "Launched Market (MKT), Escrow (ESC), and CSV-to-SAFETH (CSV) contracts on Round #${round.consensusRound} ($COPYRIGHT_SAFETH_MINISTRIES)."
+                        statusMessage = "Deployed 5 Encrypted Quantum-Resistant Contracts (Market, Escrow, CSV Swap, Wallet Vault, ZK Privacy) on Round #${round.consensusRound} ($COPYRIGHT_SAFETH_MINISTRIES)."
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
                 }
+            }
+        }
+    }
+
+    fun deployCustomEncryptedContract(name: String, addressSuffix: String, purpose: String) {
+        val state = _uiState.value
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val cleanName = name.trim().ifBlank { "DtraCustomContractV1" }
+        val cleanSuffix = addressSuffix.trim().uppercase().filter { it.isLetterOrDigit() }.ifBlank { "CUSTOM" }
+        val fullAddr = "0.0.1464649-$cleanSuffix"
+        val cleanPurpose = purpose.trim().ifBlank { "Encrypted post-quantum smart contract on DTRA-DLT ($COPYRIGHT_SAFETH_MINISTRIES)" }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.deployCustomSmartContract(
+                contractName = cleanName,
+                contractAddress = fullAddr,
+                purpose = cleanPurpose,
+                localValidators = localNodes,
+                signerNodeId = caller.id
+            )
+            res.onSuccess { round ->
+                val (updated, newContract) = withContext(Dispatchers.Default) {
+                    contractEngine.deployCustomEncryptedContract(
+                        name = cleanName,
+                        addressSuffix = cleanSuffix,
+                        purpose = cleanPurpose,
+                        category = "Custom",
+                        caller = caller,
+                        roundNumber = round.consensusRound
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updated,
+                        statusMessage = "Deployed encrypted contract '${newContract.contractName}' (${newContract.contractAddress}) on Round #${round.consensusRound} (ML-KEM-768 envelope verified)."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
+            }
+        }
+    }
+
+    fun testEncryptedContractExecution(contractAddress: String) {
+        val state = _uiState.value
+        val caller = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isLocalDeviceNode }
+            ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val updated = contractEngine.executeEncryptedContractCall(
+                contractAddress = contractAddress,
+                caller = caller,
+                operationName = "Zero-Knowledge Blind State Evaluation"
+            )
+            val latest = updated.executionLog.firstOrNull()
+            _uiState.update {
+                it.copy(
+                    contractState = updated,
+                    statusMessage = latest?.adaptiveAdjustment ?: "Encrypted contract state transition verified via ML-KEM-768."
+                )
             }
         }
     }

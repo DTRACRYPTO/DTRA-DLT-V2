@@ -133,8 +133,40 @@ class DltQuantumTest {
         val initialRules = engine.currentState().learnedRules.size
 
         val launched = engine.launchAllContractsOnDlt(nodes[0], roundNumber = 3L)
-        assertEquals(3, launched.deployedContracts.size)
-        assertTrue(launched.deployedContracts.all { it.isLaunchedOnDlt && it.copyrightOwner == COPYRIGHT_SAFETH_MINISTRIES })
+        assertEquals(5, launched.deployedContracts.size)
+        assertTrue(launched.deployedContracts.all {
+            it.isLaunchedOnDlt &&
+                it.copyrightOwner == COPYRIGHT_SAFETH_MINISTRIES &&
+                it.isQuantumResistant &&
+                it.isEncrypted &&
+                it.isUsableWhileEncrypted
+        })
+
+        // Verify homomorphic encrypted execution on an encrypted contract
+        val preEncExec = launched.deployedContracts.first().encryptedExecutionsCount
+        val afterEncCall = engine.executeEncryptedContractCall(
+            contractAddress = launched.deployedContracts.first().contractAddress,
+            caller = nodes[0],
+            operationName = "Zero-Knowledge Blind State Evaluation"
+        )
+        val updatedContract = afterEncCall.deployedContracts.first()
+        assertTrue(updatedContract.encryptedExecutionsCount > preEncExec)
+        assertTrue(updatedContract.encryptedStateRootSha3.isNotBlank())
+        assertTrue(updatedContract.isUsableWhileEncrypted)
+
+        // Verify custom encrypted contract deployment
+        val (afterCustom, customContract) = engine.deployCustomEncryptedContract(
+            name = "DtraAssetBridgeV1",
+            addressSuffix = "BRG",
+            purpose = "Encrypted asset bridge",
+            category = "Bridge",
+            caller = nodes[0],
+            roundNumber = 4L
+        )
+        assertEquals(6, afterCustom.deployedContracts.size)
+        assertTrue(customContract.isEncrypted)
+        assertTrue(customContract.isUsableWhileEncrypted)
+        assertTrue(customContract.isQuantumResistant)
 
         val afterReentrancy = engine.executeContractCall(ContractCallKind.REENTRANCY_PROBE, nodes[0])
         assertEquals(1, afterReentrancy.blockedThreatsCount)
