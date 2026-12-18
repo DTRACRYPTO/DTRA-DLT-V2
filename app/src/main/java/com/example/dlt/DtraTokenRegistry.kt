@@ -23,12 +23,31 @@ data class LaunchedTokenState(
     val launchTimestampMillis: Long?,
     val launchTxId: String?,
     val currentSupply: BigInteger,
-    val mintCount: Int
+    val mintCount: Int,
+    val distributedSupply: BigInteger = BigInteger.ZERO,
+    val distributionCount: Int = 0
 ) {
+    val treasuryBalance: BigInteger
+        get() = currentSupply.subtract(distributedSupply).max(BigInteger.ZERO)
     val supplyFormatted: String get() = DtraTokenRegistry.formatWholeUnits(currentSupply)
+    val treasuryBalanceFormatted: String get() = DtraTokenRegistry.formatWholeUnits(treasuryBalance)
+    val distributedFormatted: String get() = DtraTokenRegistry.formatWholeUnits(distributedSupply)
     val maxSupplyLabel: String
         get() = spec.maxSupply?.let { DtraTokenRegistry.formatWholeUnits(it) } ?: "UNLIMITED"
     val genesisFormatted: String get() = DtraTokenRegistry.formatWholeUnits(spec.genesisSupply)
+}
+
+data class TreasuryDistributionItem(
+    val recordId: String,
+    val symbol: String,
+    val amount: BigInteger,
+    val recipientAddress: String,
+    val paymentRef: String,
+    val memo: String,
+    val roundNumber: Long,
+    val timestampMillis: Long
+) {
+    val amountFormatted: String get() = DtraTokenRegistry.formatWholeUnits(amount)
 }
 
 sealed interface MintValidationResult {
@@ -39,6 +58,17 @@ sealed interface MintValidationResult {
     ) : MintValidationResult
 
     data class Rejected(val reason: String) : MintValidationResult
+}
+
+sealed interface TreasurySendValidationResult {
+    data class Allowed(
+        val spec: DtraNativeTokenSpec,
+        val amount: BigInteger,
+        val recipientAddress: String,
+        val remainingTreasuryBalance: BigInteger
+    ) : TreasurySendValidationResult
+
+    data class Rejected(val reason: String) : TreasurySendValidationResult
 }
 
 /**
@@ -132,6 +162,22 @@ object DtraTokenRegistry {
             "pqc=NIST_ML_DSA;copyright=$COPYRIGHT_SAFETH_MINISTRIES"
     }
 
+    fun buildTreasurySendPayload(
+        spec: DtraNativeTokenSpec,
+        amount: BigInteger,
+        recipientAddress: String,
+        paymentRef: String,
+        memo: String
+    ): String {
+        val safeRef = paymentRef.trim().replace(";", ",").replace("\n", " ").take(80)
+            .ifBlank { "Manual admin fulfillment" }
+        val safeMemo = memo.trim().replace(";", ",").replace("\n", " ").take(120)
+            .ifBlank { "Authorized Safeth Ministries treasury distribution" }
+        return "symbol=${spec.symbol};contract=${spec.contractAddress};amount=$amount;" +
+            "to=${recipientAddress.trim()};ref=$safeRef;memo=$safeMemo;" +
+            "admin=$DTRA_TOKEN_ADMIN_EMAIL;pqc=NIST_ML_DSA;copyright=$COPYRIGHT_SAFETH_MINISTRIES"
+    }
+
     fun parsePayloadField(payload: String, key: String): String? {
         val prefix = "$key="
         return payload.split(';')
@@ -141,7 +187,7 @@ object DtraTokenRegistry {
     }
 
     fun deriveTokenStates(blocks: List<LedgerBlock>): List<LaunchedTokenState> {
-        // Walk oldest -> newest so genesis happens before any subsequent mint deltas.
+        // Walk oldest -> newest so genesis happens before any mint or treasury distribution deltas.
         val sortedBlocks = blocks.sortedBy { it.index }
         return allSpecs.map { spec ->
             var launched = false
@@ -150,6 +196,8 @@ object DtraTokenRegistry {
             var launchTxId: String? = null
             var supply = BigInteger.ZERO
             var mintCount = 0
+            var distributed = BigInteger.ZERO
+            var distributionCount = 0
 
             for (block in sortedBlocks) {
                 for (rec in block.records.sortedBy { it.merkleIndex }) {
@@ -176,6 +224,18 @@ object DtraTokenRegistry {
                                 }
                             }
                         }
+                        RecordType.TREASURY_SEND -> {
+                            val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
+                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched) {
+                                val amount = parsePayloadField(rec.payload, "amount")
+                                    ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                                val remaining = supply.subtract(distributed)
+                                if (amount != null && amount > BigInteger.ZERO && amount <= remaining) {
+                                    distributed = distributed.add(amount)
+                                    distributionCount += 1
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -188,9 +248,40 @@ object DtraTokenRegistry {
                 launchTimestampMillis = launchTs,
                 launchTxId = launchTxId,
                 currentSupply = supply,
-                mintCount = mintCount
+                mintCount = mintCount,
+                distributedSupply = distributed,
+                distributionCount = distributionCount
             )
         }
+    }
+
+    fun deriveRecentTreasurySends(blocks: List<LedgerBlock>): List<TreasuryDistributionItem> {
+        val items = mutableListOf<TreasuryDistributionItem>()
+        for (block in blocks.sortedByDescending { it.index }) {
+            for (rec in block.records.sortedByDescending { it.merkleIndex }) {
+                if (rec.isTampered || rec.recordType != RecordType.TREASURY_SEND) continue
+                val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                val amount = parsePayloadField(rec.payload, "amount")
+                    ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                if (amount <= BigInteger.ZERO) continue
+                val recipient = parsePayloadField(rec.payload, "to") ?: continue
+                val ref = parsePayloadField(rec.payload, "ref").orEmpty()
+                val memo = parsePayloadField(rec.payload, "memo").orEmpty()
+                items.add(
+                    TreasuryDistributionItem(
+                        recordId = rec.id,
+                        symbol = symbol,
+                        amount = amount,
+                        recipientAddress = recipient,
+                        paymentRef = ref,
+                        memo = memo,
+                        roundNumber = block.consensusRound,
+                        timestampMillis = rec.timestampMillis
+                    )
+                )
+            }
+        }
+        return items
     }
 
     fun validateMintRequest(
@@ -229,6 +320,47 @@ object DtraTokenRegistry {
             spec = spec,
             mintAmount = amount,
             newTotalSupply = state.currentSupply.add(amount)
+        )
+    }
+
+    fun validateTreasurySendRequest(
+        symbol: String,
+        rawAmountText: String,
+        recipientAddress: String,
+        currentStates: List<LaunchedTokenState>,
+        callerEmail: String?
+    ): TreasurySendValidationResult {
+        if (!isAuthorizedMinter(callerEmail)) {
+            return TreasurySendValidationResult.Rejected(
+                "Unauthorized: only the Safeth Ministries treasury admin ($DTRA_TOKEN_ADMIN_EMAIL) may send from the control wallet."
+            )
+        }
+        val spec = findBySymbol(symbol)
+            ?: return TreasurySendValidationResult.Rejected("Unknown token symbol '$symbol'.")
+        val state = currentStates.find { it.spec.symbol == spec.symbol }
+        if (state == null || !state.isLaunched) {
+            return TreasurySendValidationResult.Rejected(
+                "Launch ${spec.displayName} (${spec.symbol}) first before sending from the control wallet."
+            )
+        }
+        val cleanRecipient = recipientAddress.trim()
+        if (!DtraTransactionPolicy.isValidDtraAddress(cleanRecipient)) {
+            return TreasurySendValidationResult.Rejected(
+                "Enter a valid buyer DTRA address starting with dtra-pq1..."
+            )
+        }
+        val amount = parsePositiveWholeAmount(rawAmountText)
+            ?: return TreasurySendValidationResult.Rejected("Enter a positive whole token amount to send.")
+        if (amount > state.treasuryBalance) {
+            return TreasurySendValidationResult.Rejected(
+                "Insufficient ${spec.symbol} treasury balance (${state.treasuryBalanceFormatted} available)."
+            )
+        }
+        return TreasurySendValidationResult.Allowed(
+            spec = spec,
+            amount = amount,
+            recipientAddress = cleanRecipient,
+            remainingTreasuryBalance = state.treasuryBalance.subtract(amount)
         )
     }
 }

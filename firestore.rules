@@ -304,7 +304,7 @@ service cloud.firestore {
                        incoming().keys().hasAll(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
                        incoming().keys().hasOnly(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
                        isValidLedgerRecord(incoming()) &&
-                       (!(incoming().recordType in ['TOKEN_LAUNCH', 'TOKEN_MINT']) || isTokenAdmin());
+                       (!(incoming().recordType in ['TOKEN_LAUNCH', 'TOKEN_MINT', 'TREASURY_SEND']) || isTokenAdmin());
 
       allow update, delete: if false;
     }

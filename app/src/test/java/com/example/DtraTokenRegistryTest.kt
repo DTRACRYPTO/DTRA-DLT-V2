@@ -191,4 +191,122 @@ class DtraTokenRegistryTest {
         val audit = DltConsensusEngine.auditChain(listOf(launchBlock, mintBlock), validators)
         assertTrue(audit.summaryMessage, audit.isChainValid)
     }
+
+    @Test
+    fun treasuryControlWallet_tracksBalancesAndBlocksUnauthorizedOrInvalidSends() {
+        val validators = makeValidators()
+        val proposer = validators.first()
+        val launchRecords = DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, proposer, timestampMillis = 1_000L + idx)
+        }
+        val launchBlock = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("OTHER_PARENT_T1"),
+            pendingRecords = launchRecords,
+            proposer = proposer,
+            allNodes = validators,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        val initialStates = DtraTokenRegistry.deriveTokenStates(listOf(launchBlock))
+
+        // Non-admin must be rejected
+        val nonAdminResult = DtraTokenRegistry.validateTreasurySendRequest(
+            symbol = "SFT",
+            rawAmountText = "100",
+            recipientAddress = "dtra-pq1buyer12345678",
+            currentStates = initialStates,
+            callerEmail = regularUserEmail
+        )
+        assertTrue(nonAdminResult is com.example.dlt.TreasurySendValidationResult.Rejected)
+
+        // Unlaunched state must reject
+        val unlaunchedResult = DtraTokenRegistry.validateTreasurySendRequest(
+            symbol = "SFT",
+            rawAmountText = "100",
+            recipientAddress = "dtra-pq1buyer12345678",
+            currentStates = DtraTokenRegistry.deriveTokenStates(emptyList()),
+            callerEmail = adminEmail
+        )
+        assertTrue(unlaunchedResult is com.example.dlt.TreasurySendValidationResult.Rejected)
+
+        // Invalid recipient & overspend must reject
+        assertTrue(
+            DtraTokenRegistry.validateTreasurySendRequest(
+                "SFT", "100", "bad_addr", initialStates, adminEmail
+            ) is com.example.dlt.TreasurySendValidationResult.Rejected
+        )
+        assertTrue(
+            DtraTokenRegistry.validateTreasurySendRequest(
+                "DTRA", "10000001", "dtra-pq1buyer12345678", initialStates, adminEmail
+            ) is com.example.dlt.TreasurySendValidationResult.Rejected
+        )
+
+        // Valid admin sends across SFT, DTRA, and SAFETH Cash
+        val sftSend = DltConsensusEngine.createTreasurySendRecord(
+            token = DtraTokenRegistry.SAFETH_TOKEN,
+            amount = BigInteger("25000"),
+            recipientAddress = "dtra-pq1buyer12345678",
+            paymentRef = "CashApp \$Safeth",
+            memo = "Order #1",
+            signerNode = proposer,
+            timestampMillis = 3_000L
+        )
+        val dtraSend = DltConsensusEngine.createTreasurySendRecord(
+            token = DtraTokenRegistry.DTRA_TOKEN,
+            amount = BigInteger("5000"),
+            recipientAddress = "dtra-pq1buyer87654321",
+            paymentRef = "MoonPay #MP-9",
+            memo = "Order #2",
+            signerNode = proposer,
+            timestampMillis = 3_001L
+        )
+        val sendBlock = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = launchBlock.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("OTHER_PARENT_T2"),
+            pendingRecords = listOf(sftSend, dtraSend),
+            proposer = proposer,
+            allNodes = validators,
+            timestampMillis = 4_000L
+        ).getOrThrow()
+
+        val updatedStates = DtraTokenRegistry.deriveTokenStates(listOf(launchBlock, sendBlock))
+        val sftState = updatedStates.first { it.spec.symbol == "SFT" }
+        assertEquals("20,975,000", sftState.treasuryBalanceFormatted)
+        assertEquals("25,000", sftState.distributedFormatted)
+        assertEquals(1, sftState.distributionCount)
+
+        val dtraState = updatedStates.first { it.spec.symbol == "DTRA" }
+        assertEquals("9,995,000", dtraState.treasuryBalanceFormatted)
+        assertEquals("5,000", dtraState.distributedFormatted)
+
+        val recent = DtraTokenRegistry.deriveRecentTreasurySends(listOf(launchBlock, sendBlock))
+        assertEquals(2, recent.size)
+
+        // Smart contract gate blocks non-admin
+        val blockedOut = DtraContractRegistry.walletVaultContract.execute(
+            ContractCallInput(
+                callerNode = proposer,
+                method = "treasurySend",
+                arguments = mapOf(
+                    "symbol" to "SFT",
+                    "amount" to "100",
+                    "recipient" to "dtra-pq1buyer12345678",
+                    "callerEmail" to regularUserEmail
+                ),
+                isEncrypted = true
+            )
+        )
+        assertFalse(blockedOut.success)
+
+        // Tampered send record must be ignored
+        val tamperedBlock = sendBlock.copy(records = sendBlock.records.map { it.copy(isTampered = true) })
+        val afterTamper = DtraTokenRegistry.deriveTokenStates(listOf(launchBlock, tamperedBlock))
+        assertEquals("21,000,000", afterTamper.first { it.spec.symbol == "SFT" }.treasuryBalanceFormatted)
+
+        val audit = DltConsensusEngine.auditChain(listOf(launchBlock, sendBlock), validators)
+        assertTrue(audit.summaryMessage, audit.isChainValid)
+    }
 }

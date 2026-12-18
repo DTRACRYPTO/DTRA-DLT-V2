@@ -51,7 +51,9 @@ import com.example.dlt.RecordType
 import com.example.dlt.TeamReserveSummary
 import com.example.dlt.TokenPurchaseManager
 import com.example.dlt.TokenPurchaseOrder
+import com.example.dlt.TreasuryDistributionItem
 import com.example.dlt.TreasuryPurchaseConfig
+import com.example.dlt.TreasurySendValidationResult
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -105,6 +107,7 @@ data class DltUiState(
     val purchaseFeedbackIsError: Boolean = false,
     val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
     val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
+    val recentTreasurySends: List<TreasuryDistributionItem> = emptyList(),
     val activeRandomDtraAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
     val localPrivateTxCount: Int = 0,
     val localPrivateFeeTenThousandths: Long = 0L,
@@ -165,6 +168,15 @@ data class DltUiState(
 
     val isTokenAdmin: Boolean
         get() = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+
+    val liveDeployedContractAddresses: Set<String>
+        get() = blocks.flatMap { it.records }
+            .filter { !it.isTampered && it.recordType == RecordType.CONTRACT_LAUNCH }
+            .mapNotNull { rec -> DtraTransactionPolicy.parsePayloadField(rec.payload, "addr") }
+            .toSet()
+
+    val areAllContractsLiveOnDag: Boolean
+        get() = com.example.dlt.DtraContractModule.entries.all { it.contractAddress in liveDeployedContractAddresses }
 }
 
 class DltViewModel(
@@ -292,6 +304,9 @@ class DltViewModel(
                 val tokenStates = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveTokenStates(blocks)
                 }
+                val treasurySends = withContext(Dispatchers.Default) {
+                    DtraTokenRegistry.deriveRecentTreasurySends(blocks)
+                }
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
                 _uiState.update { curr ->
@@ -309,6 +324,7 @@ class DltViewModel(
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
+                        recentTreasurySends = treasurySends,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
                             pendingRecords = emptyList(),
@@ -484,12 +500,20 @@ class DltViewModel(
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
             if (isPrivate) {
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT,
+                        caller = signerNode,
+                        samplePayloadSha3 = QuantumCryptoEngine.sha3_256Hex("ZK_XFER|$txAddr|$microAmount|$recipientAddress")
+                    )
+                }
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
                 _uiState.update { curr ->
                     val newPrivateCount = curr.localPrivateTxCount + 1
                     val newPrivateUnits = curr.localPrivateFeeTenThousandths + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
                     curr.copy(
                         isBusy = false,
+                        contractState = updatedContract,
                         localPrivateTxCount = newPrivateCount,
                         localPrivateFeeTenThousandths = newPrivateUnits,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
@@ -499,7 +523,7 @@ class DltViewModel(
                             localPrivateTxCount = newPrivateCount
                         ),
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                        statusMessage = "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… completed • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
+                        statusMessage = "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… routed via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
                     )
                 }
             } else {
@@ -515,7 +539,7 @@ class DltViewModel(
                 result.onSuccess { (record, sealedBlock) ->
                     val updatedContract = withContext(Dispatchers.Default) {
                         contractEngine.executeContractCall(
-                            kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+                            kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
                             caller = signerNode,
                             samplePayloadSha3 = record.payloadSha3
                         )
@@ -525,7 +549,7 @@ class DltViewModel(
                             isBusy = false,
                             contractState = updatedContract,
                             activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                            statusMessage = "Sent ${formatSafeth(microAmount)} (Round #${sealedBlock.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team • New TX address rotated (${"%.1f".format(elapsedMs)} ms)."
+                            statusMessage = "Sent ${formatSafeth(microAmount)} via DtraWalletVaultV1 (Round #${sealedBlock.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
                         )
                     }
                 }.onFailure { err ->
@@ -690,14 +714,21 @@ class DltViewModel(
                 isAnonymous = isAnonymous
             )
             res.onSuccess { (item, nft, blk) ->
+                val contractRouted = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = if (isAnonymous) ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT else ContractCallKind.MARKET_PRODUCT_LISTING,
+                        caller = signerNode,
+                        samplePayloadSha3 = nft.merkleRootSha3
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         capturedItemImage = null,
-                        contractState = updatedContract,
+                        contractState = contractRouted,
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously (Zero-Knowledge ZK mode) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
-                        else "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
+                        else "Listed '${item.title}' via DtraProductMarketV1 & minted NFT ${nft.tokenId} (Round #${blk.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
@@ -737,7 +768,7 @@ class DltViewModel(
             res.onSuccess { (escrow, _) ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
-                        kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+                        kind = ContractCallKind.ESCROW_TRACKING_FEEDBACK_RELEASE,
                         caller = signerNode,
                         samplePayloadSha3 = escrow.htlcHashLockSha3
                     )
@@ -747,7 +778,7 @@ class DltViewModel(
                         isBusy = false,
                         contractState = updatedContract,
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                        statusMessage = "Escrow ${escrow.id} locked in ${"%.1f".format(elapsedMs)} ms • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve • Fresh TX address rotated."
+                        statusMessage = "Escrow ${escrow.id} locked via DtraEscrowFeedbackV1 in ${"%.1f".format(elapsedMs)} ms • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
@@ -1345,6 +1376,68 @@ class DltViewModel(
                         isBusy = false,
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
                         statusMessage = "Minted +$deltaStr Safeth Cash on Round #${round.consensusRound} (Total: $totalStr • Unlimited) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
+            }
+        }
+    }
+
+    fun sendFromAdminTreasuryControlWallet(
+        symbol: String,
+        rawAmountText: String,
+        recipientAddress: String,
+        paymentRef: String,
+        memo: String
+    ) {
+        val state = _uiState.value
+        val validation = DtraTokenRegistry.validateTreasurySendRequest(
+            symbol = symbol,
+            rawAmountText = rawAmountText,
+            recipientAddress = recipientAddress,
+            currentStates = state.nativeTokenStates,
+            callerEmail = state.userEmail
+        )
+        if (validation is TreasurySendValidationResult.Rejected) {
+            _uiState.update { it.copy(statusMessage = validation.reason) }
+            return
+        }
+        val allowed = validation as TreasurySendValidationResult.Allowed
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val txAddr = state.activeRandomDtraAddress
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.sendFromTreasuryControlWallet(
+                spec = allowed.spec,
+                amount = allowed.amount,
+                recipientAddress = allowed.recipientAddress,
+                paymentRef = paymentRef,
+                memo = memo,
+                callerEmail = state.userEmail,
+                localValidators = localNodes,
+                signerNodeId = caller.id,
+                txAddress = txAddr
+            )
+            res.onSuccess { round ->
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
+                        caller = caller,
+                        samplePayloadSha3 = round.blockHash
+                    )
+                }
+                val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
+                val remainStr = DtraTokenRegistry.formatWholeUnits(allowed.remainingTreasuryBalance)
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updatedContract,
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "Sent $sentStr ${allowed.spec.symbol} via DtraWalletVaultV1 to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->

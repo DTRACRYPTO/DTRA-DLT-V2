@@ -600,6 +600,7 @@ private fun DagRoundCard(
                                             RecordType.CONTRACT_LAUNCH -> "DTRA-SC"
                                             RecordType.TOKEN_LAUNCH -> "TOKEN LAUNCH"
                                             RecordType.TOKEN_MINT -> "TOKEN MINT"
+                                            RecordType.TREASURY_SEND -> "TREASURY"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

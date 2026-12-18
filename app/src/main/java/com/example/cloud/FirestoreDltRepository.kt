@@ -1623,6 +1623,60 @@ class FirestoreDltRepository(
         }
     }
 
+    suspend fun sendFromTreasuryControlWallet(
+        spec: com.example.dlt.DtraNativeTokenSpec,
+        amount: java.math.BigInteger,
+        recipientAddress: String,
+        paymentRef: String,
+        memo: String,
+        callerEmail: String,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        try {
+            if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                return@withContext Result.failure(
+                    SecurityException("Only the Safeth Ministries treasury admin may send from the control wallet.")
+                )
+            }
+            val signer = localValidators.find { it.id == signerNodeId }
+                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
+                ?: error("No local signer node")
+            val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
+                com.example.dlt.contracts.ContractCallInput(
+                    callerNode = signer,
+                    method = "treasurySend",
+                    arguments = mapOf(
+                        "symbol" to spec.symbol,
+                        "amount" to amount.toString(),
+                        "recipient" to recipientAddress.trim(),
+                        "callerEmail" to callerEmail,
+                        "txAddress" to txAddress
+                    ),
+                    isEncrypted = true
+                )
+            )
+            check(contractOut.success) { contractOut.logMessage }
+            val record = DltConsensusEngine.createTreasurySendRecord(
+                token = spec,
+                amount = amount,
+                recipientAddress = recipientAddress,
+                paymentRef = paymentRef,
+                memo = memo,
+                signerNode = signer,
+                txAddress = txAddress
+            )
+            val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
+            Result.success(sealed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "consensus_rounds")
+            Result.failure(e)
+        }
+    }
+
     suspend fun refundEscrow(
         escrow: EscrowTransaction,
         localValidators: List<ValidatorNode>,

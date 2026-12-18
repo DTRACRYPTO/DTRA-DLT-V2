@@ -135,6 +135,46 @@ class DtraWalletVaultContract : DtraSmartContract {
                     logMessage = "DtraWalletVaultV1 approved mint of $amount ${spec.symbol} (unlimited mintable policy)."
                 )
             }
+            "treasurySend" -> {
+                val callerEmail = args["callerEmail"]
+                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "UNAUTHORIZED_TREASURY_SEND: admin only",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_TSEND|$now"),
+                        proofDigest = "ADMIN_ONLY",
+                        logMessage = "DtraWalletVaultV1 blocked treasury send: only the treasury admin is authorized."
+                    )
+                }
+                val symbol = args["symbol"]?.uppercase().orEmpty()
+                val recipient = args["recipient"].orEmpty().trim()
+                val amountRaw = args["amount"].orEmpty()
+                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
+                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                if (spec == null || amount == null || !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(recipient)) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "TREASURY_SEND_INVALID_ARGS",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_TSEND_ARGS|$now"),
+                        proofDigest = "INVALID_ARGS",
+                        logMessage = "DtraWalletVaultV1 rejected invalid treasury send parameters."
+                    )
+                }
+                val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
+                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|TSEND|${spec.symbol}|$amount|$recipient|$txAddress|$now")
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_TSEND|${spec.symbol}|$amount|$txAddress").take(16)
+                ContractCallOutput(
+                    success = true,
+                    returnData = "TREASURY_SENT: $amount ${spec.symbol} -> $recipient (tx=$txAddress, team reserve=${com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL})",
+                    gasUsed = 41_000L,
+                    newEncryptedStateRoot = root,
+                    proofDigest = zkProof,
+                    logMessage = "DtraWalletVaultV1 approved admin treasury distribution of $amount ${spec.symbol} to $recipient."
+                )
+            }
             else -> {
                 val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_WLT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")

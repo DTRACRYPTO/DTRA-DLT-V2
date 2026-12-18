@@ -407,7 +407,9 @@ fun DtraQuantumApp(
                                 onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
                                 onLaunchNativeTokens = viewModel::launchNativeTokens,
-                                onMintSafethCash = viewModel::mintAdditionalSafethCash
+                                onDeployAllContracts = viewModel::launchAllSmartContracts,
+                                onMintSafethCash = viewModel::mintAdditionalSafethCash,
+                                onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet
                             )
                         }
                         composable<AuditRoute> {

@@ -61,6 +61,7 @@ import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
+import com.example.ui.components.AdminTreasuryControlCard
 import com.example.ui.components.BuyTokensCard
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
@@ -81,7 +82,9 @@ fun WalletScreen(
     onNewPurchaseOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
     onLaunchNativeTokens: () -> Unit,
+    onDeployAllContracts: () -> Unit,
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
+    onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -210,6 +213,24 @@ fun WalletScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (uiState.isTokenAdmin) {
+                item {
+                    AdminTreasuryControlCard(
+                        adminEmail = uiState.userEmail,
+                        tokenStates = uiState.nativeTokenStates,
+                        recentSends = uiState.recentTreasurySends,
+                        liveContractCount = com.example.dlt.DtraContractModule.entries.count {
+                            it.contractAddress in uiState.liveDeployedContractAddresses
+                        },
+                        totalContractCount = com.example.dlt.DtraContractModule.entries.size,
+                        isBusy = uiState.isBusy,
+                        onDeployAllContracts = onDeployAllContracts,
+                        onLaunchAllTokens = onLaunchNativeTokens,
+                        onSendFromTreasury = onSendFromTreasury
+                    )
                 }
             }
 
