@@ -1,0 +1,36 @@
+{
+  "contractName": "DtraProductMarketV1",
+  "contractAddress": "0.0.1464649-MKT",
+  "category": "Marketplace",
+  "copyright": "© Safeth Ministries",
+  "version": "1.0.0",
+  "quantumResistant": {
+    "enabled": true,
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65", "NIST FIPS 205 SLH-DSA-128F"],
+    "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
+    "hashFunction": "NIST FIPS 202 SHA3-256"
+  },
+  "encryptedSecurity": {
+    "isEncrypted": true,
+    "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
+    "isUsableWhileEncrypted": true,
+    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+  },
+  "abi": [
+    {
+      "name": "mintProductImageNft",
+      "inputs": ["title", "category", "imageSha3", "ownerAddress", "copyrightNotice"],
+      "outputs": ["tokenId", "serialNumber", "isScreenshotProtected", "zkCommitment"]
+    },
+    {
+      "name": "createListing",
+      "inputs": ["title", "description", "category", "priceMicroSafeth", "isAnonymous"],
+      "outputs": ["listingId", "status", "sellerAddress"]
+    },
+    {
+      "name": "executeEncryptedCall",
+      "inputs": ["encryptedEnvelope", "zkProof"],
+      "outputs": ["newEncryptedStateRoot", "proofDigest"]
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 package com.example.dlt
 
 import com.example.crypto.QuantumCryptoEngine
+import com.example.dlt.contracts.ContractCallInput
+import com.example.dlt.contracts.DtraContractRegistry
 
 enum class DtraContractModule(
     val contractName: String,
@@ -287,32 +289,12 @@ class DtraSmartContractEngine {
     ): AdaptiveContractState {
         val now = System.currentTimeMillis()
         val nextNonce = state.currentNonce + 1L
-        val launchedList = DtraContractModule.entries.map { module ->
-            val prev = state.deployedContracts.find { it.module == module }
-            val newExecs = (prev?.executionsCount ?: 0) + 1
-            val newEncExecs = (prev?.encryptedExecutionsCount ?: 0) + 1
-            val updatedStateRoot = QuantumCryptoEngine.sha3_256Hex("${module.contractAddress}|$roundNumber|$now")
-            DtraDeployedContract(
-                module = module,
-                contractName = module.contractName,
-                contractAddress = module.contractAddress,
-                copyrightOwner = COPYRIGHT_SAFETH_MINISTRIES,
-                isLaunchedOnDlt = true,
+        val launchedList = DtraContractRegistry.deployAll(caller, roundNumber).map { deployed ->
+            val prev = state.deployedContracts.find { it.contractAddress == deployed.contractAddress }
+            deployed.copy(
                 launchRound = roundNumber.coerceAtLeast(1L),
-                executionsCount = newExecs,
-                encryptedExecutionsCount = newEncExecs,
-                bytecodeSha3 = QuantumCryptoEngine.sha3_256Hex("${module.contractAddress}|$COPYRIGHT_SAFETH_MINISTRIES|$roundNumber"),
-                isQuantumResistant = true,
-                pqcSignatureScheme = "NIST ML-DSA-65 (FIPS 204) + SLH-DSA-128F (FIPS 205)",
-                pqcKeyEncapsulation = "NIST ML-KEM-768 (FIPS 203)",
-                isEncrypted = true,
-                encryptionCipher = "NIST ML-KEM-768 + AES-256-GCM + SHA3-256",
-                encryptedBytecodeEnvelope = QuantumCryptoEngine.sha3_256Hex("ENC_BYTECODE_${module.contractAddress}|$roundNumber").take(32) + "...[ML-KEM-768]",
-                encryptedStateRootSha3 = updatedStateRoot,
-                encryptedStateCiphertext = "enc_gcm_state_${module.contractAddress.takeLast(3).lowercase()}_" + QuantumCryptoEngine.sha3_256Hex("${module.contractName}|$roundNumber").take(24),
-                isUsableWhileEncrypted = true,
-                executionSecurityModel = "Homomorphic Blind State Evaluation & Zero-Knowledge Verification",
-                zkCommitmentHash = QuantumCryptoEngine.sha3_256Hex("PEDERSEN_COMMIT_${module.contractAddress}|$roundNumber").take(24)
+                executionsCount = (prev?.executionsCount ?: 0) + 1,
+                encryptedExecutionsCount = (prev?.encryptedExecutionsCount ?: 0) + 1
             )
         }
         val event = ContractExecutionEvent(
@@ -424,8 +406,20 @@ class DtraSmartContractEngine {
             ?: return state
 
         val payloadDigest = encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("ENC_CALL|$contractAddress|$nextNonce|$now")
-        val newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("${target.encryptedStateRootSha3}|$payloadDigest|$nextNonce")
-        val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_BLIND_EVAL|${target.contractAddress}|$payloadDigest").take(20)
+        val contractInstance = DtraContractRegistry.findByAddress(target.contractAddress)
+        val contractOutput = contractInstance?.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "executeHomomorphicBlindTransition",
+                arguments = mapOf("operation" to operationName, "ciphertext" to payloadDigest),
+                isEncrypted = true,
+                encryptedPayloadDigest = payloadDigest
+            )
+        )
+        val newEncryptedStateRoot = contractOutput?.newEncryptedStateRoot
+            ?: QuantumCryptoEngine.sha3_256Hex("${target.encryptedStateRootSha3}|$payloadDigest|$nextNonce")
+        val zkProof = contractOutput?.proofDigest
+            ?: QuantumCryptoEngine.sha3_256Hex("ZK_BLIND_EVAL|${target.contractAddress}|$payloadDigest").take(20)
 
         // ML-DSA signature authentication over encrypted state transition
         val msg = "DTRA_ENC_CALL|${target.contractAddress}|$nextNonce|$payloadDigest|$newEncryptedStateRoot".toByteArray(Charsets.UTF_8)
@@ -466,13 +460,14 @@ class DtraSmartContractEngine {
             callKind = ContractCallKind.ENCRYPTED_STATE_TRANSITION,
             callerNodeName = caller.name,
             nonce = nextNonce,
-            gasUsed = 34_200L,
+            gasUsed = contractOutput?.gasUsed ?: 34_200L,
             gasLimit = gasCap,
             allowed = true,
             blockedReason = null,
             threatScore = decayedThreat,
             severity = ThreatSeverity.NONE,
-            adaptiveAdjustment = "${target.contractName} executed while encrypted ($operationName): ML-KEM-768 ciphertext verified via ZK Pedersen proof without plaintext disclosure ($COPYRIGHT_SAFETH_MINISTRIES)",
+            adaptiveAdjustment = contractOutput?.logMessage
+                ?: "${target.contractName} executed while encrypted ($operationName): ML-KEM-768 ciphertext verified via ZK Pedersen proof without plaintext disclosure ($COPYRIGHT_SAFETH_MINISTRIES)",
             eventHashSha3 = QuantumCryptoEngine.sha3_256Hex("ENC_EXEC_OK|$contractAddress|$nextNonce").take(20),
             timestampMillis = now,
             isEncryptedExecution = true,

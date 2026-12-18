@@ -1,0 +1,41 @@
+{
+  "contractName": "DtraEscrowTrackFeedbackV1",
+  "contractAddress": "0.0.1464649-ESC",
+  "category": "Escrow",
+  "copyright": "© Safeth Ministries",
+  "version": "1.0.0",
+  "quantumResistant": {
+    "enabled": true,
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65"],
+    "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
+    "hashFunction": "NIST FIPS 202 SHA3-256"
+  },
+  "encryptedSecurity": {
+    "isEncrypted": true,
+    "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
+    "isUsableWhileEncrypted": true,
+    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+  },
+  "abi": [
+    {
+      "name": "lockFundsInEscrow",
+      "inputs": ["escrowId", "itemTitle", "amountMicroSafeth", "buyerAddress", "sellerAddress", "htlcHashLockSha3"],
+      "outputs": ["status", "fundingBlockIndex"]
+    },
+    {
+      "name": "updateTrackingDelivered",
+      "inputs": ["escrowId", "carrier", "trackingNumber", "isDelivered"],
+      "outputs": ["trackingStatus", "deliveredAtMillis"]
+    },
+    {
+      "name": "releaseEscrowOnFeedback",
+      "inputs": ["escrowId", "isPositive", "stars", "buyerFeedbackComment", "buyerPgpKeyId", "armoredSignature"],
+      "outputs": ["settlementStatus", "nftTransferred", "settlementBlockIndex"]
+    },
+    {
+      "name": "refundEscrow",
+      "inputs": ["escrowId", "buyerAddress"],
+      "outputs": ["status", "refundAmountMicroSafeth"]
+    }
+  ]
+}

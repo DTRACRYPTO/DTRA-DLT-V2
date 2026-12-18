@@ -1,0 +1,31 @@
+{
+  "contractName": "DtraCsvSafethSwapV1",
+  "contractAddress": "0.0.1464649-CSV",
+  "category": "Exchange",
+  "copyright": "© Safeth Ministries",
+  "version": "1.0.0",
+  "quantumResistant": {
+    "enabled": true,
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65"],
+    "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
+    "hashFunction": "NIST FIPS 202 SHA3-256"
+  },
+  "encryptedSecurity": {
+    "isEncrypted": true,
+    "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
+    "isUsableWhileEncrypted": true,
+    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+  },
+  "abi": [
+    {
+      "name": "swapCsvForSafeth",
+      "inputs": ["datasetSha3", "rowCount", "dataBytes", "contributionCredits", "platform", "redactedPiiCount"],
+      "outputs": ["safethMinted", "merkleIndex", "consensusRound"]
+    },
+    {
+      "name": "verifyDatasetAntiReplay",
+      "inputs": ["datasetSha3", "callerNode"],
+      "outputs": ["isReplayed", "nonce"]
+    }
+  ]
+}

@@ -195,6 +195,37 @@ class DltQuantumTest {
     }
 
     @Test
+    fun `dtra contracts folder and registry deploy execute and maintain encrypted state`() {
+        val nodes = buildValidators()
+        val allContracts = com.example.dlt.contracts.DtraContractRegistry.allContracts
+        assertEquals(5, allContracts.size)
+
+        for (contract in allContracts) {
+            assertTrue("Contract ${contract.contractName} must be quantum resistant", contract.isQuantumResistant)
+            assertTrue("Contract ${contract.contractName} must be encrypted", contract.isEncrypted)
+            assertTrue("Contract ${contract.contractName} must be usable while encrypted", contract.isUsableWhileEncrypted)
+            assertEquals(COPYRIGHT_SAFETH_MINISTRIES, contract.copyrightOwner)
+
+            val deployed = contract.deploy(nodes[0], consensusRound = 10L)
+            assertEquals(10L, deployed.launchRound)
+            assertTrue(deployed.encryptedStateRootSha3.isNotBlank())
+            assertTrue(deployed.encryptedBytecodeEnvelope.contains("ML-KEM-768"))
+
+            val execResult = contract.execute(
+                com.example.dlt.contracts.ContractCallInput(
+                    callerNode = nodes[0],
+                    method = "default",
+                    isEncrypted = true,
+                    encryptedPayloadDigest = QuantumCryptoEngine.sha3_256Hex("TEST_PAYLOAD_${contract.contractAddress}")
+                )
+            )
+            assertTrue(execResult.success)
+            assertTrue(execResult.newEncryptedStateRoot.isNotBlank())
+            assertTrue(execResult.proofDigest.isNotBlank())
+        }
+    }
+
+    @Test
     fun `pgp escrow engine signs approves and verifies htlc hashlock settlement on dag`() {
         val nodes = buildValidators()
         val buyerKey = PgpEscrowEngine.generatePgpStyleKeyPair("Buyer-Vault")
