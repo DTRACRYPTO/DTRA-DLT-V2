@@ -26,8 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraTokenRegistry
+import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
@@ -62,6 +65,8 @@ import com.example.ui.components.BuyTokensCard
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TokenomicsLaunchCard
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LatticeCyan
@@ -71,6 +76,7 @@ import com.example.ui.theme.QuantumTeal
 fun WalletScreen(
     uiState: DltUiState,
     onTransferSafeth: (recipient: String, amountText: String, memo: String, isPrivate: Boolean) -> Unit,
+    onRotateDtraAddress: () -> Unit,
     onRefreshPurchaseQuotes: () -> Unit,
     onNewPurchaseOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
@@ -129,29 +135,47 @@ fun WalletScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Your PQ Wallet Address",
+                                    text = "Fresh Random DTRA TX Address",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = uiState.walletAddress,
+                                    text = uiState.activeRandomDtraAddress,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = QuantumTeal
+                                    color = QuantumTeal,
+                                    modifier = Modifier.testTag("active_random_dtra_address")
+                                )
+                                Text(
+                                    text = "Auto-rotates after every transaction • Base: ${uiState.walletAddress}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Address", uiState.walletAddress))
-                                    Toast.makeText(context, "Wallet address copied to clipboard!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.testTag("copy_wallet_address_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.ContentCopy,
-                                    contentDescription = "Copy Address",
-                                    tint = QuantumTeal
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onRotateDtraAddress,
+                                    modifier = Modifier.testTag("rotate_random_dtra_address_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Autorenew,
+                                        contentDescription = "Generate New Random DTRA Address",
+                                        tint = LatticeCyan
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Address", uiState.activeRandomDtraAddress))
+                                        Toast.makeText(context, "Fresh random DTRA address copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("copy_wallet_address_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = "Copy Random DTRA Address",
+                                        tint = QuantumTeal
+                                    )
+                                }
                             }
                         }
 
@@ -165,7 +189,7 @@ fun WalletScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             StatusPill(
-                                text = "SAFETH Cash: ${formatSafeth(uiState.availableSafethMicro)}",
+                                text = "SAFETH Cash: ${uiState.availableSafethExactFormatted}",
                                 containerColor = EmeraldContainer,
                                 contentColor = EmeraldVerified
                             )
@@ -190,6 +214,86 @@ fun WalletScreen(
             }
 
             item {
+                val reserve = uiState.teamReserveSummary
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("team_reserve_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Savings,
+                                    contentDescription = "Team Reserve Vault",
+                                    tint = AmberWarning
+                                )
+                                Column {
+                                    Text(
+                                        text = "Safeth Team Reserve",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "${DtraTransactionPolicy.TEAM_FEE_LABEL} auto-set aside on every transaction",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            StatusPill(
+                                text = reserve.totalFeeFormatted,
+                                containerColor = AmberContainer,
+                                contentColor = AmberWarning
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Reserve Address • ${reserve.transactionCount} TX recorded",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = reserve.teamAddress,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Team Reserve Address", reserve.teamAddress))
+                                    Toast.makeText(context, "Team reserve address copied!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.testTag("copy_team_reserve_address_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = "Copy Team Reserve Address",
+                                    tint = AmberWarning
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 TokenomicsLaunchCard(
                     tokenStates = uiState.nativeTokenStates,
                     isTokenAdmin = uiState.isTokenAdmin,
@@ -201,7 +305,7 @@ fun WalletScreen(
 
             item {
                 BuyTokensCard(
-                    walletAddress = uiState.walletAddress,
+                    walletAddress = uiState.activeRandomDtraAddress,
                     orderId = uiState.purchaseOrderId,
                     config = uiState.treasuryConfig,
                     spotQuotes = uiState.purchaseSpotQuotes,
@@ -346,6 +450,12 @@ fun WalletScreen(
                                 )
                             }
                         }
+
+                        Text(
+                            text = "Team reserve: ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside automatically • Random TX address rotates after send",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
                         Button(
                             onClick = {

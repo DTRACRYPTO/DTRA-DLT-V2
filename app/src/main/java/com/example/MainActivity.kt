@@ -402,6 +402,7 @@ fun DtraQuantumApp(
                             WalletScreen(
                                 uiState = uiState,
                                 onTransferSafeth = viewModel::submitSafethTransfer,
+                                onRotateDtraAddress = viewModel::rotateRandomDtraAddress,
                                 onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
                                 onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,

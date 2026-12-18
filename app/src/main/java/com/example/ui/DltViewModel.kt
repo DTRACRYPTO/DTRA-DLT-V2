@@ -35,6 +35,7 @@ import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
 import com.example.dlt.DtraSmartContractEngine
 import com.example.dlt.DtraTokenRegistry
+import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.KemHandshakeResult
@@ -47,6 +48,7 @@ import com.example.dlt.MintValidationResult
 import com.example.dlt.OnChainVerificationResult
 import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
+import com.example.dlt.TeamReserveSummary
 import com.example.dlt.TokenPurchaseManager
 import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.TreasuryPurchaseConfig
@@ -102,7 +104,11 @@ data class DltUiState(
     val purchaseFeedbackMessage: String? = null,
     val purchaseFeedbackIsError: Boolean = false,
     val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
-    val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList())
+    val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
+    val activeRandomDtraAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+    val localPrivateTxCount: Int = 0,
+    val localPrivateFeeTenThousandths: Long = 0L,
+    val teamReserveSummary: TeamReserveSummary = TeamReserveSummary()
 ) {
     val totalDataCredits: Long
         get() = blocks.sumOf { it.totalContributionCredits } +
@@ -125,9 +131,17 @@ data class DltUiState(
         get() = escrows.filter { it.status == EscrowStatus.RELEASED_SETTLED }
             .sumOf { it.amountMicroSafeth }
 
+    val availableSafethTenThousandths: Long
+        get() = (
+            (totalDataCredits - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
+                teamReserveSummary.totalFeeTenThousandths
+            ).coerceAtLeast(0L)
+
     val availableSafethMicro: Long
-        get() = (totalDataCredits - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro)
-            .coerceAtLeast(0L)
+        get() = (availableSafethTenThousandths / 10L).coerceAtLeast(0L)
+
+    val availableSafethExactFormatted: String
+        get() = DtraTransactionPolicy.formatTenThousandths(availableSafethTenThousandths)
 
     val walletAddress: String
         get() {
@@ -295,6 +309,12 @@ class DltViewModel(
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
+                        teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
+                            blocks = blocks,
+                            pendingRecords = emptyList(),
+                            localPrivateFeeUnits = curr.localPrivateFeeTenThousandths,
+                            localPrivateTxCount = curr.localPrivateTxCount
+                        ),
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
                         else localNodes.firstOrNull()?.id ?: ""
@@ -393,11 +413,17 @@ class DltViewModel(
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val signerId = state.selectedSignerNodeId
         val signerNode = localNodes.find { it.id == signerId } ?: localNodes.firstOrNull() ?: return
+        val txAddr = state.activeRandomDtraAddress
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
-            val result = cloudRepository.submitAndSettleCsvInstant(preview, localNodes, signerNode.id)
+            val result = cloudRepository.submitAndSettleCsvInstant(
+                preview = preview,
+                localValidators = localNodes,
+                signerNodeId = signerNode.id,
+                txAddress = txAddr
+            )
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             result.onSuccess { (record, sealedBlock) ->
                 val updatedContract = withContext(Dispatchers.Default) {
@@ -412,7 +438,8 @@ class DltViewModel(
                         isBusy = false,
                         csvPreview = null,
                         contractState = updatedContract,
-                        statusMessage = "Shared DLT finality in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}) • +${formatSafeth(record.contributionCredits)}"
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "Shared DLT finality in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}) • +${formatSafeth(record.contributionCredits)} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve"
                     )
                 }
             }.onFailure { err ->
@@ -420,6 +447,16 @@ class DltViewModel(
                     it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
                 }
             }
+        }
+    }
+
+    fun rotateRandomDtraAddress() {
+        val next = DtraTransactionPolicy.generateRandomDtraAddress()
+        _uiState.update {
+            it.copy(
+                activeRandomDtraAddress = next,
+                statusMessage = "Generated fresh random DTRA address: $next"
+            )
         }
     }
 
@@ -431,23 +468,38 @@ class DltViewModel(
             return
         }
         val microAmount = kotlin.math.round(parsedAmount * 1000.0).toLong().coerceAtLeast(1L)
-        if (microAmount > state.availableSafethMicro) {
+        val totalRequiredUnits = microAmount * 10L + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
+        if (totalRequiredUnits > state.availableSafethTenThousandths) {
             _uiState.update {
-                it.copy(statusMessage = "Insufficient SAFETH balance (${formatSafeth(state.availableSafethMicro)} available).")
+                it.copy(
+                    statusMessage = "Insufficient SAFETH balance (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve)."
+                )
             }
             return
         }
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
             if (isPrivate) {
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-                _uiState.update {
-                    it.copy(
+                _uiState.update { curr ->
+                    val newPrivateCount = curr.localPrivateTxCount + 1
+                    val newPrivateUnits = curr.localPrivateFeeTenThousandths + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
+                    curr.copy(
                         isBusy = false,
-                        statusMessage = "Zero-Knowledge private transfer of ${formatSafeth(microAmount)} completed locally (hidden from public DAG ledger) in ${"%.1f".format(elapsedMs)} ms."
+                        localPrivateTxCount = newPrivateCount,
+                        localPrivateFeeTenThousandths = newPrivateUnits,
+                        teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
+                            blocks = curr.blocks,
+                            pendingRecords = curr.pendingRecords,
+                            localPrivateFeeUnits = newPrivateUnits,
+                            localPrivateTxCount = newPrivateCount
+                        ),
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… completed • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
                     )
                 }
             } else {
@@ -456,7 +508,8 @@ class DltViewModel(
                     microSafethAmount = microAmount,
                     memo = memo.ifBlank { "Instant SAFETH micropayment" },
                     localValidators = localNodes,
-                    signerNodeId = signerNode.id
+                    signerNodeId = signerNode.id,
+                    txAddress = txAddr
                 )
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
                 result.onSuccess { (record, sealedBlock) ->
@@ -471,7 +524,8 @@ class DltViewModel(
                         it.copy(
                             isBusy = false,
                             contractState = updatedContract,
-                            statusMessage = "Instant micropayment synced across network in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}): ${formatSafeth(microAmount)}"
+                            activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                            statusMessage = "Sent ${formatSafeth(microAmount)} (Round #${sealedBlock.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team • New TX address rotated (${"%.1f".format(elapsedMs)} ms)."
                         )
                     }
                 }.onFailure { err ->
@@ -608,25 +662,26 @@ class DltViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
+            val txAddr = state.activeRandomDtraAddress
             val (updatedContract, mintedNft) = withContext(Dispatchers.Default) {
                 contractEngine.mintItemImageNft(
                     itemTitle = title,
                     category = cleanCategory,
-                    ownerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else state.walletAddress,
+                    ownerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else txAddr,
                     imagePath = sealedImg.internalPath,
                     imageSha3 = sealedImg.sha3Digest,
                     imageBytes = sealedImg.byteSize,
                     issuer = signerNode
                 )
             }
-            val sellerAlias = if (isAnonymous) "Anonymous ZK Peer" else state.userDisplayName.ifBlank { "SafethMerchant (${state.walletAddress.take(10)})" }
+            val sellerAlias = if (isAnonymous) "Anonymous ZK Peer" else state.userDisplayName.ifBlank { "SafethMerchant (${txAddr.take(10)})" }
             val res = cloudRepository.createMarketplaceListingWithImageNft(
                 title = title,
                 description = description.ifBlank { "Verified $cleanCategory product held in tracking+feedback HTLC escrow ($COPYRIGHT_SAFETH_MINISTRIES)." },
                 category = cleanCategory,
                 priceMicroSafeth = microPrice,
                 sellerName = sellerAlias,
-                sellerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else state.walletAddress,
+                sellerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else txAddr,
                 sellerPgpKeyId = pgpKeyId,
                 sealedImage = sealedImg,
                 mintedNft = mintedNft,
@@ -640,8 +695,9 @@ class DltViewModel(
                         isBusy = false,
                         capturedItemImage = null,
                         contractState = updatedContract,
-                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously (Zero-Knowledge ZK mode)!"
-                        else "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound})."
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously (Zero-Knowledge ZK mode) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
+                        else "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
@@ -654,25 +710,28 @@ class DltViewModel(
 
     fun buyWithBitcoinStyleEscrow(item: MarketplaceItem) {
         val state = _uiState.value
-        if (item.priceMicroSafeth > state.availableSafethMicro) {
+        val requiredUnits = item.priceMicroSafeth * 10L + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
+        if (requiredUnits > state.availableSafethTenThousandths) {
             _uiState.update {
-                it.copy(statusMessage = "Insufficient SAFETH (${formatSafeth(state.availableSafethMicro)} available). Upload CSV data to earn more.")
+                it.copy(statusMessage = "Insufficient SAFETH (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve). Upload CSV data to earn more.")
             }
             return
         }
         val pgpKey = state.userPgpKey ?: return
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val txAddr = state.activeRandomDtraAddress
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
             val res = cloudRepository.buyItemWithEscrow(
                 item = item,
-                buyerAddress = state.walletAddress,
+                buyerAddress = txAddr,
                 buyerPgpKey = pgpKey,
                 localValidators = localNodes,
-                signerNodeId = signerNode.id
+                signerNodeId = signerNode.id,
+                txAddress = txAddr
             )
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             res.onSuccess { (escrow, _) ->
@@ -687,7 +746,8 @@ class DltViewModel(
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        statusMessage = "Escrow ${escrow.id} synced & locked in ${"%.1f".format(elapsedMs)} ms (HTLC + PGP ${pgpKey.keyId})."
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "Escrow ${escrow.id} locked in ${"%.1f".format(elapsedMs)} ms • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve • Fresh TX address rotated."
                     )
                 }
             }.onFailure { err ->
@@ -784,7 +844,8 @@ class DltViewModel(
                         it.copy(
                             isBusy = false,
                             contractState = updatedContract,
-                            statusMessage = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId}!"
+                            activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                            statusMessage = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
                         )
                     }
                 } else {
@@ -818,14 +879,16 @@ class DltViewModel(
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
 
+        val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = cloudRepository.refundEscrow(escrow, localNodes, signerNode.id)
+            val res = cloudRepository.refundEscrow(escrow, localNodes, signerNode.id, txAddr)
             res.onSuccess { (refunded, _) ->
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusMessage = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer."
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
@@ -1261,6 +1324,7 @@ class DltViewModel(
         val allowed = validation as MintValidationResult.Allowed
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val res = cloudRepository.mintSafethCashSupply(
@@ -1270,7 +1334,8 @@ class DltViewModel(
                 memo = memo,
                 callerEmail = state.userEmail,
                 localValidators = localNodes,
-                signerNodeId = caller.id
+                signerNodeId = caller.id,
+                txAddress = txAddr
             )
             res.onSuccess { round ->
                 val deltaStr = DtraTokenRegistry.formatWholeUnits(allowed.mintAmount)
@@ -1278,7 +1343,8 @@ class DltViewModel(
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusMessage = "Minted +$deltaStr Safeth Cash on Round #${round.consensusRound} (New total supply: $totalStr • Unlimited)."
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "Minted +$deltaStr Safeth Cash on Round #${round.consensusRound} (Total: $totalStr • Unlimited) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
@@ -1307,6 +1373,7 @@ class DltViewModel(
         _uiState.update {
             it.copy(
                 purchaseOrderId = TokenPurchaseManager.generateOrderId(),
+                activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
                 purchaseFeedbackMessage = null,
                 purchaseFeedbackIsError = false
             )

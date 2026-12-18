@@ -102,13 +102,14 @@ object DltConsensusEngine {
     fun createCsvContributionRecord(
         preview: CsvParsePreview,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.CSV_CONTRIBUTION,
             dataSource = preview.platform,
             subject = preview.fileName,
-            payload = preview.sanitizedSummaryPayload,
+            payload = preview.sanitizedSummaryPayload + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = preview.rowCount,
             dataBytes = preview.dataBytes,
             contributionCredits = preview.estimatedCredits,
@@ -124,18 +125,20 @@ object DltConsensusEngine {
         microSafethAmount: Long,
         memo: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         val safethFormatted = formatSafeth(microSafethAmount)
         return createSignedRecord(
             recordType = RecordType.SAFETH_TRANSFER,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Send $safethFormatted -> $recipientAddress",
-            payload = "token=SAFETH_0.0.1464649;to=$recipientAddress;amount_micro=$microSafethAmount;memo=$memo",
+            payload = "token=SAFETH_0.0.1464649;to=$recipientAddress;amount_micro=$microSafethAmount;memo=$memo" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 96L,
             contributionCredits = microSafethAmount,
-            sanitizedColumns = "token_id, recipient, micro_safeth",
+            sanitizedColumns = "token_id, recipient, micro_safeth, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -145,17 +148,19 @@ object DltConsensusEngine {
     fun createMarketListingRecord(
         item: MarketplaceItem,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.MARKET_LISTING,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "List: ${item.title} (${item.nftTokenId})",
-            payload = "listing_id=${item.id};nft=${item.nftTokenId};img_sha3=${item.nftImageSha3};price_micro=${item.priceMicroSafeth};seller_pgp=${item.sellerPgpKeyId}",
+            payload = "listing_id=${item.id};nft=${item.nftTokenId};img_sha3=${item.nftImageSha3};price_micro=${item.priceMicroSafeth};seller_pgp=${item.sellerPgpKeyId}" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 160L,
             contributionCredits = 0L,
-            sanitizedColumns = "listing_id, nft_token_id, img_sha3, price_micro",
+            sanitizedColumns = "listing_id, nft_token_id, img_sha3, price_micro, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -165,17 +170,19 @@ object DltConsensusEngine {
     fun createNftMintRecord(
         nft: DtraDataNft,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.NFT_MINT,
             dataSource = nft.platform,
             subject = "Product NFT: ${nft.tokenId} (${nft.title})",
-            payload = "nft_id=${nft.tokenId};category=${nft.productCategory};owner=${nft.ownerAddress};sha3=${nft.merkleRootSha3};flag_secure=${nft.screenshotProtected};copyright=${nft.copyrightNotice}",
+            payload = "nft_id=${nft.tokenId};category=${nft.productCategory};owner=${nft.ownerAddress};sha3=${nft.merkleRootSha3};flag_secure=${nft.screenshotProtected};copyright=${nft.copyrightNotice}" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = nft.rowCount,
             dataBytes = nft.dataBytes,
             contributionCredits = 0L,
-            sanitizedColumns = "nft_id, category, owner, sha3, copyright",
+            sanitizedColumns = "nft_id, category, owner, sha3, copyright, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -232,7 +239,8 @@ object DltConsensusEngine {
         newTotalSupply: java.math.BigInteger,
         memo: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         require(token.isMintable && token.maxSupply == null) {
             "Cannot mint fixed-cap token ${token.symbol}"
@@ -243,11 +251,12 @@ object DltConsensusEngine {
             recordType = RecordType.TOKEN_MINT,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Mint +$deltaLabel ${token.symbol} (Total: $totalLabel)",
-            payload = DtraTokenRegistry.buildMintPayload(token, mintAmount, newTotalSupply, memo),
+            payload = DtraTokenRegistry.buildMintPayload(token, mintAmount, newTotalSupply, memo) +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 192L,
             contributionCredits = 0L,
-            sanitizedColumns = "symbol, contract, mint_amount, new_total_supply, memo, copyright",
+            sanitizedColumns = "symbol, contract, mint_amount, new_total_supply, memo, copyright, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -260,17 +269,19 @@ object DltConsensusEngine {
         fromAddress: String,
         toAddress: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.NFT_TRANSFER,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "NFT Transfer: $tokenId -> $toAddress",
-            payload = "nft_id=$tokenId;title=$itemTitle;from=$fromAddress;to=$toAddress",
+            payload = "nft_id=$tokenId;title=$itemTitle;from=$fromAddress;to=$toAddress" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 144L,
             contributionCredits = 0L,
-            sanitizedColumns = "nft_id, from_address, to_address",
+            sanitizedColumns = "nft_id, from_address, to_address, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -285,17 +296,19 @@ object DltConsensusEngine {
         sellerPgpKeyId: String,
         htlcHashLockSha3: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.ESCROW_LOCK,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Escrow Lock: $itemTitle (${formatSafeth(microSafethAmount)})",
-            payload = "escrow=$escrowId;htlc_sha3=$htlcHashLockSha3;buyer_pgp=$buyerPgpKeyId;seller_pgp=$sellerPgpKeyId;locked_micro=$microSafethAmount",
+            payload = "escrow=$escrowId;htlc_sha3=$htlcHashLockSha3;buyer_pgp=$buyerPgpKeyId;seller_pgp=$sellerPgpKeyId;locked_micro=$microSafethAmount" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 160L,
             contributionCredits = microSafethAmount,
-            sanitizedColumns = "escrow_id, htlc_sha3, buyer_pgp, seller_pgp",
+            sanitizedColumns = "escrow_id, htlc_sha3, buyer_pgp, seller_pgp, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -358,17 +371,19 @@ object DltConsensusEngine {
         htlcPreimage: String,
         armoredApprovalSha3: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.ESCROW_RELEASE,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Feedback + PGP Release: $itemTitle (${formatSafeth(microSafethAmount)})",
-            payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3",
+            payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 192L,
             contributionCredits = microSafethAmount,
-            sanitizedColumns = "escrow_id, preimage, pgp_approval_sha3",
+            sanitizedColumns = "escrow_id, preimage, pgp_approval_sha3, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -380,17 +395,19 @@ object DltConsensusEngine {
         itemTitle: String,
         microSafethAmount: Long,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
     ): LedgerRecord {
         return createSignedRecord(
             recordType = RecordType.ESCROW_REFUND,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Escrow Refund: $itemTitle (${formatSafeth(microSafethAmount)})",
-            payload = "escrow=$escrowId;action=REFUND_TO_BUYER;amount_micro=$microSafethAmount",
+            payload = "escrow=$escrowId;action=REFUND_TO_BUYER;amount_micro=$microSafethAmount" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 128L,
             contributionCredits = microSafethAmount,
-            sanitizedColumns = "escrow_id, refund_micro",
+            sanitizedColumns = "escrow_id, refund_micro, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis

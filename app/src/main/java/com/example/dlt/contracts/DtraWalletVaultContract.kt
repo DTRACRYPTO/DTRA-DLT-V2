@@ -19,18 +19,22 @@ class DtraWalletVaultContract : DtraSmartContract {
                 val amount = args["amount"] ?: "0.050"
                 val memo = args["memo"] ?: "Instant transfer"
                 val isPrivate = args["isPrivate"]?.toBoolean() ?: false
+                val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
+                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
+                val teamFee = com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL
+                val teamAddr = com.example.dlt.DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
 
-                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|$memo|$isPrivate|$COPYRIGHT_SAFETH_MINISTRIES"
+                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|tx=$txAddress|team_fee=$teamFee->$teamAddr|$memo|$isPrivate|$COPYRIGHT_SAFETH_MINISTRIES"
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$statePayload|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$recipient|$amount").take(16)
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$txAddress|$recipient|$amount|$teamFee").take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token to $recipient (ZK Private: $isPrivate)",
+                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token to $recipient (tx=$txAddress, team reserve=$teamFee, ZK Private: $isPrivate)",
                     gasUsed = 39_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraWalletVaultV1: transferred $amount $token (ZK Private: $isPrivate)."
+                    logMessage = "DtraWalletVaultV1: transferred $amount $token (tx=$txAddress, reserved $teamFee for team, ZK Private: $isPrivate)."
                 )
             }
             "verifyVaultBalances" -> {

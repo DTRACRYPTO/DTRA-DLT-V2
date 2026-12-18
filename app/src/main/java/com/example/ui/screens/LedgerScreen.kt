@@ -637,6 +637,29 @@ private fun DagRoundCard(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val feeUnits = com.example.dlt.DtraTransactionPolicy.parseTeamFeeUnits(rec)
+                                val txAddr = com.example.dlt.DtraTransactionPolicy.parseTxAddress(rec)
+                                if (feeUnits > 0L || txAddr != null) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (feeUnits > 0L) {
+                                            StatusPill(
+                                                text = "TEAM ${com.example.dlt.DtraTransactionPolicy.formatTenThousandths(feeUnits)}",
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                        if (txAddr != null) {
+                                            Text(
+                                                text = "TX: ${txAddr.take(18)}…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = rec.payload,
                                     style = MaterialTheme.typography.labelSmall,

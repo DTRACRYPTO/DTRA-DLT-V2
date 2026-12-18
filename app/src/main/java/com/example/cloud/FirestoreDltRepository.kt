@@ -929,13 +929,18 @@ class FirestoreDltRepository(
     suspend fun submitAndSettleCsvInstant(
         preview: CsvParsePreview,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<LedgerRecord, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
             val signer = localValidators.find { it.id == signerNodeId }
                 ?: localValidators.firstOrNull { it.isLocalDeviceNode }
                 ?: return@withContext Result.failure(IllegalStateException("No local signing node available."))
-            val record = DltConsensusEngine.createCsvContributionRecord(preview, signer)
+            val record = DltConsensusEngine.createCsvContributionRecord(
+                preview = preview,
+                signerNode = signer,
+                txAddress = txAddress
+            )
             val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
             Result.success(record to sealed)
         } catch (e: CancellationException) {
@@ -951,7 +956,8 @@ class FirestoreDltRepository(
         microSafethAmount: Long,
         memo: String,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<LedgerRecord, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
             val signer = localValidators.find { it.id == signerNodeId }
@@ -961,7 +967,8 @@ class FirestoreDltRepository(
                 recipientAddress = recipientAddress.trim(),
                 microSafethAmount = microSafethAmount,
                 memo = memo.trim(),
-                signerNode = signer
+                signerNode = signer,
+                txAddress = txAddress
             )
             val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
             Result.success(record to sealed)
@@ -1053,7 +1060,8 @@ class FirestoreDltRepository(
         buyerAddress: String,
         buyerPgpKey: PgpStyleKeyPair,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = buyerAddress.ifBlank { com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress() }
     ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
             val signer = localValidators.find { it.id == signerNodeId }
@@ -1073,7 +1081,8 @@ class FirestoreDltRepository(
                 sellerPgpKeyId = item.sellerPgpKeyId,
                 htlcHashLockSha3 = hashLock,
                 signerNode = signer,
-                timestampMillis = now
+                timestampMillis = now,
+                txAddress = txAddress
             )
             val sealed = buildSharedRound(listOf(lockRecord), signer, localValidators)
             val roundDocId = "round_${sealed.index}_${sealed.blockHash.take(10)}"
@@ -1571,7 +1580,8 @@ class FirestoreDltRepository(
         memo: String,
         callerEmail: String,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         try {
             if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
@@ -1600,7 +1610,8 @@ class FirestoreDltRepository(
                 mintAmount = mintAmount,
                 newTotalSupply = newTotalSupply,
                 memo = memo,
-                signerNode = signer
+                signerNode = signer,
+                txAddress = txAddress
             )
             val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
             Result.success(sealed)
@@ -1615,7 +1626,8 @@ class FirestoreDltRepository(
     suspend fun refundEscrow(
         escrow: EscrowTransaction,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
             val signer = localValidators.find { it.id == signerNodeId }
@@ -1625,7 +1637,8 @@ class FirestoreDltRepository(
                 escrowId = escrow.id,
                 itemTitle = escrow.itemTitle,
                 microSafethAmount = escrow.amountMicroSafeth,
-                signerNode = signer
+                signerNode = signer,
+                txAddress = txAddress
             )
             val sealed = buildSharedRound(listOf(refundRecord), signer, localValidators)
             val roundDocId = "round_${sealed.index}_${sealed.blockHash.take(10)}"
