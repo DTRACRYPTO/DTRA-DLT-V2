@@ -262,6 +262,17 @@ object DtraTokenRegistry {
                                 }
                             }
                         }
+                        RecordType.TOKEN_TRANSFER -> {
+                            val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
+                            val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: ""
+                            val amount = parsePayloadField(rec.payload, "amount")
+                                ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && amount > BigInteger.ZERO) {
+                                if (toAddr.contains("dtra-pq1") || toAddr.contains("treasury") || toAddr.contains("admin")) {
+                                    distributed = (distributed.subtract(amount)).max(BigInteger.ZERO)
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }

@@ -2,8 +2,11 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.util.Locale
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -121,12 +124,17 @@ data class DltUiState(
     val localPrivateDirectReserveUnits: Long = 0L,
     val localPrivateDirectReserveCount: Int = 0,
     val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
-    val peerWallets: List<PeerWalletSummary> = emptyList()
+    val peerWallets: List<PeerWalletSummary> = emptyList(),
+    val depositNotificationMessage: String? = null,
+    val notifiedDepositIds: Set<String> = emptySet()
 ) {
     val totalDataCredits: Long
         get() = blocks.sumOf { it.totalContributionCredits } +
             pendingRecords.filter { it.recordType == RecordType.CSV_CONTRIBUTION }
                 .sumOf { it.contributionCredits }
+
+    val receivedSafethWhole: java.math.BigInteger
+        get() = receivedTokenBalances["SAFETH"] ?: java.math.BigInteger.ZERO
 
     val totalSafethTransferredOut: Long
         get() = (blocks.flatMap { it.records } + pendingRecords)
@@ -146,7 +154,7 @@ data class DltUiState(
 
     val availableSafethTenThousandths: Long
         get() = (
-            (totalDataCredits - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
+            ((totalDataCredits + receivedSafethWhole.toLong() * 1000L) - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
                 teamReserveSummary.totalFeeTenThousandths
             ).coerceAtLeast(0L)
 
@@ -378,6 +386,30 @@ class DltViewModel(
                 contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
+                val incomingDeposits = mutableListOf<String>()
+                val newNotifiedIds = _uiState.value.notifiedDepositIds.toMutableSet()
+                for (block in blocks) {
+                    for (rec in block.records) {
+                        if (rec.isTampered || rec.id in newNotifiedIds) continue
+                        val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
+                        if (toAddr != null && toAddr in walletTargets.map { it.lowercase(Locale.US) }) {
+                            if (rec.recordType == RecordType.TREASURY_SEND || rec.recordType == RecordType.TOKEN_TRANSFER) {
+                                val symbol = DtraTokenRegistry.parsePayloadField(rec.payload, "symbol") ?: "SAFETH"
+                                val amount = DtraTokenRegistry.parsePayloadField(rec.payload, "amount") ?: "1"
+                                newNotifiedIds.add(rec.id)
+                                incomingDeposits.add("Deposit Received: +$amount $symbol")
+                            }
+                        }
+                    }
+                }
+                if (incomingDeposits.isNotEmpty() && !_uiState.value.isInitializing) {
+                    try {
+                        val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 350)
+                    } catch (e: Exception) {}
+                }
+                val depositMsg = incomingDeposits.lastOrNull()
+
                 _uiState.update { curr ->
                     val localNodes = validators.filter { it.isLocalDeviceNode }
                     val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
@@ -395,6 +427,8 @@ class DltViewModel(
                         nativeTokenStates = tokenStates,
                         recentTreasurySends = treasurySends,
                         receivedTokenBalances = receivedBalances,
+                        depositNotificationMessage = depositMsg ?: curr.depositNotificationMessage,
+                        notifiedDepositIds = newNotifiedIds,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
                             pendingRecords = emptyList(),
