@@ -54,7 +54,9 @@ data class RecordEntity(
     val pqcAlgorithm: String,
     val signatureBase64: String,
     val timestampMillis: Long,
-    val merkleIndex: Int
+    val merkleIndex: Int,
+    val isPrivate: Boolean = false,
+    val encryptedPayload: String? = null
 )
 
 @Entity(tableName = "marketplace_items")

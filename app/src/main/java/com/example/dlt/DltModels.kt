@@ -153,7 +153,9 @@ data class LedgerRecord(
     val signatureBase64: String,
     val timestampMillis: Long,
     val merkleIndex: Int,
-    val isTampered: Boolean = false
+    val isTampered: Boolean = false,
+    val isPrivate: Boolean = false,
+    val encryptedPayload: String? = null
 ) {
     val safethAmount: Double
         get() = contributionCredits / 1000.0
