@@ -66,6 +66,21 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEscrow(escrow: EscrowEntity)
 
+    @Query("SELECT * FROM dtra_nfts ORDER BY serialNumber DESC")
+    fun observeNfts(): Flow<List<NftEntity>>
+
+    @Query("SELECT * FROM dtra_nfts ORDER BY serialNumber DESC")
+    suspend fun getNftsOnce(): List<NftEntity>
+
+    @Query("SELECT * FROM dtra_nfts WHERE tokenId = :tokenId LIMIT 1")
+    suspend fun getNftById(tokenId: String): NftEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNft(nft: NftEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNfts(nfts: List<NftEntity>)
+
     @Query("DELETE FROM blocks")
     suspend fun clearBlocks()
 
@@ -80,4 +95,7 @@ interface DltDao {
 
     @Query("DELETE FROM escrow_transactions")
     suspend fun clearEscrows()
+
+    @Query("DELETE FROM dtra_nfts")
+    suspend fun clearNfts()
 }

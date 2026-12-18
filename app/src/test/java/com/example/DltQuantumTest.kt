@@ -1,18 +1,25 @@
 package com.example
 
+import androidx.room.Room
+import com.example.crypto.ImageNftVault
 import com.example.crypto.MerkleTree
 import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
+import com.example.data.DltDatabase
+import com.example.data.DltRepository
 import com.example.dlt.ContractCallKind
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.EscrowStatus
 import com.example.dlt.HederaSmartContractEngine
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -166,6 +174,10 @@ class DltQuantumTest {
             sellerName = "Seller-Beta",
             sellerAddress = "dtra-pq1seller",
             sellerPgpKeyId = "0xSELLER1234",
+            nftTokenId = "DTRA-IMG-0099",
+            nftImagePath = "/tmp/test_nft.png",
+            nftImageSha3 = QuantumCryptoEngine.sha3_256Hex("IMG_99"),
+            nftSignaturePrefix = "ML-DSA-65:abc123...",
             status = ListingStatus.AVAILABLE,
             createdAtMillis = 1_000L
         )
@@ -253,5 +265,94 @@ class DltQuantumTest {
         val audit = DltConsensusEngine.auditChain(listOf(block), nodes)
         assertTrue(audit.isChainValid)
         assertEquals(4, audit.totalRecords)
+    }
+
+    @Test
+    fun `image nft auto_mints from item photo stays screenshot_protected and transfers on pgp release`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, DltDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = DltRepository(db.dltDao(), context)
+            repo.ensureInitialized()
+
+            // Verify seeded listings each include a screenshot-protected Image NFT
+            val initialItems = repo.marketplaceItemsFlow.first()
+            assertTrue(initialItems.isNotEmpty())
+            assertTrue(initialItems.all { it.nftTokenId.startsWith("DTRA-IMG-") && it.nftImagePath.isNotBlank() })
+
+            // Simulate sealing a captured item photo into private app storage
+            val tempPhoto = java.io.File(context.cacheDir, "sample_capture.png")
+            val bitmap = android.graphics.Bitmap.createBitmap(120, 90, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.CYAN)
+            java.io.FileOutputStream(tempPhoto).use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, out)
+            }
+            bitmap.recycle()
+
+            val sealedImg = ImageNftVault.sealCapturedImageToVault(context, tempPhoto, "test_item_photo").getOrThrow()
+            assertFalse(tempPhoto.exists())
+            assertNotNull(ImageNftVault.loadFullBitmap(sealedImg.internalPath))
+            assertNotNull(ImageNftVault.loadShieldedPreviewBitmap(sealedImg.internalPath))
+
+            val validators = repo.validatorsFlow.first()
+            val signer = validators.first()
+            val sellerAddress = "dtra-pq1seller_alpha"
+            val buyerAddress = "dtra-pq1buyer_omega"
+
+            val engine = HederaSmartContractEngine()
+            val (_, mintedNft) = engine.mintItemImageNft(
+                itemTitle = "Signed Hardware Token",
+                ownerAddress = sellerAddress,
+                imagePath = sealedImg.internalPath,
+                imageSha3 = sealedImg.sha3Digest,
+                imageBytes = sealedImg.byteSize,
+                issuer = signer
+            )
+            assertTrue(mintedNft.isImageNft)
+            assertTrue(mintedNft.screenshotProtected)
+            assertEquals(sellerAddress, mintedNft.ownerAddress)
+
+            val (listedItem, _, listingBlock) = repo.createMarketplaceListingWithImageNft(
+                title = "Signed Hardware Token",
+                description = "Includes camera-captured PQC Image NFT",
+                category = "Hardware",
+                priceMicroSafeth = 1_500L,
+                sellerName = "Seller-Alpha",
+                sellerAddress = sellerAddress,
+                sellerPgpKeyId = "0xSELLER_PGP_01",
+                sealedImage = sealedImg,
+                mintedNft = mintedNft,
+                signerNodeId = signer.id
+            ).getOrThrow()
+            assertNotNull(listingBlock)
+            assertEquals(mintedNft.tokenId, listedItem.nftTokenId)
+
+            val buyerPgp = PgpEscrowEngine.generatePgpStyleKeyPair("Buyer-Omega")
+            val (escrow, _) = repo.buyItemWithEscrow(
+                item = listedItem,
+                buyerAddress = buyerAddress,
+                buyerPgpKey = buyerPgp,
+                signerNodeId = signer.id
+            ).getOrThrow()
+            assertEquals(mintedNft.tokenId, escrow.nftTokenId)
+
+            val (releasedEscrow, releaseBlock) = repo.approveAndReleaseEscrowWithPgp(
+                escrowId = escrow.id,
+                signerNodeId = signer.id
+            ).getOrThrow()
+            assertNotNull(releaseBlock)
+            assertEquals(EscrowStatus.RELEASED_SETTLED, releasedEscrow.status)
+
+            // Confirm the Image NFT ownership transferred automatically to the buyer
+            val allNfts = repo.nftsFlow.first()
+            val transferredNft = allNfts.find { it.tokenId == mintedNft.tokenId }
+            assertNotNull(transferredNft)
+            assertEquals(buyerAddress, transferredNft?.ownerAddress)
+            assertTrue(transferredNft?.screenshotProtected == true)
+        } finally {
+            db.close()
+        }
     }
 }

@@ -7,11 +7,13 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.crypto.BenchmarkResult
+import com.example.crypto.ImageNftVault
 import com.example.crypto.MerkleProof
 import com.example.crypto.MerkleTree
 import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.SealedNftImage
 import com.example.data.DltDatabase
 import com.example.data.DltRepository
 import com.example.dlt.AdaptiveContractState
@@ -23,6 +25,7 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraDataNft
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.HederaSmartContractEngine
@@ -39,6 +42,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 data class DltUiState(
     val isInitializing: Boolean = true,
@@ -53,6 +58,8 @@ data class DltUiState(
     val marketplaceItems: List<MarketplaceItem> = emptyList(),
     val escrows: List<EscrowTransaction> = emptyList(),
     val userPgpKey: PgpStyleKeyPair? = null,
+    val capturedItemImage: SealedNftImage? = null,
+    val activeProtectedNft: DtraDataNft? = null,
     val contractState: AdaptiveContractState = AdaptiveContractState(),
     val auditReport: ChainAuditReport? = null,
     val kemHandshakeResult: KemHandshakeResult? = null,
@@ -106,7 +113,7 @@ data class DltUiState(
 
 class DltViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = DltRepository(DltDatabase.getInstance(application).dltDao())
+    private val repository = DltRepository(DltDatabase.getInstance(application).dltDao(), application)
     private val contractEngine = HederaSmartContractEngine()
 
     private val _uiState = MutableStateFlow(
@@ -121,13 +128,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update { it.copy(userPgpKey = initialPgp) }
             repository.ensureInitialized()
-            combine(
+            val chainFlow = combine(
                 repository.validatorsFlow,
                 repository.blocksFlow,
                 repository.pendingRecordsFlow,
+                ::Triple
+            )
+            val marketFlow = combine(
                 repository.marketplaceItemsFlow,
-                repository.escrowsFlow
-            ) { validators, blocks, pending, items, escrows ->
+                repository.escrowsFlow,
+                repository.nftsFlow,
+                ::Triple
+            )
+            combine(chainFlow, marketFlow) { (validators, blocks, pending), (items, escrows, nfts) ->
                 val audit = if (blocks.isNotEmpty() && validators.isNotEmpty()) {
                     withContext(Dispatchers.Default) {
                         DltConsensusEngine.auditChain(blocks, validators)
@@ -136,6 +149,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
+                val syncedContract = contractEngine.syncPersistedNfts(nfts)
                 _uiState.update { curr ->
                     val signerValid = validators.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
@@ -145,6 +159,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         pendingRecords = pending,
                         marketplaceItems = items,
                         escrows = escrows,
+                        contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
@@ -322,8 +337,79 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sealCapturedItemPhoto(sourceFile: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true) }
+            val keyHint = "item_nft_${UUID.randomUUID().toString().take(8)}"
+            val res = ImageNftVault.sealCapturedImageToVault(getApplication(), sourceFile, keyHint)
+            res.onSuccess { sealed ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        capturedItemImage = sealed,
+                        statusMessage = "Item photo sealed in private vault (SHA3: ${sealed.sha3Digest.take(12)}...) — ready to auto-mint Image NFT."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = err.message ?: "Failed to process item photo.")
+                }
+            }
+        }
+    }
+
+    fun clearCapturedItemPhoto() {
+        _uiState.update { it.copy(capturedItemImage = null) }
+    }
+
+    fun inspectProtectedNft(nft: DtraDataNft) {
+        _uiState.update { it.copy(activeProtectedNft = nft) }
+    }
+
+    fun inspectProtectedNftById(tokenId: String) {
+        val state = _uiState.value
+        val existing = state.contractState.mintedNfts.find { it.tokenId == tokenId }
+        if (existing != null) {
+            _uiState.update { it.copy(activeProtectedNft = existing) }
+            return
+        }
+        val fromItem = state.marketplaceItems.find { it.nftTokenId == tokenId }
+        if (fromItem != null) {
+            _uiState.update {
+                it.copy(
+                    activeProtectedNft = DtraDataNft(
+                        tokenId = fromItem.nftTokenId,
+                        serialNumber = 0L,
+                        dappOrigin = "dtra.market.dapp",
+                        platform = DataSourcePlatform.SYSTEM,
+                        title = fromItem.title,
+                        ownerAddress = fromItem.sellerAddress,
+                        merkleRootSha3 = fromItem.nftImageSha3,
+                        rowCount = 1,
+                        dataBytes = 0L,
+                        pqcSignaturePrefix = fromItem.nftSignaturePrefix,
+                        mintedAtMillis = fromItem.createdAtMillis,
+                        isImageNft = true,
+                        imagePath = fromItem.nftImagePath,
+                        imageSha3 = fromItem.nftImageSha3,
+                        screenshotProtected = true
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissProtectedNft() {
+        _uiState.update { it.copy(activeProtectedNft = null) }
+    }
+
     fun createMarketplaceListing(title: String, description: String, category: String, priceText: String) {
         val state = _uiState.value
+        val sealedImg = state.capturedItemImage
+        if (sealedImg == null) {
+            _uiState.update { it.copy(statusMessage = "Please take a picture of the item first to auto-mint its Image NFT.") }
+            return
+        }
         val priceDouble = priceText.toDoubleOrNull()
         if (title.isBlank() || priceDouble == null || priceDouble <= 0.0) {
             _uiState.update { it.copy(statusMessage = "Enter a valid item title and SAFETH price.") }
@@ -331,26 +417,43 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceAtLeast(1L)
         val pgpKeyId = state.userPgpKey?.keyId ?: "0xDTRA000000000001"
+        val signerId = state.selectedSignerNodeId
+        val signerNode = state.validators.find { it.id == signerId } ?: state.validators.firstOrNull() ?: return
+
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = repository.createMarketplaceListing(
+            val (updatedContract, mintedNft) = withContext(Dispatchers.Default) {
+                contractEngine.mintItemImageNft(
+                    itemTitle = title,
+                    ownerAddress = state.walletAddress,
+                    imagePath = sealedImg.internalPath,
+                    imageSha3 = sealedImg.sha3Digest,
+                    imageBytes = sealedImg.byteSize,
+                    issuer = signerNode
+                )
+            }
+            val res = repository.createMarketplaceListingWithImageNft(
                 title = title,
-                description = description.ifBlank { "Verified item settled via DTRA-DLT HTLC Escrow" },
+                description = description.ifBlank { "Verified item settled via DTRA-DLT HTLC Escrow with screenshot-protected Image NFT." },
                 category = category,
                 priceMicroSafeth = microPrice,
                 sellerName = "You (${state.walletAddress.take(12)})",
                 sellerAddress = state.walletAddress,
                 sellerPgpKeyId = pgpKeyId,
-                signerNodeId = state.selectedSignerNodeId
+                sealedImage = sealedImg,
+                mintedNft = mintedNft,
+                signerNodeId = signerId
             )
-            res.onSuccess { (item, blk) ->
+            res.onSuccess { (item, nft, blk) ->
                 _uiState.update {
                     it.copy(
                         isBusy = false,
+                        capturedItemImage = null,
+                        contractState = updatedContract,
                         statusMessage = if (blk != null) {
-                            "Listed '${item.title}' on DAG Round #${blk.consensusRound}."
+                            "Listed '${item.title}' & minted Image NFT ${nft.tokenId} on Round #${blk.consensusRound}."
                         } else {
-                            "Listed '${item.title}' in marketplace."
+                            "Listed '${item.title}' & minted Image NFT ${nft.tokenId}."
                         }
                     )
                 }
@@ -437,7 +540,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         isBusy = false,
                         contractState = updatedContract,
                         statusMessage = if (blk != null) {
-                            "PGP key ${escrow.buyerPgpKeyId} verified! Released ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} in ${"%.1f".format(elapsedMs)} ms."
+                            "PGP key ${escrow.buyerPgpKeyId} verified! Released ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} & transferred Image NFT ${escrow.nftTokenId}."
                         } else {
                             "PGP approval verified & queued for release."
                         }
@@ -562,16 +665,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val latestMerkle = state.blocks.firstOrNull()?.merkleRoot
             ?: QuantumCryptoEngine.sha3_256Hex("DTRA_DEFAULT_ROOT")
         val matchingPkg = state.buyerPackages.find { it.platform == platform }
-        viewModelScope.launch(Dispatchers.Default) {
-            val (updated, nft) = contractEngine.mintDatasetNftFromDapp(
-                dappOrigin = "dtra.safeth.dapp",
-                platform = platform,
-                ownerAddress = state.walletAddress,
-                merkleRootSha3 = matchingPkg?.latestMerkleRoot ?: latestMerkle,
-                rowCount = matchingPkg?.totalRows ?: 5,
-                dataBytes = matchingPkg?.totalBytes ?: 512L,
-                issuer = issuer
-            )
+        viewModelScope.launch {
+            val (updated, nft) = withContext(Dispatchers.Default) {
+                contractEngine.mintDatasetNftFromDapp(
+                    dappOrigin = "dtra.safeth.dapp",
+                    platform = platform,
+                    ownerAddress = state.walletAddress,
+                    merkleRootSha3 = matchingPkg?.latestMerkleRoot ?: latestMerkle,
+                    rowCount = matchingPkg?.totalRows ?: 5,
+                    dataBytes = matchingPkg?.totalBytes ?: 512L,
+                    issuer = issuer
+                )
+            }
+            repository.upsertNft(nft)
             _uiState.update {
                 it.copy(
                     contractState = updated,
@@ -588,12 +694,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val signer = state.validators.firstOrNull { it.isOnline } ?: state.validators.firstOrNull() ?: return
-        viewModelScope.launch(Dispatchers.Default) {
-            val (updated, transferred) = contractEngine.transferDatasetNft(
-                tokenId = tokenId,
-                recipientAddress = recipientAddress,
-                signer = signer
-            )
+        viewModelScope.launch {
+            val (updated, transferred) = withContext(Dispatchers.Default) {
+                contractEngine.transferDatasetNft(
+                    tokenId = tokenId,
+                    recipientAddress = recipientAddress,
+                    signer = signer
+                )
+            }
+            if (transferred != null) {
+                repository.upsertNft(transferred)
+            }
             _uiState.update {
                 it.copy(
                     contractState = updated,

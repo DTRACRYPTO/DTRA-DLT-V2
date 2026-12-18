@@ -1,13 +1,17 @@
 package com.example.data
 
+import android.content.Context
+import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.SealedNftImage
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraDataNft
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.LedgerBlock
@@ -27,7 +31,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-class DltRepository(private val dao: DltDao) {
+class DltRepository(
+    private val dao: DltDao,
+    private val appContext: Context
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -61,6 +68,10 @@ class DltRepository(private val dao: DltDao) {
         list.map { it.toDomain() }
     }
 
+    val nftsFlow: Flow<List<DtraDataNft>> = dao.observeNfts().map { list ->
+        list.map { it.toDomain() }
+    }
+
     suspend fun ensureInitialized() = withContext(Dispatchers.Default) {
         val existingBlocks = dao.getBlocksAscOnce()
         val existingNodes = dao.getValidatorsOnce()
@@ -69,6 +80,7 @@ class DltRepository(private val dao: DltDao) {
     }
 
     suspend fun resetAndReseedChain() = withContext(Dispatchers.Default) {
+        dao.clearNfts()
         dao.clearEscrows()
         dao.clearMarketplaceItems()
         dao.clearRecords()
@@ -179,40 +191,142 @@ class DltRepository(private val dao: DltDao) {
         dao.insertBlock(round3Block.toEntity())
         dao.insertRecords((genesisBlock.records + round2Block.records + round3Block.records).map { it.toEntity() })
 
+        val amzArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_amz_bundle",
+            title = "Amazon Retail Feed",
+            subtitle = "DTRA-IMG-0002 • Verified CSV Archive",
+            accentHex = 0xFF006D77.toInt()
+        )
+        val hwArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_hw_key",
+            title = "PQC Hardware Signer",
+            subtitle = "DTRA-IMG-0003 • ML-DSA Offline Key",
+            accentHex = 0xFF1D4E89.toInt()
+        )
+        val fbArt = ImageNftVault.ensureSeededItemArtwork(
+            context = appContext,
+            fileKey = "seed_fb_insights",
+            title = "Facebook Ad Snapshot",
+            subtitle = "DTRA-IMG-0004 • Telemetry Image NFT",
+            accentHex = 0xFF2B6777.toInt()
+        )
+
+        val seededNfts = listOf(
+            DtraDataNft(
+                tokenId = "DTRA-NFT-0001",
+                serialNumber = 1L,
+                dappOrigin = "dtra.safeth.dapp",
+                platform = DataSourcePlatform.AMAZON,
+                title = "Amazon Verified Retail Dataset #1",
+                ownerAddress = "dtra-pq1${alpha.sigFingerprint.take(14)}",
+                merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("GENESIS_AMAZON_NFT_0001"),
+                rowCount = 5,
+                dataBytes = 512L,
+                pqcSignaturePrefix = "${alpha.sigAlgorithm.displayName}:9f84b2c1a0e3...",
+                mintedAtMillis = now - 50_000L
+            ),
+            DtraDataNft(
+                tokenId = "DTRA-IMG-0002",
+                serialNumber = 2L,
+                dappOrigin = "dtra.market.dapp",
+                platform = DataSourcePlatform.AMAZON,
+                title = "Amazon Q4 Verified Retail Feed",
+                ownerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
+                merkleRootSha3 = amzArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = amzArt.byteSize,
+                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${amzArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 40_000L,
+                isImageNft = true,
+                imagePath = amzArt.internalPath,
+                imageSha3 = amzArt.sha3Digest,
+                screenshotProtected = true
+            ),
+            DtraDataNft(
+                tokenId = "DTRA-IMG-0003",
+                serialNumber = 3L,
+                dappOrigin = "dtra.market.dapp",
+                platform = DataSourcePlatform.SYSTEM,
+                title = "PQC Hardware Security Key",
+                ownerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
+                merkleRootSha3 = hwArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = hwArt.byteSize,
+                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${hwArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 30_000L,
+                isImageNft = true,
+                imagePath = hwArt.internalPath,
+                imageSha3 = hwArt.sha3Digest,
+                screenshotProtected = true
+            ),
+            DtraDataNft(
+                tokenId = "DTRA-IMG-0004",
+                serialNumber = 4L,
+                dappOrigin = "dtra.market.dapp",
+                platform = DataSourcePlatform.FACEBOOK,
+                title = "Facebook Ad Telemetry Snapshot",
+                ownerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
+                merkleRootSha3 = fbArt.sha3Digest,
+                rowCount = 1,
+                dataBytes = fbArt.byteSize,
+                pqcSignaturePrefix = "${nodes[3].sigAlgorithm.displayName}:${fbArt.sha3Digest.take(16)}...",
+                mintedAtMillis = now - 20_000L,
+                isImageNft = true,
+                imagePath = fbArt.internalPath,
+                imageSha3 = fbArt.sha3Digest,
+                screenshotProtected = true
+            )
+        )
+        dao.insertNfts(seededNfts.map { it.toEntity() })
+
         val seededListings = listOf(
             MarketplaceItemEntity(
                 id = "mkt_amz_bundle",
                 title = "Amazon Q4 Verified Retail Feed",
-                description = "Sanitized 5-row Amazon purchase CSV archive with SHA3-256 provenance and ML-KEM-768 delivery.",
+                description = "Sanitized 5-row Amazon purchase CSV archive bundled with screenshot-protected Image NFT.",
                 category = "Data Archive",
                 priceMicroSafeth = 2_500L,
                 sellerName = "DataVault-Beta",
                 sellerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xB74E1192A08C33D1",
+                nftTokenId = "DTRA-IMG-0002",
+                nftImagePath = amzArt.internalPath,
+                nftImageSha3 = amzArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[1].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 40_000L
             ),
             MarketplaceItemEntity(
                 id = "mkt_hw_key",
                 title = "PQC Hardware Security Key",
-                description = "FIDO2 + ML-DSA offline signing dongle for DTRA-DLT validator & PGP escrow approvals.",
+                description = "FIDO2 + ML-DSA offline signing dongle; includes screenshot-protected Item Photo NFT.",
                 category = "Hardware",
                 priceMicroSafeth = 4_250L,
                 sellerName = "CryptoForge-Gamma",
                 sellerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xC91A5502E4F812B9",
+                nftTokenId = "DTRA-IMG-0003",
+                nftImagePath = hwArt.internalPath,
+                nftImageSha3 = hwArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[2].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 30_000L
             ),
             MarketplaceItemEntity(
                 id = "mkt_fb_insights",
                 title = "Facebook Ad Telemetry Snapshot",
-                description = "Anonymized campaign interaction CSV batch ready for instant ML-KEM buyer decryption.",
+                description = "Anonymized campaign interaction CSV batch + screenshot-protected Image NFT proof.",
                 category = "Data Archive",
                 priceMicroSafeth = 1_500L,
                 sellerName = "EdgeRelay-Delta",
                 sellerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
                 sellerPgpKeyId = "0xD308F22177BA410E",
+                nftTokenId = "DTRA-IMG-0004",
+                nftImagePath = fbArt.internalPath,
+                nftImageSha3 = fbArt.sha3Digest,
+                nftSignaturePrefix = seededNfts[3].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 20_000L
             )
@@ -220,7 +334,11 @@ class DltRepository(private val dao: DltDao) {
         dao.insertMarketplaceItems(seededListings)
     }
 
-    suspend fun createMarketplaceListing(
+    suspend fun upsertNft(nft: DtraDataNft) = withContext(Dispatchers.IO) {
+        dao.upsertNft(nft.toEntity())
+    }
+
+    suspend fun createMarketplaceListingWithImageNft(
         title: String,
         description: String,
         category: String,
@@ -228,8 +346,11 @@ class DltRepository(private val dao: DltDao) {
         sellerName: String,
         sellerAddress: String,
         sellerPgpKeyId: String,
+        sealedImage: SealedNftImage,
+        mintedNft: DtraDataNft,
         signerNodeId: String
-    ): Result<Pair<MarketplaceItem, LedgerBlock?>> = withContext(Dispatchers.Default) {
+    ): Result<Triple<MarketplaceItem, DtraDataNft, LedgerBlock?>> = withContext(Dispatchers.Default) {
+        dao.upsertNft(mintedNft.toEntity())
         val item = MarketplaceItem(
             id = "mkt_${UUID.randomUUID().toString().take(8)}",
             title = title.trim(),
@@ -239,6 +360,10 @@ class DltRepository(private val dao: DltDao) {
             sellerName = sellerName.trim(),
             sellerAddress = sellerAddress.trim(),
             sellerPgpKeyId = sellerPgpKeyId,
+            nftTokenId = mintedNft.tokenId,
+            nftImagePath = sealedImage.internalPath,
+            nftImageSha3 = sealedImage.sha3Digest,
+            nftSignaturePrefix = mintedNft.pqcSignaturePrefix,
             status = ListingStatus.AVAILABLE,
             createdAtMillis = System.currentTimeMillis()
         )
@@ -246,9 +371,10 @@ class DltRepository(private val dao: DltDao) {
 
         val nodes = dao.getValidatorsOnce().map { it.toDomain() }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-        val rec = DltConsensusEngine.createMarketListingRecord(item, signer)
-        val sealedBlock = settleInstantRecord(rec, signer, nodes)
-        Result.success(item to sealedBlock)
+        val nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer)
+        val listingRec = DltConsensusEngine.createMarketListingRecord(item, signer)
+        val sealedBlock = settleInstantRecords(listOf(nftRec, listingRec), signer, nodes)
+        Result.success(Triple(item, mintedNft, sealedBlock))
     }
 
     suspend fun buyItemWithEscrow(
@@ -290,6 +416,9 @@ class DltRepository(private val dao: DltDao) {
             arbitratorNodeName = arbitrator.name,
             htlcHashLockSha3 = hashLock,
             htlcPreimage = preimage,
+            nftTokenId = item.nftTokenId,
+            nftImagePath = item.nftImagePath,
+            nftImageSha3 = item.nftImageSha3,
             status = EscrowStatus.FUNDED_LOCKED,
             buyerArmoredApproval = null,
             fundingBlockIndex = sealedBlock?.index ?: -1,
@@ -347,6 +476,30 @@ class DltRepository(private val dao: DltDao) {
 
         val nodes = dao.getValidatorsOnce().map { it.toDomain() }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+
+        // Automatically transfer the bundled Image NFT to buyer upon PGP escrow approval
+        val nftEntity = dao.getNftById(escrow.nftTokenId)
+        val transferRecords = mutableListOf<LedgerRecord>()
+        if (nftEntity != null) {
+            val txMsg = "DTRA-NFT-XFER|${nftEntity.tokenId}|${nftEntity.ownerAddress}->${escrow.buyerAddress}|${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8)
+            val nftSig = QuantumCryptoEngine.sign(signer.sigAlgorithm, signer.sigPrivateKeyBase64, txMsg)
+            dao.upsertNft(
+                nftEntity.copy(
+                    ownerAddress = escrow.buyerAddress,
+                    pqcSignaturePrefix = "${signer.sigAlgorithm.displayName}:${nftSig.take(20)}..."
+                )
+            )
+            transferRecords.add(
+                DltConsensusEngine.createNftTransferRecord(
+                    tokenId = nftEntity.tokenId,
+                    itemTitle = escrow.itemTitle,
+                    fromAddress = escrow.sellerAddress,
+                    toAddress = escrow.buyerAddress,
+                    signerNode = signer
+                )
+            )
+        }
+
         val releaseRecord = DltConsensusEngine.createEscrowReleaseRecord(
             escrowId = escrow.id,
             itemTitle = escrow.itemTitle,
@@ -356,7 +509,7 @@ class DltRepository(private val dao: DltDao) {
             armoredApprovalSha3 = QuantumCryptoEngine.sha3_256Hex(armoredApproval),
             signerNode = signer
         )
-        val sealedBlock = settleInstantRecord(releaseRecord, signer, nodes)
+        val sealedBlock = settleInstantRecords(listOf(releaseRecord) + transferRecords, signer, nodes)
         val updated = escrow.copy(
             status = EscrowStatus.RELEASED_SETTLED,
             buyerArmoredApproval = armoredApproval,
@@ -438,10 +591,16 @@ class DltRepository(private val dao: DltDao) {
         record: LedgerRecord,
         signer: ValidatorNode,
         nodes: List<ValidatorNode>
+    ): LedgerBlock? = settleInstantRecords(listOf(record), signer, nodes)
+
+    private suspend fun settleInstantRecords(
+        records: List<LedgerRecord>,
+        signer: ValidatorNode,
+        nodes: List<ValidatorNode>
     ): LedgerBlock? {
         val onlineNodes = nodes.filter { it.isOnline }
         if (onlineNodes.size < DltConsensusEngine.BFT_MIN_QUORUM) {
-            dao.insertRecord(record.toEntity())
+            dao.insertRecords(records.map { it.toEntity() })
             return null
         }
 
@@ -456,11 +615,11 @@ class DltRepository(private val dao: DltDao) {
             nextIndex = lastBlock.index + 1,
             previousHash = lastBlock.blockHash,
             otherParentHash = otherParentHash,
-            pendingRecords = listOf(record),
+            pendingRecords = records,
             proposer = proposer,
             allNodes = nodes
         ).getOrNull() ?: run {
-            dao.insertRecord(record.toEntity())
+            dao.insertRecords(records.map { it.toEntity() })
             return null
         }
 
@@ -653,6 +812,10 @@ class DltRepository(private val dao: DltDao) {
         sellerName = sellerName,
         sellerAddress = sellerAddress,
         sellerPgpKeyId = sellerPgpKeyId,
+        nftTokenId = nftTokenId,
+        nftImagePath = nftImagePath,
+        nftImageSha3 = nftImageSha3,
+        nftSignaturePrefix = nftSignaturePrefix,
         status = runCatching { ListingStatus.valueOf(status) }.getOrDefault(ListingStatus.AVAILABLE),
         createdAtMillis = createdAtMillis
     )
@@ -666,6 +829,10 @@ class DltRepository(private val dao: DltDao) {
         sellerName = sellerName,
         sellerAddress = sellerAddress,
         sellerPgpKeyId = sellerPgpKeyId,
+        nftTokenId = nftTokenId,
+        nftImagePath = nftImagePath,
+        nftImageSha3 = nftImageSha3,
+        nftSignaturePrefix = nftSignaturePrefix,
         status = status.name,
         createdAtMillis = createdAtMillis
     )
@@ -685,6 +852,9 @@ class DltRepository(private val dao: DltDao) {
         arbitratorNodeName = arbitratorNodeName,
         htlcHashLockSha3 = htlcHashLockSha3,
         htlcPreimage = htlcPreimage,
+        nftTokenId = nftTokenId,
+        nftImagePath = nftImagePath,
+        nftImageSha3 = nftImageSha3,
         status = runCatching { EscrowStatus.valueOf(status) }.getOrDefault(EscrowStatus.FUNDED_LOCKED),
         buyerArmoredApproval = buyerArmoredApproval,
         fundingBlockIndex = fundingBlockIndex,
@@ -708,11 +878,50 @@ class DltRepository(private val dao: DltDao) {
         arbitratorNodeName = arbitratorNodeName,
         htlcHashLockSha3 = htlcHashLockSha3,
         htlcPreimage = htlcPreimage,
+        nftTokenId = nftTokenId,
+        nftImagePath = nftImagePath,
+        nftImageSha3 = nftImageSha3,
         status = status.name,
         buyerArmoredApproval = buyerArmoredApproval,
         fundingBlockIndex = fundingBlockIndex,
         settlementBlockIndex = settlementBlockIndex,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis
+    )
+
+    private fun NftEntity.toDomain(): DtraDataNft = DtraDataNft(
+        tokenId = tokenId,
+        serialNumber = serialNumber,
+        dappOrigin = dappOrigin,
+        platform = runCatching { DataSourcePlatform.valueOf(platform) }.getOrDefault(DataSourcePlatform.SYSTEM),
+        title = title,
+        ownerAddress = ownerAddress,
+        merkleRootSha3 = merkleRootSha3,
+        rowCount = rowCount,
+        dataBytes = dataBytes,
+        pqcSignaturePrefix = pqcSignaturePrefix,
+        mintedAtMillis = mintedAtMillis,
+        isImageNft = isImageNft,
+        imagePath = imagePath,
+        imageSha3 = imageSha3,
+        screenshotProtected = screenshotProtected
+    )
+
+    private fun DtraDataNft.toEntity(): NftEntity = NftEntity(
+        tokenId = tokenId,
+        serialNumber = serialNumber,
+        dappOrigin = dappOrigin,
+        platform = platform.name,
+        title = title,
+        ownerAddress = ownerAddress,
+        merkleRootSha3 = merkleRootSha3,
+        rowCount = rowCount,
+        dataBytes = dataBytes,
+        pqcSignaturePrefix = pqcSignaturePrefix,
+        mintedAtMillis = mintedAtMillis,
+        isImageNft = isImageNft,
+        imagePath = imagePath,
+        imageSha3 = imageSha3,
+        screenshotProtected = screenshotProtected
     )
 }

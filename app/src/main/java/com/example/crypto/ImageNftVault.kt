@@ -1,0 +1,183 @@
+package com.example.crypto
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class SealedNftImage(
+    val internalPath: String,
+    val sha3Digest: String,
+    val byteSize: Long
+)
+
+object ImageNftVault {
+
+    private const val CAPTURE_DIR = "camera_captures"
+    private const val VAULT_DIR = "nft_images"
+
+    fun createCameraCaptureUri(context: Context): Pair<Uri, File> {
+        val dir = File(context.cacheDir, CAPTURE_DIR).apply { mkdirs() }
+        val file = File(dir, "item_capture_${UUID.randomUUID().toString().take(8)}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        return uri to file
+    }
+
+    fun sealCapturedImageToVault(context: Context, sourceFile: File, nftIdHint: String): Result<SealedNftImage> {
+        return runCatching {
+            require(sourceFile.exists() && sourceFile.length() > 0L) {
+                "Captured camera image is empty or missing."
+            }
+            val rawBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath)
+                ?: error("Unable to decode captured item picture.")
+            val normalized = downscaleIfNeeded(rawBitmap, maxDimension = 1080)
+            val result = writeBitmapToVault(context, normalized, nftIdHint)
+            if (normalized !== rawBitmap) normalized.recycle()
+            rawBitmap.recycle()
+            sourceFile.delete()
+            result
+        }
+    }
+
+    fun ensureSeededItemArtwork(
+        context: Context,
+        fileKey: String,
+        title: String,
+        subtitle: String,
+        accentHex: Int
+    ): SealedNftImage {
+        val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
+        val target = File(dir, "$fileKey.png")
+        if (target.exists() && target.length() > 0L) {
+            val bytes = target.readBytes()
+            return SealedNftImage(
+                internalPath = target.absolutePath,
+                sha3Digest = QuantumCryptoEngine.sha3_256Hex(bytes),
+                byteSize = bytes.size.toLong()
+            )
+        }
+
+        val width = 720
+        val height = 540
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(0xFF0A111A.toInt(), 0xFF132234.toInt(), accentHex),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(38, 0, 229, 204)
+            strokeWidth = 2f
+            style = Paint.Style.STROKE
+        }
+        for (x in 0..width step 60) {
+            canvas.drawLine(x.toFloat(), 0f, x.toFloat(), height.toFloat(), gridPaint)
+        }
+        for (y in 0..height step 60) {
+            canvas.drawLine(0f, y.toFloat(), width.toFloat(), y.toFloat(), gridPaint)
+        }
+
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(170, 0, 229, 204)
+            strokeWidth = 4f
+            style = Paint.Style.STROKE
+        }
+        canvas.drawRoundRect(RectF(28f, 28f, width - 28f, height - 28f), 28f, 28f, framePaint)
+
+        val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(195, 7, 17, 26)
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(64f, 150f, width - 64f, height - 120f), 24f, 24f, badgePaint)
+
+        val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF00E5CC.toInt()
+            textSize = 26f
+            isFakeBoldText = true
+        }
+        canvas.drawText("DTRA-DLT QUANTUM IMAGE NFT", 96f, 210f, tagPaint)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 36f
+            isFakeBoldText = true
+        }
+        canvas.drawText(title.take(28), 96f, 276f, titlePaint)
+
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB5C7D8.toInt()
+            textSize = 24f
+        }
+        canvas.drawText(subtitle.take(40), 96f, 326f, subPaint)
+        canvas.drawText("PROTECTED • ML-DSA-65 + SHA3-256", 96f, 376f, tagPaint)
+
+        val sealed = writeBitmapToVault(context, bmp, fileKey)
+        bmp.recycle()
+        return sealed
+    }
+
+    fun loadFullBitmap(path: String?): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        return BitmapFactory.decodeFile(file.absolutePath)
+    }
+
+    fun loadShieldedPreviewBitmap(path: String?): Bitmap? {
+        val full = loadFullBitmap(path) ?: return null
+        // Heavy pixelation downscale -> upscale so listing preview cannot reveal crisp NFT outside FLAG_SECURE
+        val tinyW = 14
+        val tinyH = (14f * (full.height.toFloat() / full.width.coerceAtLeast(1))).toInt().coerceIn(10, 18)
+        val tiny = Bitmap.createScaledBitmap(full, tinyW, tinyH, true)
+        val pixelated = Bitmap.createScaledBitmap(tiny, 220, 165, false)
+        tiny.recycle()
+        full.recycle()
+        return pixelated
+    }
+
+    private fun writeBitmapToVault(context: Context, bitmap: Bitmap, fileKey: String): SealedNftImage {
+        val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
+        val safeKey = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val outFile = File(dir, "$safeKey.png")
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 95, baos)
+        val bytes = baos.toByteArray()
+        FileOutputStream(outFile).use { it.write(bytes) }
+        return SealedNftImage(
+            internalPath = outFile.absolutePath,
+            sha3Digest = QuantumCryptoEngine.sha3_256Hex(bytes),
+            byteSize = bytes.size.toLong()
+        )
+    }
+
+    private fun downscaleIfNeeded(src: Bitmap, maxDimension: Int): Bitmap {
+        val maxSide = maxOf(src.width, src.height)
+        if (maxSide <= maxDimension) return src
+        val ratio = maxDimension.toFloat() / maxSide.toFloat()
+        val targetW = (src.width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (src.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+}

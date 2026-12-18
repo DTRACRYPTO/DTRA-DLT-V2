@@ -150,12 +150,55 @@ object DltConsensusEngine {
         return createSignedRecord(
             recordType = RecordType.MARKET_LISTING,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "List: ${item.title} (${formatSafeth(item.priceMicroSafeth)})",
-            payload = "listing_id=${item.id};category=${item.category};price_micro=${item.priceMicroSafeth};seller_pgp=${item.sellerPgpKeyId}",
+            subject = "List: ${item.title} (${item.nftTokenId})",
+            payload = "listing_id=${item.id};nft=${item.nftTokenId};img_sha3=${item.nftImageSha3};price_micro=${item.priceMicroSafeth};seller_pgp=${item.sellerPgpKeyId}",
             rowCount = 1,
-            dataBytes = 128L,
+            dataBytes = 160L,
             contributionCredits = 0L,
-            sanitizedColumns = "listing_id, price_micro, seller_pgp",
+            sanitizedColumns = "listing_id, nft_token_id, img_sha3, price_micro",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createNftMintRecord(
+        nft: DtraDataNft,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.NFT_MINT,
+            dataSource = nft.platform,
+            subject = "Mint NFT: ${nft.tokenId} (${nft.title})",
+            payload = "nft_id=${nft.tokenId};owner=${nft.ownerAddress};sha3=${nft.merkleRootSha3};flag_secure=${nft.screenshotProtected}",
+            rowCount = nft.rowCount,
+            dataBytes = nft.dataBytes,
+            contributionCredits = 0L,
+            sanitizedColumns = "nft_id, owner, merkle_sha3, flag_secure",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createNftTransferRecord(
+        tokenId: String,
+        itemTitle: String,
+        fromAddress: String,
+        toAddress: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.NFT_TRANSFER,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "NFT Transfer: $tokenId -> $toAddress",
+            payload = "nft_id=$tokenId;title=$itemTitle;from=$fromAddress;to=$toAddress",
+            rowCount = 1,
+            dataBytes = 144L,
+            contributionCredits = 0L,
+            sanitizedColumns = "nft_id, from_address, to_address",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis

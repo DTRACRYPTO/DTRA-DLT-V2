@@ -77,7 +77,11 @@ data class DtraDataNft(
     val rowCount: Int,
     val dataBytes: Long,
     val pqcSignaturePrefix: String,
-    val mintedAtMillis: Long
+    val mintedAtMillis: Long,
+    val isImageNft: Boolean = false,
+    val imagePath: String? = null,
+    val imageSha3: String? = null,
+    val screenshotProtected: Boolean = false
 )
 
 data class AdaptiveContractState(
@@ -285,6 +289,54 @@ class HederaSmartContractEngine {
         }
     }
 
+    fun syncPersistedNfts(nfts: List<DtraDataNft>): AdaptiveContractState {
+        if (nfts.isNotEmpty()) {
+            state = state.copy(mintedNfts = nfts)
+        }
+        return state
+    }
+
+    fun mintItemImageNft(
+        itemTitle: String,
+        ownerAddress: String,
+        imagePath: String,
+        imageSha3: String,
+        imageBytes: Long,
+        issuer: ValidatorNode
+    ): Pair<AdaptiveContractState, DtraDataNft> {
+        val updated = executeContractCall(
+            kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+            caller = issuer,
+            samplePayloadSha3 = imageSha3
+        )
+        val now = System.currentTimeMillis()
+        val nextSerial = (updated.mintedNfts.maxOfOrNull { it.serialNumber } ?: 0L) + 1L
+        val nftMsg = "DTRA-IMG-NFT|$nextSerial|dtra.market.dapp|$ownerAddress|$imageSha3|FLAG_SECURE|$now"
+            .toByteArray(Charsets.UTF_8)
+        val sig = QuantumCryptoEngine.sign(issuer.sigAlgorithm, issuer.sigPrivateKeyBase64, nftMsg)
+        val nft = DtraDataNft(
+            tokenId = "DTRA-IMG-${nextSerial.toString().padStart(4, '0')}",
+            serialNumber = nextSerial,
+            dappOrigin = "dtra.market.dapp",
+            platform = DataSourcePlatform.SYSTEM,
+            title = itemTitle.trim(),
+            ownerAddress = ownerAddress,
+            merkleRootSha3 = imageSha3,
+            rowCount = 1,
+            dataBytes = imageBytes,
+            pqcSignaturePrefix = "${issuer.sigAlgorithm.displayName}:${sig.take(20)}...",
+            mintedAtMillis = now,
+            isImageNft = true,
+            imagePath = imagePath,
+            imageSha3 = imageSha3,
+            screenshotProtected = true
+        )
+        state = updated.copy(
+            mintedNfts = (listOf(nft) + updated.mintedNfts).take(48)
+        )
+        return state to nft
+    }
+
     fun mintDatasetNftFromDapp(
         dappOrigin: String,
         platform: DataSourcePlatform,
@@ -318,7 +370,7 @@ class HederaSmartContractEngine {
             mintedAtMillis = now
         )
         state = updated.copy(
-            mintedNfts = (listOf(nft) + updated.mintedNfts).take(24)
+            mintedNfts = (listOf(nft) + updated.mintedNfts).take(48)
         )
         return state to nft
     }

@@ -53,6 +53,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.DltViewModel
 import com.example.ui.components.MerkleProofDialog
+import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.LedgerScreen
@@ -159,6 +160,13 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
         )
     }
 
+    uiState.activeProtectedNft?.let { protectedNft ->
+        ProtectedImageNftDialog(
+            nft = protectedNft,
+            onDismiss = viewModel::dismissProtectedNft
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -253,12 +261,14 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                         composable<MarketRoute> {
                             MarketEscrowScreen(
                                 uiState = uiState,
+                                onCaptureItemPhoto = viewModel::sealCapturedItemPhoto,
                                 onCreateListing = viewModel::createMarketplaceListing,
                                 onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
                                 onMarkDelivered = viewModel::markEscrowDelivered,
                                 onApproveAndReleaseWithPgp = viewModel::approveAndReleaseEscrowWithPgp,
                                 onRefundEscrow = viewModel::refundEscrow,
-                                onRegeneratePgpKey = viewModel::regenerateUserPgpKey
+                                onRegeneratePgpKey = viewModel::regenerateUserPgpKey,
+                                onInspectNft = viewModel::inspectProtectedNftById
                             )
                         }
                         composable<LedgerRoute> {
@@ -269,6 +279,7 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                                 onTransferSafeth = viewModel::submitSafethTransfer,
                                 onMintNft = viewModel::issueDappProvenanceCertificate,
                                 onTransferNft = viewModel::transferDatasetNft,
+                                onInspectNft = viewModel::inspectProtectedNft,
                                 onBuildExportJson = viewModel::buildExportSnapshotJson
                             )
                         }

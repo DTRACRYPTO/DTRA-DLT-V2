@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NoPhotography
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -90,6 +91,7 @@ fun LedgerScreen(
     onTransferSafeth: (recipient: String, amountText: String, memo: String) -> Unit,
     onMintNft: (DataSourcePlatform) -> Unit,
     onTransferNft: (tokenId: String, recipient: String) -> Unit,
+    onInspectNft: (DtraDataNft) -> Unit,
     onBuildExportJson: () -> String,
     modifier: Modifier = Modifier
 ) {
@@ -272,6 +274,7 @@ fun LedgerScreen(
                     items(uiState.contractState.mintedNfts, key = { it.tokenId }) { nft ->
                         DataNftCard(
                             nft = nft,
+                            onInspectNft = { onInspectNft(nft) },
                             onTransfer = { recipient -> onTransferNft(nft.tokenId, recipient) }
                         )
                     }
@@ -435,6 +438,7 @@ private fun MintNftActionCard(
 @Composable
 private fun DataNftCard(
     nft: DtraDataNft,
+    onInspectNft: () -> Unit,
     onTransfer: (String) -> Unit
 ) {
     var transferTarget by remember(nft.tokenId) { mutableStateOf("dtra-pq1vault9012e4b0") }
@@ -461,20 +465,41 @@ private fun DataNftCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${nft.tokenId} • ${nft.rowCount} rows (${formatBytes(nft.dataBytes)})",
+                        text = if (nft.isImageNft) {
+                            "${nft.tokenId} • Protected Image NFT (${formatBytes(nft.dataBytes)})"
+                        } else {
+                            "${nft.tokenId} • ${nft.rowCount} rows (${formatBytes(nft.dataBytes)})"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 StatusPill(
-                    text = nft.platform.displayName,
-                    containerColor = LatticeCyanContainer,
-                    contentColor = LatticeCyan
+                    text = if (nft.screenshotProtected) "NO-SCREENSHOT" else nft.platform.displayName,
+                    containerColor = if (nft.screenshotProtected) EmeraldContainer else LatticeCyanContainer,
+                    contentColor = if (nft.screenshotProtected) EmeraldVerified else LatticeCyan
                 )
             }
             MonospaceFieldRow("Owner", nft.ownerAddress)
-            MonospaceFieldRow("Merkle Root", nft.merkleRootSha3.take(20) + "...")
+            MonospaceFieldRow("Merkle / SHA3", nft.merkleRootSha3.take(20) + "...")
             MonospaceFieldRow("PQC Proof", nft.pqcSignaturePrefix)
+
+            if (nft.isImageNft && !nft.imagePath.isNullOrBlank()) {
+                Button(
+                    onClick = onInspectNft,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("view_protected_nft_${nft.tokenId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.NoPhotography,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("View Protected Image NFT (FLAG_SECURE)")
+                }
+            }
 
             OutlinedButton(
                 onClick = { showTransferBox = !showTransferBox },
@@ -604,6 +629,8 @@ private fun DagRoundCard(
                                             RecordType.ESCROW_LOCK -> "HTLC LOCK"
                                             RecordType.ESCROW_RELEASE -> "PGP RELEASE"
                                             RecordType.ESCROW_REFUND -> "HTLC REFUND"
+                                            RecordType.NFT_MINT -> "NFT MINT"
+                                            RecordType.NFT_TRANSFER -> "NFT XFER"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

@@ -67,6 +67,10 @@ data class MarketplaceItemEntity(
     val sellerName: String,
     val sellerAddress: String,
     val sellerPgpKeyId: String,
+    val nftTokenId: String,
+    val nftImagePath: String,
+    val nftImageSha3: String,
+    val nftSignaturePrefix: String,
     val status: String,
     val createdAtMillis: Long
 )
@@ -87,10 +91,32 @@ data class EscrowEntity(
     val arbitratorNodeName: String,
     val htlcHashLockSha3: String,
     val htlcPreimage: String,
+    val nftTokenId: String,
+    val nftImagePath: String,
+    val nftImageSha3: String,
     val status: String,
     val buyerArmoredApproval: String?,
     val fundingBlockIndex: Int,
     val settlementBlockIndex: Int?,
     val createdAtMillis: Long,
     val updatedAtMillis: Long
+)
+
+@Entity(tableName = "dtra_nfts")
+data class NftEntity(
+    @PrimaryKey val tokenId: String,
+    val serialNumber: Long,
+    val dappOrigin: String,
+    val platform: String,
+    val title: String,
+    val ownerAddress: String,
+    val merkleRootSha3: String,
+    val rowCount: Int,
+    val dataBytes: Long,
+    val pqcSignaturePrefix: String,
+    val mintedAtMillis: Long,
+    val isImageNft: Boolean,
+    val imagePath: String?,
+    val imageSha3: String?,
+    val screenshotProtected: Boolean
 )

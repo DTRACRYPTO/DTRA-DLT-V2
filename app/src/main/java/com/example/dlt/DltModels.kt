@@ -47,6 +47,10 @@ data class MarketplaceItem(
     val sellerName: String,
     val sellerAddress: String,
     val sellerPgpKeyId: String,
+    val nftTokenId: String,
+    val nftImagePath: String,
+    val nftImageSha3: String,
+    val nftSignaturePrefix: String,
     val status: ListingStatus,
     val createdAtMillis: Long
 ) {
@@ -69,6 +73,9 @@ data class EscrowTransaction(
     val arbitratorNodeName: String,
     val htlcHashLockSha3: String,
     val htlcPreimage: String,
+    val nftTokenId: String,
+    val nftImagePath: String,
+    val nftImageSha3: String,
     val status: EscrowStatus,
     val buyerArmoredApproval: String?,
     val fundingBlockIndex: Int,
