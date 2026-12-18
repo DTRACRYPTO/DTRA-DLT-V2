@@ -13,4 +13,8 @@
     <string name="export_ledger_json">Export Ledger JSON</string>
     <string name="run_full_audit">Run Full Chain Audit</string>
     <string name="run_pqc_benchmarks">Run PQC Device Benchmarks</string>
+    <string name="sign_in_with_google">Join Shared DLT with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="auth_title">DTRA Quantum DLT</string>
+    <string name="auth_subtitle">Sign in to join the shared 4-node-per-phone post-quantum network, P2P marketplace, and HTLC escrow ledger.</string>
 </resources>

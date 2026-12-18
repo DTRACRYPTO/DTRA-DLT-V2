@@ -1,20 +1,31 @@
 package com.example
 
+import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AccountTree
@@ -24,6 +35,8 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -31,18 +44,27 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -54,12 +76,24 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.DltViewModel
 import com.example.ui.components.MerkleProofDialog
 import com.example.ui.components.ProtectedImageNftDialog
+import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.theme.DtraQuantumTheme
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldVerified
+import com.example.ui.theme.QuantumTeal
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -91,14 +125,76 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             DtraQuantumTheme {
-                DtraQuantumApp()
+                DtraAuthRoot()
             }
         }
     }
 }
 
 @Composable
-fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
+fun DtraAuthRoot() {
+    val auth = remember { Firebase.auth }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(
+            onSignedIn = {
+                currentUser = auth.currentUser
+            }
+        )
+    } else {
+        key(user.uid) {
+            val context = LocalContext.current
+            val app = context.applicationContext as Application
+            val coroutineScope = rememberCoroutineScope()
+            val credentialManager = remember(context) { CredentialManager.create(context) }
+
+            val vm: DltViewModel = viewModel(
+                key = user.uid,
+                factory = DltViewModel.factory(
+                    application = app,
+                    uid = user.uid,
+                    displayName = user.displayName ?: "",
+                    email = user.email ?: ""
+                )
+            )
+
+            DtraQuantumApp(
+                viewModel = vm,
+                currentUser = user,
+                onSignOut = {
+                    coroutineScope.launch {
+                        withContext(NonCancellable) {
+                            vm.prepareSignOut()
+                            auth.signOut()
+                            runCatching {
+                                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun DtraQuantumApp(
+    viewModel: DltViewModel,
+    currentUser: FirebaseUser,
+    onSignOut: () -> Unit
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -185,6 +281,15 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                SharedNetworkStatusBar(
+                    displayName = currentUser.displayName ?: currentUser.email ?: "DTRA Peer",
+                    onlineNodes = uiState.onlineValidatorCount,
+                    totalNodes = uiState.validators.size,
+                    peerCount = uiState.sharedPeerCount,
+                    onSignOut = onSignOut
+                )
+            },
             bottomBar = {
                 if (!useNavRail) {
                     NavigationBar {
@@ -239,7 +344,17 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = QuantumTeal)
+                            Text(
+                                text = "Syncing shared DTRA-DLT network...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 } else {
                     NavHost(
@@ -305,6 +420,78 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedNetworkStatusBar(
+    displayName: String,
+    onlineNodes: Int,
+    totalNodes: Int,
+    peerCount: Int,
+    onSignOut: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.28f)),
+        shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Hub,
+                    contentDescription = "Shared DTRA Network",
+                    tint = QuantumTeal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$peerCount Peer(s) • $onlineNodes/${totalNodes.coerceAtLeast(4)} Nodes Synced",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                StatusPill(
+                    text = "LIVE SYNC",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                        contentDescription = stringResource(R.string.sign_out),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

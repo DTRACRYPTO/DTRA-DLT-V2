@@ -52,7 +52,10 @@ data class MarketplaceItem(
     val nftImageSha3: String,
     val nftSignaturePrefix: String,
     val status: ListingStatus,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val sellerUid: String = "",
+    val buyerUid: String = "",
+    val nftImageBase64: String = ""
 ) {
     val priceSafeth: Double
         get() = priceMicroSafeth / 1000.0
@@ -81,7 +84,9 @@ data class EscrowTransaction(
     val fundingBlockIndex: Int,
     val settlementBlockIndex: Int?,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val buyerUid: String = "",
+    val sellerUid: String = ""
 )
 
 data class ValidatorNode(
@@ -95,7 +100,10 @@ data class ValidatorNode(
     val sigFingerprint: String,
     val kemPublicKeyBase64: String,
     val kemPrivateKeyBase64: String,
-    val kemFingerprint: String
+    val kemFingerprint: String,
+    val ownerUid: String = "",
+    val ownerLabel: String = "",
+    val isLocalDeviceNode: Boolean = true
 )
 
 data class LedgerRecord(

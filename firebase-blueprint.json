@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Private per-user DTRA wallet address and PGP-style approval keypair vault.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the wallet owner." },
+        "displayName": { "type": "string", "description": "User display alias." },
+        "walletAddress": { "type": "string", "description": "Post-quantum DTRA wallet address." },
+        "pgpKeyId": { "type": "string", "description": "PGP-style approval key fingerprint ID." },
+        "pgpPublicKeyBase64": { "type": "string", "description": "ML-DSA-65 public key Base64." },
+        "pgpPrivateKeyBase64": { "type": "string", "description": "Owner-private ML-DSA-65 signing key Base64." },
+        "armoredPublicKey": { "type": "string", "description": "ASCII-armored PGP public key block." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "walletAddress",
+        "pgpKeyId",
+        "pgpPublicKeyBase64",
+        "pgpPrivateKeyBase64",
+        "armoredPublicKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EscrowSecret": {
+      "title": "EscrowSecret",
+      "description": "Buyer-private HTLC preimage secret held until PGP escrow release.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "escrowId": { "type": "string" },
+        "htlcPreimage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "escrowId", "htlcPreimage", "createdAt", "updatedAt"]
+    },
+    "NetworkNode": {
+      "title": "NetworkNode",
+      "description": "Public validator / phone peer node identity registered on the shared DTRA-DLT network.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerLabel": { "type": "string" },
+        "nodeSlotId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "sigAlgorithm": { "type": "string" },
+        "sigPublicKeyBase64": { "type": "string" },
+        "sigFingerprint": { "type": "string" },
+        "kemPublicKeyBase64": { "type": "string" },
+        "kemFingerprint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "ownerUid",
+        "ownerLabel",
+        "nodeSlotId",
+        "name",
+        "role",
+        "isOnline",
+        "sigAlgorithm",
+        "sigPublicKeyBase64",
+        "sigFingerprint",
+        "kemPublicKeyBase64",
+        "kemFingerprint",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConsensusRound": {
+      "title": "ConsensusRound",
+      "description": "Immutable Hedera-style DAG consensus round synced across all devices on the network.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "index": { "type": "integer" },
+        "consensusRound": { "type": "integer" },
+        "previousHash": { "type": "string" },
+        "otherParentHash": { "type": "string" },
+        "merkleRoot": { "type": "string" },
+        "blockHash": { "type": "string" },
+        "proposerNodeId": { "type": "string" },
+        "proposerNodeName": { "type": "string" },
+        "quorumVotesJson": { "type": "string" },
+        "kemEnvelopeDigest": { "type": "string" },
+        "kemEncapsulationBytes": { "type": "integer" },
+        "timestampMillis": { "type": "integer" },
+        "consensusTimestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "authorUid",
+        "index",
+        "consensusRound",
+        "previousHash",
+        "otherParentHash",
+        "merkleRoot",
+        "blockHash",
+        "proposerNodeId",
+        "proposerNodeName",
+        "quorumVotesJson",
+        "kemEnvelopeDigest",
+        "kemEncapsulationBytes",
+        "timestampMillis",
+        "consensusTimestampMillis",
+        "createdAt"
+      ]
+    },
+    "LedgerRecord": {
+      "title": "LedgerRecord",
+      "description": "Immutable signed DLT record (CSV SAFETH mints, micropayments, marketplace/escrow/NFT events).",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "roundDocId": { "type": "string" },
+        "blockIndex": { "type": "integer" },
+        "recordType": { "type": "string" },
+        "dataSource": { "type": "string" },
+        "subject": { "type": "string" },
+        "payload": { "type": "string" },
+        "payloadSha3": { "type": "string" },
+        "rowCount": { "type": "integer" },
+        "dataBytes": { "type": "integer" },
+        "contributionCredits": { "type": "integer" },
+        "sanitizedColumns": { "type": "string" },
+        "signerNodeId": { "type": "string" },
+        "signerNodeName": { "type": "string" },
+        "pqcAlgorithm": { "type": "string" },
+        "signatureBase64": { "type": "string" },
+        "timestampMillis": { "type": "integer" },
+        "merkleIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "authorUid",
+        "roundDocId",
+        "blockIndex",
+        "recordType",
+        "dataSource",
+        "subject",
+        "payload",
+        "payloadSha3",
+        "rowCount",
+        "dataBytes",
+        "contributionCredits",
+        "sanitizedColumns",
+        "signerNodeId",
+        "signerNodeName",
+        "pqcAlgorithm",
+        "signatureBase64",
+        "timestampMillis",
+        "merkleIndex",
+        "createdAt"
+      ]
+    },
+    "MarketplaceItem": {
+      "title": "MarketplaceItem",
+      "description": "Shared peer-to-peer marketplace listing bundled with screenshot-protected Image NFT data.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "priceMicroSafeth": { "type": "integer" },
+        "sellerUid": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "sellerAddress": { "type": "string" },
+        "sellerPgpKeyId": { "type": "string" },
+        "buyerUid": { "type": "string" },
+        "nftTokenId": { "type": "string" },
+        "nftImageSha3": { "type": "string" },
+        "nftImageBase64": { "type": "string" },
+        "nftSignaturePrefix": { "type": "string" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "IN_ESCROW", "SOLD"] },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "title",
+        "description",
+        "category",
+        "priceMicroSafeth",
+        "sellerUid",
+        "sellerName",
+        "sellerAddress",
+        "sellerPgpKeyId",
+        "buyerUid",
+        "nftTokenId",
+        "nftImageSha3",
+        "nftImageBase64",
+        "nftSignaturePrefix",
+        "status",
+        "createdAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EscrowTransaction": {
+      "title": "EscrowTransaction",
+      "description": "Participant-scoped 2-of-3 Bitcoin-style HTLC escrow with PGP approval release.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemTitle": { "type": "string" },
+        "amountMicroSafeth": { "type": "integer" },
+        "buyerUid": { "type": "string" },
+        "buyerAddress": { "type": "string" },
+        "buyerPgpKeyId": { "type": "string" },
+        "buyerPgpPublicKeyBase64": { "type": "string" },
+        "buyerArmoredPublicKey": { "type": "string" },
+        "sellerUid": { "type": "string" },
+        "sellerAddress": { "type": "string" },
+        "sellerPgpKeyId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "arbitratorNodeName": { "type": "string" },
+        "htlcHashLockSha3": { "type": "string" },
+        "htlcPreimage": { "type": "string" },
+        "nftTokenId": { "type": "string" },
+        "nftImageSha3": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["FUNDED_LOCKED", "DELIVERED_AWAITING_PGP", "RELEASED_SETTLED", "REFUNDED"]
+        },
+        "buyerArmoredApproval": { "type": "string" },
+        "fundingBlockIndex": { "type": "integer" },
+        "settlementBlockIndex": { "type": "integer" },
+        "createdAtMillis": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "itemId",
+        "itemTitle",
+        "amountMicroSafeth",
+        "buyerUid",
+        "buyerAddress",
+        "buyerPgpKeyId",
+        "buyerPgpPublicKeyBase64",
+        "buyerArmoredPublicKey",
+        "sellerUid",
+        "sellerAddress",
+        "sellerPgpKeyId",
+        "participantUids",
+        "arbitratorNodeName",
+        "htlcHashLockSha3",
+        "htlcPreimage",
+        "nftTokenId",
+        "nftImageSha3",
+        "status",
+        "buyerArmoredApproval",
+        "fundingBlockIndex",
+        "settlementBlockIndex",
+        "createdAtMillis",
+        "updatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DtraNft": {
+      "title": "DtraNft",
+      "description": "Shared post-quantum dataset or screenshot-protected Image NFT synced across DTRA network peers.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "serialNumber": { "type": "integer" },
+        "dappOrigin": { "type": "string" },
+        "platform": { "type": "string" },
+        "title": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerAddress": { "type": "string" },
+        "merkleRootSha3": { "type": "string" },
+        "rowCount": { "type": "integer" },
+        "dataBytes": { "type": "integer" },
+        "pqcSignaturePrefix": { "type": "string" },
+        "mintedAtMillis": { "type": "integer" },
+        "isImageNft": { "type": "boolean" },
+        "imageSha3": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "screenshotProtected": { "type": "boolean" },
+        "lastEscrowId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "serialNumber",
+        "dappOrigin",
+        "platform",
+        "title",
+        "ownerUid",
+        "ownerAddress",
+        "merkleRootSha3",
+        "rowCount",
+        "dataBytes",
+        "pqcSignaturePrefix",
+        "mintedAtMillis",
+        "isImageNft",
+        "imageSha3",
+        "imageBase64",
+        "screenshotProtected",
+        "lastEscrowId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/user_wallets/{userId}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "Private per-user wallet metadata and PGP-style approval keys."
+    },
+    "/user_wallets/{userId}/escrow_secrets/{escrowId}": {
+      "schema": { "$ref": "#/entities/EscrowSecret" },
+      "description": "Private HTLC preimages owned by the buyer until escrow settlement."
+    },
+    "/network_nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/NetworkNode" },
+      "description": "Shared validator and peer nodes synced across all phones on the DTRA network."
+    },
+    "/consensus_rounds/{roundDocId}": {
+      "schema": { "$ref": "#/entities/ConsensusRound" },
+      "description": "Immutable Hedera-style DAG consensus rounds synced across devices."
+    },
+    "/ledger_records/{recordId}": {
+      "schema": { "$ref": "#/entities/LedgerRecord" },
+      "description": "Immutable signed DLT transaction records synced across devices."
+    },
+    "/marketplace_items/{itemId}": {
+      "schema": { "$ref": "#/entities/MarketplaceItem" },
+      "description": "Shared P2P marketplace listings with Image NFT hashes and thumbnails."
+    },
+    "/escrow_transactions/{escrowId}": {
+      "schema": { "$ref": "#/entities/EscrowTransaction" },
+      "description": "Participant-scoped 2-of-3 HTLC escrows between buyer and seller."
+    },
+    "/dtra_nfts/{tokenId}": {
+      "schema": { "$ref": "#/entities/DtraNft" },
+      "description": "Shared PQC dataset NFTs and screenshot-protected Image NFTs."
+    }
+  }
+}

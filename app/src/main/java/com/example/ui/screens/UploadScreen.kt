@@ -476,7 +476,7 @@ private fun CsvPreviewCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                validators.forEach { node ->
+                validators.filter { it.isLocalDeviceNode }.forEach { node ->
                     FilterChip(
                         selected = node.id == selectedSignerId,
                         onClick = { onSelectSigner(node.id) },

@@ -157,6 +157,43 @@ object ImageNftVault {
         return pixelated
     }
 
+    fun encodeFileToCompactBase64(path: String?): String {
+        if (path.isNullOrBlank()) return ""
+        val src = loadFullBitmap(path) ?: return ""
+        return try {
+            val scaled = downscaleIfNeeded(src, maxDimension = 480)
+            var quality = 74
+            var bytes: ByteArray
+            do {
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                bytes = baos.toByteArray()
+                quality -= 12
+            } while (bytes.size > 220_000 && quality >= 30)
+            if (scaled !== src) scaled.recycle()
+            src.recycle()
+            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            src.recycle()
+            ""
+        }
+    }
+
+    fun cacheRemoteBase64ToVault(context: Context, keyHint: String, base64: String): String? {
+        if (base64.isBlank()) return null
+        return runCatching {
+            val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
+            val safeKey = keyHint.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val target = File(dir, "remote_$safeKey.jpg")
+            if (target.exists() && target.length() > 0L) {
+                return@runCatching target.absolutePath
+            }
+            val rawBytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            FileOutputStream(target).use { it.write(rawBytes) }
+            target.absolutePath
+        }.getOrNull()
+    }
+
     private fun writeBitmapToVault(context: Context, bitmap: Bitmap, fileKey: String): SealedNftImage {
         val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
         val safeKey = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")

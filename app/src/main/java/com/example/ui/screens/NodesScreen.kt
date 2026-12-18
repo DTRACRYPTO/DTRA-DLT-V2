@@ -56,7 +56,8 @@ fun NodesScreen(
     modifier: Modifier = Modifier
 ) {
     val onlineNodes = uiState.validators.filter { it.isOnline }
-    val quorumMet = onlineNodes.size >= DltConsensusEngine.BFT_MIN_QUORUM
+    val localOnlineCount = uiState.validators.count { it.isLocalDeviceNode && it.isOnline }
+    val quorumMet = localOnlineCount >= DltConsensusEngine.BFT_MIN_QUORUM
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -72,11 +73,11 @@ fun NodesScreen(
             item {
                 Column {
                     Text(
-                        text = "Validator Quorum & ML-KEM",
+                        text = "Shared Network & BFT Nodes",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "Byzantine Fault Tolerance (${DltConsensusEngine.BFT_MIN_QUORUM}/4 required) • Post-Quantum Key Infrastructure",
+                        text = "${uiState.sharedPeerCount} joined device(s) • 4 nodes/install (${onlineNodes.size}/${uiState.validators.size} network nodes online)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -98,20 +99,20 @@ fun NodesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Virtual Voting BFT Quorum",
+                                text = "Local 4-Node Pod + Network Peers",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             StatusPill(
-                                text = if (quorumMet) "${onlineNodes.size}/4 ONLINE" else "${onlineNodes.size}/4 HALTED",
+                                text = if (quorumMet) "${localOnlineCount}/4 LOCAL • ${onlineNodes.size} NET" else "${localOnlineCount}/4 HALTED",
                                 containerColor = if (quorumMet) EmeraldContainer else AmberContainer,
                                 contentColor = if (quorumMet) EmeraldVerified else AmberWarning
                             )
                         }
                         Text(
                             text = if (quorumMet) {
-                                "Quorum satisfied (2f+1). Toggle any single node offline to verify Byzantine fault tolerance still seals consensus rounds."
+                                "This device contributes 4 synced validator nodes to the shared DTRA-DLT network (${uiState.sharedPeerCount} peer install(s) active). Toggle one local node offline to test 3/4 BFT quorum."
                             } else {
-                                "Quorum below ${DltConsensusEngine.BFT_MIN_QUORUM}/4. Consensus sealing is safely paused to prevent fork divergence."
+                                "Local pod quorum below ${DltConsensusEngine.BFT_MIN_QUORUM}/4. Consensus sealing is paused to prevent fork divergence."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -119,8 +120,9 @@ fun NodesScreen(
 
                         Button(
                             onClick = {
-                                val sender = onlineNodes.firstOrNull() ?: uiState.validators.firstOrNull()
-                                val receiver = onlineNodes.lastOrNull() ?: uiState.validators.lastOrNull()
+                                val localOnline = uiState.validators.filter { it.isLocalDeviceNode && it.isOnline }
+                                val sender = localOnline.firstOrNull() ?: uiState.validators.firstOrNull()
+                                val receiver = onlineNodes.lastOrNull { it.id != sender?.id } ?: uiState.validators.lastOrNull()
                                 if (sender != null && receiver != null) {
                                     onRunKemHandshake(sender, receiver)
                                 }
@@ -198,13 +200,14 @@ private fun ValidatorNodeCard(
                         )
                     }
                     Text(
-                        text = node.role,
+                        text = if (node.isLocalDeviceNode) "${node.role} • This Device" else "${node.role} • Remote Peer (${node.ownerLabel})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
                     checked = node.isOnline,
+                    enabled = node.isLocalDeviceNode,
                     onCheckedChange = { onToggleOnline() },
                     modifier = Modifier.testTag("toggle_node_${node.id}")
                 )
@@ -225,22 +228,28 @@ private fun ValidatorNodeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusPill(
-                    text = if (node.isOnline) "ACTIVE VALIDATOR" else "OFFLINE",
+                    text = when {
+                        !node.isOnline -> "OFFLINE"
+                        node.isLocalDeviceNode -> "LOCAL VALIDATOR"
+                        else -> "REMOTE PEER ONLINE"
+                    },
                     containerColor = if (node.isOnline) EmeraldContainer else CrimsonContainer,
                     contentColor = if (node.isOnline) EmeraldVerified else CrimsonTamper
                 )
-                OutlinedButton(
-                    onClick = onRotateKemKey,
-                    enabled = !isBusy,
-                    modifier = Modifier.testTag("rotate_kem_${node.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.VpnKey,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Rotate ML-KEM Key")
+                if (node.isLocalDeviceNode) {
+                    OutlinedButton(
+                        onClick = onRotateKemKey,
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("rotate_kem_${node.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.VpnKey,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Rotate ML-KEM Key")
+                    }
                 }
             }
         }

@@ -5,17 +5,22 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.cloud.CloudUserWallet
+import com.example.cloud.FirestoreDltRepository
+import com.example.cloud.OperationType
+import com.example.cloud.extractFriendlyFirestoreMessage
+import com.example.cloud.handleFirestoreError
 import com.example.crypto.BenchmarkResult
 import com.example.crypto.ImageNftVault
 import com.example.crypto.MerkleProof
 import com.example.crypto.MerkleTree
-import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.QuantumCryptoEngine
 import com.example.crypto.SealedNftImage
 import com.example.data.DltDatabase
-import com.example.data.DltRepository
 import com.example.dlt.AdaptiveContractState
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.BuyerEncryptedBundleResult
@@ -33,11 +38,16 @@ import com.example.dlt.KemHandshakeResult
 import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
 import com.example.dlt.MarketplaceItem
+import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
+import com.example.dlt.formatSafeth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,11 +57,16 @@ import java.util.UUID
 
 data class DltUiState(
     val isInitializing: Boolean = true,
+    val currentUid: String = "",
+    val userDisplayName: String = "",
+    val userEmail: String = "",
+    val cloudWalletAddress: String = "",
+    val cloudError: String? = null,
     val validators: List<ValidatorNode> = emptyList(),
     val blocks: List<LedgerBlock> = emptyList(),
     val pendingRecords: List<LedgerRecord> = emptyList(),
     val selectedPlatform: DataSourcePlatform = DataSourcePlatform.AMAZON,
-    val selectedSignerNodeId: String = "node_alpha",
+    val selectedSignerNodeId: String = "",
     val csvPreview: CsvParsePreview? = null,
     val buyerPackages: List<BuyerDatasetPackage> = emptyList(),
     val lastBuyerBundleResult: BuyerEncryptedBundleResult? = null,
@@ -71,12 +86,12 @@ data class DltUiState(
 ) {
     val totalDataCredits: Long
         get() = blocks.sumOf { it.totalContributionCredits } +
-            pendingRecords.filter { it.recordType == com.example.dlt.RecordType.CSV_CONTRIBUTION }
+            pendingRecords.filter { it.recordType == RecordType.CSV_CONTRIBUTION }
                 .sumOf { it.contributionCredits }
 
     val totalSafethTransferredOut: Long
         get() = (blocks.flatMap { it.records } + pendingRecords)
-            .filter { it.recordType == com.example.dlt.RecordType.SAFETH_TRANSFER }
+            .filter { it.recordType == RecordType.SAFETH_TRANSFER }
             .sumOf { it.contributionCredits }
 
     val lockedInEscrowMicro: Long
@@ -96,6 +111,7 @@ data class DltUiState(
 
     val walletAddress: String
         get() {
+            if (cloudWalletAddress.isNotBlank()) return cloudWalletAddress
             val fp = validators.firstOrNull { it.id == selectedSignerNodeId }?.sigFingerprint
                 ?: validators.firstOrNull()?.sigFingerprint ?: "alpha8842f19a"
             return "dtra-pq1${fp.take(14)}"
@@ -109,65 +125,169 @@ data class DltUiState(
 
     val onlineValidatorCount: Int
         get() = validators.count { it.isOnline }
+
+    val sharedPeerCount: Int
+        get() = validators.map { it.ownerUid }.filter { it.isNotBlank() }.distinct().size.coerceAtLeast(1)
 }
 
-class DltViewModel(application: Application) : AndroidViewModel(application) {
+class DltViewModel(
+    application: Application,
+    val currentUid: String,
+    val userDisplayName: String,
+    val userEmail: String
+) : AndroidViewModel(application) {
 
-    private val repository = DltRepository(DltDatabase.getInstance(application).dltDao(), application)
+    private val cloudRepository = FirestoreDltRepository(
+        dao = DltDatabase.getInstance(application).dltDao(),
+        appContext = application,
+        currentUid = currentUid,
+        userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') }
+    )
     private val contractEngine = HederaSmartContractEngine()
+    private val localTamperedRecords = MutableStateFlow<Set<String>>(emptySet())
 
     private val _uiState = MutableStateFlow(
-        DltUiState(contractState = contractEngine.currentState())
+        DltUiState(
+            currentUid = currentUid,
+            userDisplayName = userDisplayName.ifBlank { userEmail.substringBefore('@') },
+            userEmail = userEmail,
+            contractState = contractEngine.currentState()
+        )
     )
     val uiState: StateFlow<DltUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val initialPgp = withContext(Dispatchers.Default) {
-                PgpEscrowEngine.generatePgpStyleKeyPair("DTRA-Buyer-Vault")
+            val initResult = cloudRepository.ensureSharedNetworkInitialized()
+            if (initResult.isFailure) {
+                val err = initResult.exceptionOrNull()
+                _uiState.update {
+                    it.copy(
+                        isInitializing = false,
+                        cloudError = err?.let(::extractFriendlyFirestoreMessage) ?: "Unable to connect to shared network",
+                        statusMessage = err?.let(::extractFriendlyFirestoreMessage)
+                    )
+                }
             }
-            _uiState.update { it.copy(userPgpKey = initialPgp) }
-            repository.ensureInitialized()
-            val chainFlow = combine(
-                repository.validatorsFlow,
-                repository.blocksFlow,
-                repository.pendingRecordsFlow,
+
+            val itemsFlow = cloudRepository.observeMarketplaceItems()
+                .catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "marketplace_items")
+                    _uiState.update { it.copy(cloudError = extractFriendlyFirestoreMessage(e)) }
+                    emit(emptyList())
+                }
+
+            val networkCoreFlow = combine(
+                cloudRepository.observeWallet().catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.GET, "user_wallets/$currentUid")
+                    emit(null)
+                },
+                cloudRepository.observeSharedValidators().catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "network_nodes")
+                    emit(emptyList())
+                },
+                cloudRepository.observeSharedBlocks().catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "consensus_rounds")
+                    emit(emptyList())
+                },
                 ::Triple
             )
+
             val marketFlow = combine(
-                repository.marketplaceItemsFlow,
-                repository.escrowsFlow,
-                repository.nftsFlow,
+                itemsFlow,
+                cloudRepository.observeEscrows(itemsFlow).catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "escrow_transactions")
+                    emit(emptyList())
+                },
+                cloudRepository.observeNfts().catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "dtra_nfts")
+                    emit(emptyList())
+                },
                 ::Triple
             )
-            combine(chainFlow, marketFlow) { (validators, blocks, pending), (items, escrows, nfts) ->
+
+            combine(networkCoreFlow, marketFlow, localTamperedRecords) { (wallet, validators, rawBlocks), (items, escrows, nfts), tamperedIds ->
+                val blocks = if (tamperedIds.isEmpty()) rawBlocks else rawBlocks.map { blk ->
+                    blk.copy(
+                        records = blk.records.map { rec ->
+                            if (rec.id in tamperedIds) {
+                                rec.copy(payload = "${rec.payload};tampered=true", isTampered = true)
+                            } else rec
+                        }
+                    )
+                }
+
                 val audit = if (blocks.isNotEmpty() && validators.isNotEmpty()) {
                     withContext(Dispatchers.Default) {
                         DltConsensusEngine.auditChain(blocks, validators)
                     }
                 } else null
+
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
+
                 _uiState.update { curr ->
-                    val signerValid = validators.any { it.id == curr.selectedSignerNodeId }
+                    val localNodes = validators.filter { it.isLocalDeviceNode }
+                    val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
                         isInitializing = false,
+                        cloudWalletAddress = (wallet as? CloudUserWallet)?.walletAddress ?: curr.cloudWalletAddress,
+                        userPgpKey = (wallet as? CloudUserWallet)?.pgpKey ?: curr.userPgpKey,
                         validators = validators,
                         blocks = blocks,
-                        pendingRecords = pending,
+                        pendingRecords = emptyList(),
                         marketplaceItems = items,
                         escrows = escrows,
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
-                        else validators.firstOrNull()?.id ?: "node_alpha"
+                        else localNodes.firstOrNull()?.id ?: ""
+                    )
+                }
+            }.catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (error is CancellationException && fsErr == null) throw error
+                handleFirestoreError(error, OperationType.LIST, "shared_network_sync")
+                _uiState.update {
+                    it.copy(
+                        isInitializing = false,
+                        cloudError = extractFriendlyFirestoreMessage(error)
                     )
                 }
             }.collect { }
         }
+    }
+
+    fun prepareSignOut() {
+        cloudRepository.detachAllListeners()
+    }
+
+    override fun onCleared() {
+        cloudRepository.detachAllListeners()
+        super.onCleared()
     }
 
     fun selectPlatform(platform: DataSourcePlatform) {
@@ -233,14 +353,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun submitPreviewToMempool() {
-        val preview = _uiState.value.csvPreview ?: return
-        val signerId = _uiState.value.selectedSignerNodeId
-        val signerNode = _uiState.value.validators.find { it.id == signerId } ?: return
+        val state = _uiState.value
+        val preview = state.csvPreview ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerId = state.selectedSignerNodeId
+        val signerNode = localNodes.find { it.id == signerId } ?: localNodes.firstOrNull() ?: return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
-            val result = repository.submitAndSettleCsvInstant(preview, signerId)
+            val result = cloudRepository.submitAndSettleCsvInstant(preview, localNodes, signerNode.id)
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             result.onSuccess { (record, sealedBlock) ->
                 val updatedContract = withContext(Dispatchers.Default) {
@@ -250,22 +372,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         samplePayloadSha3 = record.payloadSha3
                     )
                 }
-                val msg = if (sealedBlock != null) {
-                    "Instant finality in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}) • +${com.example.dlt.formatSafeth(record.contributionCredits)}"
-                } else {
-                    "Quorum <3/4: Signed with ${record.pqcAlgorithm.displayName} & queued in mempool."
-                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         csvPreview = null,
                         contractState = updatedContract,
-                        statusMessage = msg
+                        statusMessage = "Shared DLT finality in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}) • +${formatSafeth(record.contributionCredits)}"
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = err.message ?: "Submission failed.")
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
                 }
             }
         }
@@ -281,20 +398,21 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val microAmount = kotlin.math.round(parsedAmount * 1000.0).toLong().coerceAtLeast(1L)
         if (microAmount > state.availableSafethMicro) {
             _uiState.update {
-                it.copy(statusMessage = "Insufficient SAFETH balance (${com.example.dlt.formatSafeth(state.availableSafethMicro)} available).")
+                it.copy(statusMessage = "Insufficient SAFETH balance (${formatSafeth(state.availableSafethMicro)} available).")
             }
             return
         }
-        val signerId = state.selectedSignerNodeId
-        val signerNode = state.validators.find { it.id == signerId } ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
-            val result = repository.submitAndSettleMicropaymentInstant(
+            val result = cloudRepository.submitAndSettleMicropaymentInstant(
                 recipientAddress = recipientAddress,
                 microSafethAmount = microAmount,
                 memo = memo.ifBlank { "Instant SAFETH micropayment" },
-                signerNodeId = signerId
+                localValidators = localNodes,
+                signerNodeId = signerNode.id
             )
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
             result.onSuccess { (record, sealedBlock) ->
@@ -305,34 +423,37 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         samplePayloadSha3 = record.payloadSha3
                     )
                 }
-                val msg = if (sealedBlock != null) {
-                    "Instant micropayment settled in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}): ${com.example.dlt.formatSafeth(microAmount)}"
-                } else {
-                    "Quorum <3/4: Queued ${com.example.dlt.formatSafeth(microAmount)} micropayment in mempool."
-                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        statusMessage = msg
+                        statusMessage = "Instant micropayment synced across network in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}): ${formatSafeth(microAmount)}"
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = err.message ?: "Transfer failed.")
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
                 }
             }
         }
     }
 
     fun regenerateUserPgpKey() {
-        viewModelScope.launch(Dispatchers.Default) {
-            val newKey = PgpEscrowEngine.generatePgpStyleKeyPair("DTRA-Buyer-Vault")
-            _uiState.update {
-                it.copy(
-                    userPgpKey = newKey,
-                    statusMessage = "Generated new PGP-style armored key ${newKey.keyId}."
-                )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.regenerateUserPgpKey()
+            res.onSuccess { newKey ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        userPgpKey = newKey,
+                        statusMessage = "Generated & synced new PGP-style armored key ${newKey.keyId}."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
@@ -347,7 +468,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isBusy = false,
                         capturedItemImage = sealed,
-                        statusMessage = "Item photo sealed in private vault (SHA3: ${sealed.sha3Digest.take(12)}...) — ready to auto-mint Image NFT."
+                        statusMessage = "Item photo sealed in private vault (SHA3: ${sealed.sha3Digest.take(12)}...) — ready to mint & sync Image NFT."
                     )
                 }
             }.onFailure { err ->
@@ -356,10 +477,6 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
-
-    fun clearCapturedItemPhoto() {
-        _uiState.update { it.copy(capturedItemImage = null) }
     }
 
     fun inspectProtectedNft(nft: DtraDataNft) {
@@ -417,8 +534,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceAtLeast(1L)
         val pgpKeyId = state.userPgpKey?.keyId ?: "0xDTRA000000000001"
-        val signerId = state.selectedSignerNodeId
-        val signerNode = state.validators.find { it.id == signerId } ?: state.validators.firstOrNull() ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
@@ -432,17 +549,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     issuer = signerNode
                 )
             }
-            val res = repository.createMarketplaceListingWithImageNft(
+            val sellerAlias = state.userDisplayName.ifBlank { "Peer (${state.walletAddress.take(10)})" }
+            val res = cloudRepository.createMarketplaceListingWithImageNft(
                 title = title,
                 description = description.ifBlank { "Verified item settled via DTRA-DLT HTLC Escrow with screenshot-protected Image NFT." },
                 category = category,
                 priceMicroSafeth = microPrice,
-                sellerName = "You (${state.walletAddress.take(12)})",
+                sellerName = sellerAlias,
                 sellerAddress = state.walletAddress,
                 sellerPgpKeyId = pgpKeyId,
                 sealedImage = sealedImg,
                 mintedNft = mintedNft,
-                signerNodeId = signerId
+                localValidators = localNodes,
+                signerNodeId = signerNode.id
             )
             res.onSuccess { (item, nft, blk) ->
                 _uiState.update {
@@ -450,15 +569,13 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         isBusy = false,
                         capturedItemImage = null,
                         contractState = updatedContract,
-                        statusMessage = if (blk != null) {
-                            "Listed '${item.title}' & minted Image NFT ${nft.tokenId} on Round #${blk.consensusRound}."
-                        } else {
-                            "Listed '${item.title}' & minted Image NFT ${nft.tokenId}."
-                        }
+                        statusMessage = "Published '${item.title}' & synced Image NFT ${nft.tokenId} across network (Round #${blk.consensusRound})."
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
@@ -467,24 +584,26 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (item.priceMicroSafeth > state.availableSafethMicro) {
             _uiState.update {
-                it.copy(statusMessage = "Insufficient SAFETH (${com.example.dlt.formatSafeth(state.availableSafethMicro)} available). Upload CSV data to earn more.")
+                it.copy(statusMessage = "Insufficient SAFETH (${formatSafeth(state.availableSafethMicro)} available). Upload CSV data to earn more.")
             }
             return
         }
         val pgpKey = state.userPgpKey ?: return
-        val signerId = state.selectedSignerNodeId
-        val signerNode = state.validators.find { it.id == signerId } ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
-            val res = repository.buyItemWithEscrow(
+            val res = cloudRepository.buyItemWithEscrow(
                 item = item,
                 buyerAddress = state.walletAddress,
                 buyerPgpKey = pgpKey,
-                signerNodeId = signerId
+                localValidators = localNodes,
+                signerNodeId = signerNode.id
             )
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-            res.onSuccess { (escrow, blk) ->
+            res.onSuccess { (escrow, _) ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
                         kind = ContractCallKind.VALID_CSV_SETTLEMENT,
@@ -496,116 +615,142 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        statusMessage = if (blk != null) {
-                            "Escrow ${escrow.id} locked in ${"%.1f".format(elapsedMs)} ms (HTLC + PGP ${pgpKey.keyId})."
-                        } else {
-                            "Escrow ${escrow.id} locked and queued."
-                        }
+                        statusMessage = "Escrow ${escrow.id} synced & locked in ${"%.1f".format(elapsedMs)} ms (HTLC + PGP ${pgpKey.keyId})."
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
 
     fun markEscrowDelivered(escrowId: String) {
         viewModelScope.launch {
-            repository.markEscrowDelivered(escrowId)
-            _uiState.update {
-                it.copy(statusMessage = "Seller marked item delivered — ready for Buyer PGP key approval.")
+            _uiState.update { it.copy(isBusy = true) }
+            val res = cloudRepository.markEscrowDelivered(escrowId)
+            res.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Seller marked item delivered — synced to Buyer for PGP key approval."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
 
     fun approveAndReleaseEscrowWithPgp(escrowId: String) {
         val state = _uiState.value
-        val signerId = state.selectedSignerNodeId
-        val signerNode = state.validators.find { it.id == signerId } ?: return
+        val escrow = state.escrows.find { it.id == escrowId } ?: return
+        val pgpKey = state.userPgpKey ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val t0 = System.nanoTime()
-            val res = repository.approveAndReleaseEscrowWithPgp(escrowId, signerId)
-            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-            res.onSuccess { (escrow, blk) ->
+            val res = cloudRepository.approveAndReleaseEscrowWithPgp(
+                escrow = escrow,
+                buyerPgpKey = pgpKey,
+                localValidators = localNodes,
+                signerNodeId = signerNode.id
+            )
+            res.onSuccess { (released, _) ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
                         kind = ContractCallKind.VALID_CSV_SETTLEMENT,
                         caller = signerNode,
-                        samplePayloadSha3 = escrow.htlcHashLockSha3
+                        samplePayloadSha3 = released.htlcHashLockSha3
                     )
                 }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        statusMessage = if (blk != null) {
-                            "PGP key ${escrow.buyerPgpKeyId} verified! Released ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} & transferred Image NFT ${escrow.nftTokenId}."
-                        } else {
-                            "PGP approval verified & queued for release."
-                        }
+                        statusMessage = "PGP key ${released.buyerPgpKeyId} verified! Released ${formatSafeth(released.amountMicroSafeth)} & claimed Image NFT ${released.nftTokenId}."
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
 
     fun refundEscrow(escrowId: String) {
-        val signerId = _uiState.value.selectedSignerNodeId
+        val state = _uiState.value
+        val escrow = state.escrows.find { it.id == escrowId } ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = repository.refundEscrow(escrowId, signerId)
-            res.onSuccess { (escrow, _) ->
+            val res = cloudRepository.refundEscrow(escrow, localNodes, signerNode.id)
+            res.onSuccess { (refunded, _) ->
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusMessage = "Escrow ${escrow.id} refunded ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} to Buyer."
+                        statusMessage = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer."
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
 
     fun sealPendingRound() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            val res = repository.sealPendingRound(_uiState.value.selectedSignerNodeId)
-            res.onSuccess { blk ->
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        statusMessage = "Sealed DAG Round #${blk.consensusRound} (${blk.quorumVotes.size}/4 BFT votes, ML-KEM-768 synced)."
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(isBusy = false, statusMessage = err.message ?: "Consensus round failed.")
-                }
-            }
+        _uiState.update {
+            it.copy(statusMessage = "All transactions settle instantaneously via Hedera-style virtual voting across peers.")
         }
     }
 
     fun toggleNodeOnline(nodeId: String) {
+        val node = _uiState.value.validators.find { it.id == nodeId } ?: return
+        if (!node.isLocalDeviceNode) {
+            _uiState.update {
+                it.copy(statusMessage = "Remote peer nodes are managed by their owner device (${node.ownerLabel}).")
+            }
+            return
+        }
         viewModelScope.launch {
-            repository.toggleNodeOnline(nodeId)
+            val res = cloudRepository.toggleNodeOnline(nodeId, node.isOnline)
+            res.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = extractFriendlyFirestoreMessage(err)) }
+            }
         }
     }
 
     fun rotateNodeKemKey(nodeId: String) {
+        val node = _uiState.value.validators.find { it.id == nodeId } ?: return
+        if (!node.isLocalDeviceNode) {
+            _uiState.update {
+                it.copy(statusMessage = "You can only rotate ML-KEM-768 keys on your own device's 4 nodes.")
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val updated = repository.rotateNodeKemKey(nodeId)
-            _uiState.update {
-                it.copy(
-                    isBusy = false,
-                    statusMessage = updated?.let { n ->
-                        "Rotated ML-KEM-768 transport key for ${n.name} (${n.kemFingerprint.take(12)}...)."
-                    }
-                )
+            val res = cloudRepository.rotateNodeKemKey(nodeId)
+            res.onSuccess { updated ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Rotated & synced ML-KEM-768 transport key for ${updated.name} (${updated.kemFingerprint.take(12)}...)."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                }
             }
         }
     }
@@ -613,12 +758,15 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     fun runKemHandshakeTest(sender: ValidatorNode, receiver: ValidatorNode) {
         viewModelScope.launch(Dispatchers.Default) {
             _uiState.update { it.copy(isBusy = true) }
-            val res = DltConsensusEngine.performKemHandshakeTest(sender, receiver)
+            val localReceiver = _uiState.value.validators.firstOrNull {
+                it.isLocalDeviceNode && it.kemPrivateKeyBase64.isNotBlank() && it.id != sender.id
+            } ?: receiver
+            val res = DltConsensusEngine.performKemHandshakeTest(sender, localReceiver)
             _uiState.update {
                 it.copy(
                     isBusy = false,
                     kemHandshakeResult = res,
-                    statusMessage = "ML-KEM-768 gossip tunnel ${sender.name} -> ${receiver.name} verified in ${"%.2f".format(res.durationMs)} ms."
+                    statusMessage = "ML-KEM-768 gossip tunnel ${sender.name} -> ${localReceiver.name} verified in ${"%.2f".format(res.durationMs)} ms."
                 )
             }
         }
@@ -626,7 +774,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun encryptBuyerPackage(pkg: BuyerDatasetPackage) {
         val state = _uiState.value
-        val buyerKeyHolder = state.validators.firstOrNull { it.isOnline } ?: state.validators.firstOrNull() ?: return
+        val buyerKeyHolder = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isLocalDeviceNode }
+            ?: return
         viewModelScope.launch(Dispatchers.Default) {
             _uiState.update { it.copy(isBusy = true) }
             val result = DltConsensusEngine.encryptBuyerBundle(pkg, state.blocks, buyerKeyHolder)
@@ -642,7 +792,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeSmartContractCall(kind: ContractCallKind) {
         val state = _uiState.value
-        val caller = state.validators.firstOrNull { it.isOnline } ?: state.validators.firstOrNull() ?: return
+        val caller = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isLocalDeviceNode }
+            ?: return
         viewModelScope.launch(Dispatchers.Default) {
             val updated = contractEngine.executeContractCall(kind, caller)
             val latest = updated.executionLog.firstOrNull()
@@ -661,7 +813,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun issueDappProvenanceCertificate(platform: DataSourcePlatform) {
         val state = _uiState.value
-        val issuer = state.validators.firstOrNull { it.isOnline } ?: state.validators.firstOrNull() ?: return
+        val issuer = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isLocalDeviceNode }
+            ?: return
         val latestMerkle = state.blocks.firstOrNull()?.merkleRoot
             ?: QuantumCryptoEngine.sha3_256Hex("DTRA_DEFAULT_ROOT")
         val matchingPkg = state.buyerPackages.find { it.platform == platform }
@@ -677,12 +831,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     issuer = issuer
                 )
             }
-            repository.upsertNft(nft)
-            _uiState.update {
-                it.copy(
-                    contractState = updated,
-                    statusMessage = "dApp RPC minted ${nft.tokenId} (${nft.platform.displayName}) to ${nft.ownerAddress}."
-                )
+            val res = cloudRepository.upsertSharedNft(nft)
+            res.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        contractState = updated,
+                        statusMessage = "dApp RPC minted & synced ${nft.tokenId} (${nft.platform.displayName}) to ${nft.ownerAddress}."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = extractFriendlyFirestoreMessage(err)) }
             }
         }
     }
@@ -693,7 +851,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(statusMessage = "Enter a valid recipient dtra-pq1... address.") }
             return
         }
-        val signer = state.validators.firstOrNull { it.isOnline } ?: state.validators.firstOrNull() ?: return
+        val signer = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isLocalDeviceNode }
+            ?: return
         viewModelScope.launch {
             val (updated, transferred) = withContext(Dispatchers.Default) {
                 contractEngine.transferDatasetNft(
@@ -703,15 +863,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (transferred != null) {
-                repository.upsertNft(transferred)
-            }
-            _uiState.update {
-                it.copy(
-                    contractState = updated,
-                    statusMessage = transferred?.let { nft ->
-                        "Transferred ${nft.tokenId} to ${nft.ownerAddress} (ML-DSA verified)."
-                    } ?: "NFT $tokenId not found."
-                )
+                val res = cloudRepository.upsertSharedNft(transferred)
+                res.onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            contractState = updated,
+                            statusMessage = "Transferred & synced ${transferred.tokenId} to ${transferred.ownerAddress}."
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = extractFriendlyFirestoreMessage(err)) }
+                }
+            } else {
+                _uiState.update { it.copy(statusMessage = "NFT $tokenId not found.") }
             }
         }
     }
@@ -728,8 +892,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyRecordMerkleProof(block: LedgerBlock, record: LedgerRecord) {
         viewModelScope.launch(Dispatchers.Default) {
-            val leaves = block.records.sortedBy { it.merkleIndex }.map { it.payloadSha3 }
-            val idx = block.records.sortedBy { it.merkleIndex }.indexOfFirst { it.id == record.id }
+            val sorted = block.records.sortedBy { it.merkleIndex }
+            val leaves = sorted.map { it.payloadSha3 }
+            val idx = sorted.indexOfFirst { it.id == record.id }
             val proof = if (idx >= 0) MerkleTree.generateProof(leaves, idx) else null
             if (proof != null) {
                 _uiState.update { it.copy(activeMerkleVerification = record to proof) }
@@ -755,30 +920,23 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun injectTamper(recordId: String) {
-        viewModelScope.launch {
-            repository.injectTamperOnRecord(recordId)
-            _uiState.update {
-                it.copy(statusMessage = "Tampered persisted record bytes — SHA3 Merkle & ML-DSA audit alerted!")
-            }
+        localTamperedRecords.update { it + recordId }
+        _uiState.update {
+            it.copy(statusMessage = "Simulated local cache tampering — SHA3 Merkle & ML-DSA audit alerted!")
         }
     }
 
     fun restoreRecord(recordId: String) {
-        viewModelScope.launch {
-            repository.restoreRecord(recordId)
-            _uiState.update {
-                it.copy(statusMessage = "Restored original verified record bytes.")
-            }
+        localTamperedRecords.update { it - recordId }
+        _uiState.update {
+            it.copy(statusMessage = "Restored verified record state from shared DLT.")
         }
     }
 
     fun resetChainToGenesis() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            repository.resetAndReseedChain()
-            _uiState.update {
-                it.copy(isBusy = false, statusMessage = "Ledger reset to verified quantum-safe Genesis.")
-            }
+        localTamperedRecords.value = emptySet()
+        _uiState.update {
+            it.copy(statusMessage = "Local audit simulation cleared; synced to shared DTRA-DLT network.")
         }
     }
 
@@ -813,5 +971,24 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: "uploaded_export.csv"
+    }
+
+    companion object {
+        fun factory(
+            application: Application,
+            uid: String,
+            displayName: String,
+            email: String
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return DltViewModel(
+                    application = application,
+                    currentUid = uid,
+                    userDisplayName = displayName,
+                    userEmail = email
+                ) as T
+            }
+        }
     }
 }

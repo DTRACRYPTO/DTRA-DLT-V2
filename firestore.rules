@@ -1,0 +1,456 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isSharedNetwork(data) {
+      return data.networkId is string && data.networkId == 'dtra_mainnet_v3';
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserWallet(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.walletAddress is string && data.walletAddress.size() >= 8 && data.walletAddress.size() <= 120 &&
+             data.pgpKeyId is string && data.pgpKeyId.size() >= 4 && data.pgpKeyId.size() <= 64 &&
+             data.pgpPublicKeyBase64 is string && data.pgpPublicKeyBase64.size() >= 10 && data.pgpPublicKeyBase64.size() <= 10000 &&
+             data.pgpPrivateKeyBase64 is string && data.pgpPrivateKeyBase64.size() >= 10 && data.pgpPrivateKeyBase64.size() <= 16000 &&
+             data.armoredPublicKey is string && data.armoredPublicKey.size() >= 20 && data.armoredPublicKey.size() <= 16000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEscrowSecret(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.escrowId is string && isValidId(data.escrowId) &&
+             data.htlcPreimage is string && data.htlcPreimage.size() >= 16 && data.htlcPreimage.size() <= 256 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNetworkNode(data) {
+      return isSharedNetwork(data) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerLabel is string && data.ownerLabel.size() >= 1 && data.ownerLabel.size() <= 80 &&
+             data.nodeSlotId is string && data.nodeSlotId.size() >= 1 && data.nodeSlotId.size() <= 64 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.role is string && data.role.size() >= 2 && data.role.size() <= 120 &&
+             data.isOnline is bool &&
+             data.sigAlgorithm is string && data.sigAlgorithm in ['ML_DSA_44', 'ML_DSA_65', 'ML_DSA_87', 'SLH_DSA_128F'] &&
+             data.sigPublicKeyBase64 is string && data.sigPublicKeyBase64.size() >= 16 && data.sigPublicKeyBase64.size() <= 16000 &&
+             data.sigFingerprint is string && data.sigFingerprint.size() >= 16 && data.sigFingerprint.size() <= 128 &&
+             data.kemPublicKeyBase64 is string && data.kemPublicKeyBase64.size() >= 16 && data.kemPublicKeyBase64.size() <= 16000 &&
+             data.kemFingerprint is string && data.kemFingerprint.size() >= 16 && data.kemFingerprint.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConsensusRound(data) {
+      return isSharedNetwork(data) &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.index is int && data.index >= 0 && data.index <= 10000000 &&
+             data.consensusRound is int && data.consensusRound >= 1 && data.consensusRound <= 10000000 &&
+             data.previousHash is string && data.previousHash.size() == 64 &&
+             data.otherParentHash is string && data.otherParentHash.size() == 64 &&
+             data.merkleRoot is string && data.merkleRoot.size() == 64 &&
+             data.blockHash is string && data.blockHash.size() == 64 &&
+             data.proposerNodeId is string && data.proposerNodeId.size() >= 1 && data.proposerNodeId.size() <= 128 &&
+             data.proposerNodeName is string && data.proposerNodeName.size() >= 1 && data.proposerNodeName.size() <= 80 &&
+             data.quorumVotesJson is string && data.quorumVotesJson.size() >= 2 && data.quorumVotesJson.size() <= 120000 &&
+             data.kemEnvelopeDigest is string && data.kemEnvelopeDigest.size() >= 16 && data.kemEnvelopeDigest.size() <= 128 &&
+             data.kemEncapsulationBytes is int && data.kemEncapsulationBytes >= 0 && data.kemEncapsulationBytes <= 16384 &&
+             data.timestampMillis is int && data.timestampMillis >= 0 &&
+             data.consensusTimestampMillis is int && data.consensusTimestampMillis >= 0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLedgerRecord(data) {
+      return isSharedNetwork(data) &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.roundDocId is string && data.roundDocId.size() >= 1 && data.roundDocId.size() <= 128 &&
+             data.blockIndex is int && data.blockIndex >= -1 && data.blockIndex <= 10000000 &&
+             data.recordType is string && data.recordType.size() >= 3 && data.recordType.size() <= 64 &&
+             data.dataSource is string && data.dataSource.size() >= 3 && data.dataSource.size() <= 64 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240 &&
+             data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 16000 &&
+             data.payloadSha3 is string && data.payloadSha3.size() == 64 &&
+             data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 1000000 &&
+             data.dataBytes is int && data.dataBytes >= 0 && data.dataBytes <= 1000000000 &&
+             data.contributionCredits is int && data.contributionCredits >= 0 && data.contributionCredits <= 1000000000 &&
+             data.sanitizedColumns is string && data.sanitizedColumns.size() <= 1000 &&
+             data.signerNodeId is string && data.signerNodeId.size() >= 1 && data.signerNodeId.size() <= 128 &&
+             data.signerNodeName is string && data.signerNodeName.size() >= 1 && data.signerNodeName.size() <= 80 &&
+             data.pqcAlgorithm is string && data.pqcAlgorithm in ['ML_DSA_44', 'ML_DSA_65', 'ML_DSA_87', 'SLH_DSA_128F'] &&
+             data.signatureBase64 is string && data.signatureBase64.size() >= 16 && data.signatureBase64.size() <= 25000 &&
+             data.timestampMillis is int && data.timestampMillis >= 0 &&
+             data.merkleIndex is int && data.merkleIndex >= -1 && data.merkleIndex <= 100000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMarketplaceItem(data) {
+      return isSharedNetwork(data) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 800 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.priceMicroSafeth is int && data.priceMicroSafeth > 0 && data.priceMicroSafeth <= 1000000000 &&
+             data.sellerUid is string && data.sellerUid.size() >= 1 && data.sellerUid.size() <= 128 &&
+             data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80 &&
+             data.sellerAddress is string && data.sellerAddress.size() >= 5 && data.sellerAddress.size() <= 120 &&
+             data.sellerPgpKeyId is string && data.sellerPgpKeyId.size() >= 4 && data.sellerPgpKeyId.size() <= 64 &&
+             data.buyerUid is string && data.buyerUid.size() <= 128 &&
+             data.nftTokenId is string && isValidId(data.nftTokenId) &&
+             data.nftImageSha3 is string && data.nftImageSha3.size() >= 16 && data.nftImageSha3.size() <= 128 &&
+             data.nftImageBase64 is string && data.nftImageBase64.size() <= 400000 &&
+             data.nftSignaturePrefix is string && data.nftSignaturePrefix.size() >= 4 && data.nftSignaturePrefix.size() <= 160 &&
+             data.status is string && data.status in ['AVAILABLE', 'IN_ESCROW', 'SOLD'] &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEscrowTransaction(data) {
+      return isSharedNetwork(data) &&
+             data.itemId is string && isValidId(data.itemId) &&
+             data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 120 &&
+             data.amountMicroSafeth is int && data.amountMicroSafeth > 0 && data.amountMicroSafeth <= 1000000000 &&
+             data.buyerUid is string && data.buyerUid.size() >= 1 && data.buyerUid.size() <= 128 &&
+             data.buyerAddress is string && data.buyerAddress.size() >= 5 && data.buyerAddress.size() <= 120 &&
+             data.buyerPgpKeyId is string && data.buyerPgpKeyId.size() >= 4 && data.buyerPgpKeyId.size() <= 64 &&
+             data.buyerPgpPublicKeyBase64 is string && data.buyerPgpPublicKeyBase64.size() >= 10 && data.buyerPgpPublicKeyBase64.size() <= 10000 &&
+             data.buyerArmoredPublicKey is string && data.buyerArmoredPublicKey.size() >= 20 && data.buyerArmoredPublicKey.size() <= 16000 &&
+             data.sellerUid is string && data.sellerUid.size() >= 1 && data.sellerUid.size() <= 128 &&
+             data.sellerAddress is string && data.sellerAddress.size() >= 5 && data.sellerAddress.size() <= 120 &&
+             data.sellerPgpKeyId is string && data.sellerPgpKeyId.size() >= 4 && data.sellerPgpKeyId.size() <= 64 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.arbitratorNodeName is string && data.arbitratorNodeName.size() >= 2 && data.arbitratorNodeName.size() <= 80 &&
+             data.htlcHashLockSha3 is string && data.htlcHashLockSha3.size() == 64 &&
+             data.htlcPreimage is string && data.htlcPreimage.size() <= 256 &&
+             data.nftTokenId is string && isValidId(data.nftTokenId) &&
+             data.nftImageSha3 is string && data.nftImageSha3.size() >= 16 && data.nftImageSha3.size() <= 128 &&
+             data.status is string && data.status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP', 'RELEASED_SETTLED', 'REFUNDED'] &&
+             data.buyerArmoredApproval is string && data.buyerArmoredApproval.size() <= 12000 &&
+             data.fundingBlockIndex is int && data.fundingBlockIndex >= -1 &&
+             data.settlementBlockIndex is int && data.settlementBlockIndex >= -1 &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDtraNft(data) {
+      return isSharedNetwork(data) &&
+             data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 100000000 &&
+             data.dappOrigin is string && data.dappOrigin.size() >= 3 && data.dappOrigin.size() <= 120 &&
+             data.platform is string && data.platform.size() >= 3 && data.platform.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerAddress is string && data.ownerAddress.size() >= 5 && data.ownerAddress.size() <= 120 &&
+             data.merkleRootSha3 is string && data.merkleRootSha3.size() >= 16 && data.merkleRootSha3.size() <= 128 &&
+             data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 1000000 &&
+             data.dataBytes is int && data.dataBytes >= 0 && data.dataBytes <= 1000000000 &&
+             data.pqcSignaturePrefix is string && data.pqcSignaturePrefix.size() >= 4 && data.pqcSignaturePrefix.size() <= 160 &&
+             data.mintedAtMillis is int && data.mintedAtMillis >= 0 &&
+             data.isImageNft is bool &&
+             data.imageSha3 is string && data.imageSha3.size() <= 128 &&
+             data.imageBase64 is string && data.imageBase64.size() <= 400000 &&
+             data.screenshotProtected is bool &&
+             data.lastEscrowId is string && data.lastEscrowId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Private User Wallet & PGP Key Vault (strictly owner-only)
+    match /user_wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'createdAt', 'updatedAt']) &&
+                       isValidUserWallet(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserWallet(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // Subcollection for buyer-private HTLC preimages
+      match /escrow_secrets/{escrowId} {
+        allow get: if isSignedIn() && isValidId(escrowId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(escrowId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().escrowId == escrowId &&
+                         incoming().keys().hasAll(['userId', 'escrowId', 'htlcPreimage', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'escrowId', 'htlcPreimage', 'createdAt', 'updatedAt']) &&
+                         isValidEscrowSecret(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(escrowId) && request.auth.uid == userId;
+      }
+    }
+
+    // 2. Shared Network Nodes (4 nodes per install synced to shared DTRA network)
+    match /network_nodes/{nodeId} {
+      allow get: if isSignedIn() && isValidId(nodeId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(nodeId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['networkId', 'ownerUid', 'ownerLabel', 'nodeSlotId', 'name', 'role', 'isOnline', 'sigAlgorithm', 'sigPublicKeyBase64', 'sigFingerprint', 'kemPublicKeyBase64', 'kemFingerprint', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'ownerUid', 'ownerLabel', 'nodeSlotId', 'name', 'role', 'isOnline', 'sigAlgorithm', 'sigPublicKeyBase64', 'sigFingerprint', 'kemPublicKeyBase64', 'kemFingerprint', 'createdAt', 'updatedAt']) &&
+                       isValidNetworkNode(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(nodeId) &&
+                       isValidNetworkNode(incoming()) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().networkId == existing().networkId &&
+                       incoming().nodeSlotId == existing().nodeSlotId &&
+                       incoming().sigAlgorithm == existing().sigAlgorithm &&
+                       incoming().sigPublicKeyBase64 == existing().sigPublicKeyBase64 &&
+                       incoming().sigFingerprint == existing().sigFingerprint &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'kemPublicKeyBase64', 'kemFingerprint', 'role', 'ownerLabel', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(nodeId) && existing().ownerUid == request.auth.uid;
+    }
+
+    // 3. Immutable Shared DAG Consensus Rounds
+    match /consensus_rounds/{roundDocId} {
+      allow get: if isSignedIn() && isValidId(roundDocId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(roundDocId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['networkId', 'authorUid', 'index', 'consensusRound', 'previousHash', 'otherParentHash', 'merkleRoot', 'blockHash', 'proposerNodeId', 'proposerNodeName', 'quorumVotesJson', 'kemEnvelopeDigest', 'kemEncapsulationBytes', 'timestampMillis', 'consensusTimestampMillis', 'createdAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'authorUid', 'index', 'consensusRound', 'previousHash', 'otherParentHash', 'merkleRoot', 'blockHash', 'proposerNodeId', 'proposerNodeName', 'quorumVotesJson', 'kemEnvelopeDigest', 'kemEncapsulationBytes', 'timestampMillis', 'consensusTimestampMillis', 'createdAt']) &&
+                       isValidConsensusRound(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 4. Immutable Shared Ledger Records
+    match /ledger_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(recordId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'authorUid', 'roundDocId', 'blockIndex', 'recordType', 'dataSource', 'subject', 'payload', 'payloadSha3', 'rowCount', 'dataBytes', 'contributionCredits', 'sanitizedColumns', 'signerNodeId', 'signerNodeName', 'pqcAlgorithm', 'signatureBase64', 'timestampMillis', 'merkleIndex', 'createdAt']) &&
+                       isValidLedgerRecord(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 5. Shared P2P Marketplace Listings
+    match /marketplace_items/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       incoming().sellerUid == request.auth.uid &&
+                       incoming().buyerUid == '' &&
+                       incoming().status == 'AVAILABLE' &&
+                       incoming().keys().hasAll(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'title', 'description', 'category', 'priceMicroSafeth', 'sellerUid', 'sellerName', 'sellerAddress', 'sellerPgpKeyId', 'buyerUid', 'nftTokenId', 'nftImageSha3', 'nftImageBase64', 'nftSignaturePrefix', 'status', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                       isValidMarketplaceItem(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       isValidMarketplaceItem(incoming()) &&
+                       existing().status != 'SOLD' &&
+                       incoming().networkId == existing().networkId &&
+                       incoming().sellerUid == existing().sellerUid &&
+                       incoming().nftTokenId == existing().nftTokenId &&
+                       incoming().nftImageSha3 == existing().nftImageSha3 &&
+                       incoming().createdAtMillis == existing().createdAtMillis &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Buyer locks AVAILABLE item into escrow
+                         (
+                           existing().status == 'AVAILABLE' &&
+                           incoming().status == 'IN_ESCROW' &&
+                           incoming().buyerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerUid', 'updatedAt'])
+                         ) ||
+                         // Action 2: Buyer releases escrow to SOLD
+                         (
+                           existing().status == 'IN_ESCROW' &&
+                           incoming().status == 'SOLD' &&
+                           existing().buyerUid == request.auth.uid &&
+                           incoming().buyerUid == existing().buyerUid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         ) ||
+                         // Action 3: Buyer or Seller refunds IN_ESCROW back to AVAILABLE
+                         (
+                           existing().status == 'IN_ESCROW' &&
+                           incoming().status == 'AVAILABLE' &&
+                           (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid) &&
+                           incoming().buyerUid == '' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerUid', 'updatedAt'])
+                         ) ||
+                         // Action 4: Seller updates own AVAILABLE item metadata
+                         (
+                           existing().sellerUid == request.auth.uid &&
+                           existing().status == 'AVAILABLE' &&
+                           incoming().status == 'AVAILABLE' &&
+                           incoming().buyerUid == '' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priceMicroSafeth', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(itemId) && existing().sellerUid == request.auth.uid && existing().status == 'AVAILABLE';
+    }
+
+    // 6. Participant-Scoped 2-of-3 HTLC Escrows
+    match /escrow_transactions/{escrowId} {
+      allow get: if isSignedIn() && isValidId(escrowId) && request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().participantUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(escrowId) &&
+                       incoming().buyerUid == request.auth.uid &&
+                       incoming().status == 'FUNDED_LOCKED' &&
+                       incoming().htlcPreimage == '' &&
+                       incoming().buyerArmoredApproval == '' &&
+                       incoming().settlementBlockIndex == -1 &&
+                       incoming().keys().hasAll(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'itemId', 'itemTitle', 'amountMicroSafeth', 'buyerUid', 'buyerAddress', 'buyerPgpKeyId', 'buyerPgpPublicKeyBase64', 'buyerArmoredPublicKey', 'sellerUid', 'sellerAddress', 'sellerPgpKeyId', 'participantUids', 'arbitratorNodeName', 'htlcHashLockSha3', 'htlcPreimage', 'nftTokenId', 'nftImageSha3', 'status', 'buyerArmoredApproval', 'fundingBlockIndex', 'settlementBlockIndex', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                       isValidEscrowTransaction(incoming()) &&
+                       incoming().participantUids[0] == request.auth.uid &&
+                       incoming().participantUids[1] == incoming().sellerUid &&
+                       exists(/databases/$(database)/documents/marketplace_items/$(incoming().itemId)) &&
+                       get(/databases/$(database)/documents/marketplace_items/$(incoming().itemId)).data.sellerUid == incoming().sellerUid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(escrowId) &&
+                       isValidEscrowTransaction(incoming()) &&
+                       existing().status in ['FUNDED_LOCKED', 'DELIVERED_AWAITING_PGP'] &&
+                       incoming().networkId == existing().networkId &&
+                       incoming().buyerUid == existing().buyerUid &&
+                       incoming().sellerUid == existing().sellerUid &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().itemId == existing().itemId &&
+                       incoming().amountMicroSafeth == existing().amountMicroSafeth &&
+                       incoming().htlcHashLockSha3 == existing().htlcHashLockSha3 &&
+                       incoming().nftTokenId == existing().nftTokenId &&
+                       incoming().createdAtMillis == existing().createdAtMillis &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Seller marks item delivered
+                         (
+                           request.auth.uid == existing().sellerUid &&
+                           existing().status == 'FUNDED_LOCKED' &&
+                           incoming().status == 'DELIVERED_AWAITING_PGP' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAtMillis', 'updatedAt'])
+                         ) ||
+                         // Action 2: Buyer approves & releases escrow with PGP signature & HTLC preimage
+                         (
+                           request.auth.uid == existing().buyerUid &&
+                           incoming().status == 'RELEASED_SETTLED' &&
+                           incoming().buyerArmoredApproval.size() >= 40 &&
+                           incoming().htlcPreimage.size() >= 16 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerArmoredApproval', 'htlcPreimage', 'settlementBlockIndex', 'updatedAtMillis', 'updatedAt'])
+                         ) ||
+                         // Action 3: Buyer or Seller executes timelock refund
+                         (
+                           (request.auth.uid == existing().buyerUid || request.auth.uid == existing().sellerUid) &&
+                           incoming().status == 'REFUNDED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'settlementBlockIndex', 'updatedAtMillis', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    // 7. Shared PQC & Screenshot-Protected Image NFTs
+    match /dtra_nfts/{tokenId} {
+      allow get: if isSignedIn() && isValidId(tokenId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(tokenId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().lastEscrowId == '' &&
+                       incoming().keys().hasAll(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'serialNumber', 'dappOrigin', 'platform', 'title', 'ownerUid', 'ownerAddress', 'merkleRootSha3', 'rowCount', 'dataBytes', 'pqcSignaturePrefix', 'mintedAtMillis', 'isImageNft', 'imageSha3', 'imageBase64', 'screenshotProtected', 'lastEscrowId', 'createdAt', 'updatedAt']) &&
+                       isValidDtraNft(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(tokenId) &&
+                       isValidDtraNft(incoming()) &&
+                       incoming().networkId == existing().networkId &&
+                       incoming().serialNumber == existing().serialNumber &&
+                       incoming().isImageNft == existing().isImageNft &&
+                       incoming().screenshotProtected == existing().screenshotProtected &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Current owner transfers NFT directly
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'ownerAddress', 'pqcSignaturePrefix', 'updatedAt'])
+                         ) ||
+                         // Action 2: Buyer claims bundled Image NFT atomically via settled escrow WriteBatch
+                         (
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().lastEscrowId.size() >= 1 &&
+                           isValidId(incoming().lastEscrowId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'ownerAddress', 'pqcSignaturePrefix', 'lastEscrowId', 'updatedAt']) &&
+                           getAfter(/databases/$(database)/documents/escrow_transactions/$(incoming().lastEscrowId)).data.status == 'RELEASED_SETTLED' &&
+                           getAfter(/databases/$(database)/documents/escrow_transactions/$(incoming().lastEscrowId)).data.buyerUid == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/escrow_transactions/$(incoming().lastEscrowId)).data.nftTokenId == tokenId
+                         )
+                       );
+
+      allow delete: if false;
+    }
+  }
+}
