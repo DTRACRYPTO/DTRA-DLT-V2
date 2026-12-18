@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FactCheck
@@ -80,6 +82,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.UploadScreen
+import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.DtraQuantumTheme
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
@@ -101,6 +104,9 @@ object MarketRoute
 
 @Serializable
 object LedgerRoute
+
+@Serializable
+object WalletRoute
 
 @Serializable
 object AuditRoute
@@ -216,6 +222,13 @@ fun DtraQuantumApp(
                 selectedIcon = Icons.Filled.AccountTree,
                 unselectedIcon = Icons.Outlined.AccountTree,
                 testTag = "nav_ledger"
+            ),
+            NavDestinationItem(
+                route = WalletRoute,
+                labelRes = R.string.nav_wallet,
+                selectedIcon = Icons.Filled.AccountBalanceWallet,
+                unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+                testTag = "nav_wallet"
             ),
             NavDestinationItem(
                 route = AuditRoute,
@@ -379,11 +392,16 @@ fun DtraQuantumApp(
                                 uiState = uiState,
                                 onVerifyMerkleProof = viewModel::verifyRecordMerkleProof,
                                 onEncryptBuyerPackage = viewModel::encryptBuyerPackage,
-                                onTransferSafeth = viewModel::submitSafethTransfer,
                                 onMintProductNft = viewModel::mintProductNft,
                                 onTransferNft = viewModel::transferDatasetNft,
                                 onInspectNft = viewModel::inspectProtectedNft,
                                 onBuildExportJson = viewModel::buildExportSnapshotJson
+                            )
+                        }
+                        composable<WalletRoute> {
+                            WalletScreen(
+                                uiState = uiState,
+                                onTransferSafeth = viewModel::submitSafethTransfer
                             )
                         }
                         composable<AuditRoute> {

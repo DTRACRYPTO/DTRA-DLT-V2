@@ -843,7 +843,8 @@ class DltRepository(
         nftSignaturePrefix = nftSignaturePrefix,
         status = runCatching { ListingStatus.valueOf(status) }.getOrDefault(ListingStatus.AVAILABLE),
         createdAtMillis = createdAtMillis,
-        copyrightNotice = copyrightNotice
+        copyrightNotice = copyrightNotice,
+        isAnonymous = isAnonymous
     )
 
     private fun MarketplaceItem.toEntity(): MarketplaceItemEntity = MarketplaceItemEntity(
@@ -861,7 +862,8 @@ class DltRepository(
         nftSignaturePrefix = nftSignaturePrefix,
         status = status.name,
         createdAtMillis = createdAtMillis,
-        copyrightNotice = copyrightNotice
+        copyrightNotice = copyrightNotice,
+        isAnonymous = isAnonymous
     )
 
     private fun EscrowEntity.toDomain(): EscrowTransaction = EscrowTransaction(

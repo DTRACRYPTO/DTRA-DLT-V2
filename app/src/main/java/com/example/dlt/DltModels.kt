@@ -71,7 +71,8 @@ data class MarketplaceItem(
     val sellerUid: String = "",
     val buyerUid: String = "",
     val nftImageBase64: String = "",
-    val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES
+    val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES,
+    val isAnonymous: Boolean = false
 ) {
     val priceSafeth: Double
         get() = priceMicroSafeth / 1000.0

@@ -245,9 +245,9 @@ internal fun MarketplaceItem.toFirestoreCreateMap(
     "description" to description.take(800),
     "category" to category.take(60),
     "priceMicroSafeth" to priceMicroSafeth,
-    "sellerUid" to sellerUid,
-    "sellerName" to sellerName.take(80),
-    "sellerAddress" to sellerAddress.take(120),
+    "sellerUid" to if (isAnonymous) "ANONYMOUS_ZK" else sellerUid,
+    "sellerName" to if (isAnonymous) "Anonymous ZK Peer" else sellerName.take(80),
+    "sellerAddress" to if (isAnonymous) "dtra-pq1zk0000000000" else sellerAddress.take(120),
     "sellerPgpKeyId" to sellerPgpKeyId.take(64),
     "buyerUid" to "",
     "nftTokenId" to nftTokenId,
@@ -257,6 +257,7 @@ internal fun MarketplaceItem.toFirestoreCreateMap(
     "copyrightNotice" to copyrightNotice.ifBlank { COPYRIGHT_SAFETH_MINISTRIES }.take(80),
     "status" to ListingStatus.AVAILABLE.name,
     "createdAtMillis" to createdAtMillis,
+    "isAnonymous" to isAnonymous,
     "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp()
 )
@@ -290,7 +291,8 @@ internal fun DocumentSnapshot.toMarketplaceItem(context: Context): MarketplaceIt
         sellerUid = stringField("sellerUid"),
         buyerUid = stringField("buyerUid"),
         nftImageBase64 = imgBase64,
-        copyrightNotice = stringField("copyrightNotice", COPYRIGHT_SAFETH_MINISTRIES)
+        copyrightNotice = stringField("copyrightNotice", COPYRIGHT_SAFETH_MINISTRIES),
+        isAnonymous = boolField("isAnonymous", false)
     )
 }
 

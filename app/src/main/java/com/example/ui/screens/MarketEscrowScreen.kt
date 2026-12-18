@@ -108,7 +108,7 @@ fun MarketEscrowScreen(
     uiState: DltUiState,
     onCaptureItemPhoto: (File) -> Unit,
     onUploadItemPhoto: (Uri) -> Unit,
-    onCreateListing: (title: String, description: String, category: String, priceText: String) -> Unit,
+    onCreateListing: (title: String, description: String, category: String, priceText: String, isAnonymous: Boolean) -> Unit,
     onBuyWithEscrow: (MarketplaceItem) -> Unit,
     onUpdateTracking: (escrowId: String, carrier: String, trackingNumber: String, isDelivered: Boolean) -> Unit,
     onSubmitFeedback: (escrowId: String, isPositive: Boolean, stars: Int, comment: String) -> Unit,
@@ -356,8 +356,8 @@ fun MarketEscrowScreen(
                             capturedItemImage = uiState.capturedItemImage,
                             onCaptureItemPhoto = onCaptureItemPhoto,
                             onUploadItemPhoto = onUploadItemPhoto,
-                            onCreateListing = { title, desc, cat, price ->
-                                onCreateListing(title, desc, cat, price)
+                            onCreateListing = { title, desc, cat, price, isAnon ->
+                                onCreateListing(title, desc, cat, price, isAnon)
                                 activeTab = MarketSubTab.BROWSE
                             }
                         )
@@ -817,13 +817,14 @@ private fun CreateListingCard(
     capturedItemImage: SealedNftImage?,
     onCaptureItemPhoto: (File) -> Unit,
     onUploadItemPhoto: (Uri) -> Unit,
-    onCreateListing: (String, String, String, String) -> Unit
+    onCreateListing: (String, String, String, String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(ProductCategory.ELECTRONICS.displayName) }
     var priceText by remember { mutableStateOf("1.500") }
+    var isAnonymousListing by remember { mutableStateOf(false) }
     val categories = ProductCategory.entries.map { it.displayName }
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -1026,8 +1027,41 @@ private fun CreateListingCard(
                     .fillMaxWidth()
                     .testTag("listing_price_input")
             )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, if (isAnonymousListing) QuantumTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Zero-Knowledge Anonymous Listing",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = if (isAnonymousListing) "Seller identity is hidden (Anonymous ZK-proof escrow settlement)"
+                            else "Standard public merchant identity",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = isAnonymousListing,
+                        onCheckedChange = { isAnonymousListing = it },
+                        modifier = Modifier.testTag("zk_anonymous_listing_switch")
+                    )
+                }
+            }
+
             Button(
-                onClick = { onCreateListing(title, description, category, priceText) },
+                onClick = { onCreateListing(title, description, category, priceText, isAnonymousListing) },
                 enabled = !isBusy && title.isNotBlank() && capturedItemImage != null,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1037,6 +1071,7 @@ private fun CreateListingCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     if (capturedItemImage == null) "Upload or Take Product Photo First"
+                    else if (isAnonymousListing) "List Product Anonymously (ZK)"
                     else "List Product & Mint Image NFT"
                 )
             }

@@ -3,6 +3,7 @@
     <string name="nav_upload">Upload</string>
     <string name="nav_market">Market</string>
     <string name="nav_ledger">Ledger</string>
+    <string name="nav_wallet">Wallet</string>
     <string name="nav_audit">Audit</string>
     <string name="hero_subtitle">DAG-Style DLT • NIST ML-DSA + ML-KEM-768 + SHA3-256</string>
     <string name="copyright_notice">© Safeth Ministries • DTRA Quantum DLT</string>

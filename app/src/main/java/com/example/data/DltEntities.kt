@@ -75,7 +75,8 @@ data class MarketplaceItemEntity(
     val nftSignaturePrefix: String,
     val status: String,
     val createdAtMillis: Long,
-    val copyrightNotice: String = "© Safeth Ministries"
+    val copyrightNotice: String = "© Safeth Ministries",
+    val isAnonymous: Boolean = false
 )
 
 @Entity(tableName = "escrow_transactions")

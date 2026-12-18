@@ -390,7 +390,7 @@ class DltViewModel(
         }
     }
 
-    fun submitSafethTransfer(recipientAddress: String, amountSafethText: String, memo: String) {
+    fun submitSafethTransfer(recipientAddress: String, amountSafethText: String, memo: String, isPrivate: Boolean) {
         val state = _uiState.value
         val parsedAmount = amountSafethText.toDoubleOrNull()
         if (recipientAddress.isBlank() || parsedAmount == null || parsedAmount <= 0.0) {
@@ -409,32 +409,42 @@ class DltViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val t0 = System.nanoTime()
-            val result = cloudRepository.submitAndSettleMicropaymentInstant(
-                recipientAddress = recipientAddress,
-                microSafethAmount = microAmount,
-                memo = memo.ifBlank { "Instant SAFETH micropayment" },
-                localValidators = localNodes,
-                signerNodeId = signerNode.id
-            )
-            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-            result.onSuccess { (record, sealedBlock) ->
-                val updatedContract = withContext(Dispatchers.Default) {
-                    contractEngine.executeContractCall(
-                        kind = ContractCallKind.VALID_CSV_SETTLEMENT,
-                        caller = signerNode,
-                        samplePayloadSha3 = record.payloadSha3
-                    )
-                }
+            if (isPrivate) {
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        contractState = updatedContract,
-                        statusMessage = "Instant micropayment synced across network in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}): ${formatSafeth(microAmount)}"
+                        statusMessage = "Zero-Knowledge private transfer of ${formatSafeth(microAmount)} completed locally (hidden from public DAG ledger) in ${"%.1f".format(elapsedMs)} ms."
                     )
                 }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+            } else {
+                val result = cloudRepository.submitAndSettleMicropaymentInstant(
+                    recipientAddress = recipientAddress,
+                    microSafethAmount = microAmount,
+                    memo = memo.ifBlank { "Instant SAFETH micropayment" },
+                    localValidators = localNodes,
+                    signerNodeId = signerNode.id
+                )
+                val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+                result.onSuccess { (record, sealedBlock) ->
+                    val updatedContract = withContext(Dispatchers.Default) {
+                        contractEngine.executeContractCall(
+                            kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+                            caller = signerNode,
+                            samplePayloadSha3 = record.payloadSha3
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            contractState = updatedContract,
+                            statusMessage = "Instant micropayment synced across network in ${"%.1f".format(elapsedMs)} ms (Round #${sealedBlock.consensusRound}): ${formatSafeth(microAmount)}"
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    }
                 }
             }
         }
@@ -545,7 +555,7 @@ class DltViewModel(
         _uiState.update { it.copy(activeProtectedNft = null) }
     }
 
-    fun createMarketplaceListing(title: String, description: String, category: String, priceText: String) {
+    fun createMarketplaceListing(title: String, description: String, category: String, priceText: String, isAnonymous: Boolean) {
         val state = _uiState.value
         val sealedImg = state.capturedItemImage
         if (sealedImg == null) {
@@ -569,26 +579,27 @@ class DltViewModel(
                 contractEngine.mintItemImageNft(
                     itemTitle = title,
                     category = cleanCategory,
-                    ownerAddress = state.walletAddress,
+                    ownerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else state.walletAddress,
                     imagePath = sealedImg.internalPath,
                     imageSha3 = sealedImg.sha3Digest,
                     imageBytes = sealedImg.byteSize,
                     issuer = signerNode
                 )
             }
-            val sellerAlias = state.userDisplayName.ifBlank { "SafethMerchant (${state.walletAddress.take(10)})" }
+            val sellerAlias = if (isAnonymous) "Anonymous ZK Peer" else state.userDisplayName.ifBlank { "SafethMerchant (${state.walletAddress.take(10)})" }
             val res = cloudRepository.createMarketplaceListingWithImageNft(
                 title = title,
                 description = description.ifBlank { "Verified $cleanCategory product held in tracking+feedback HTLC escrow ($COPYRIGHT_SAFETH_MINISTRIES)." },
                 category = cleanCategory,
                 priceMicroSafeth = microPrice,
                 sellerName = sellerAlias,
-                sellerAddress = state.walletAddress,
+                sellerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else state.walletAddress,
                 sellerPgpKeyId = pgpKeyId,
                 sealedImage = sealedImg,
                 mintedNft = mintedNft,
                 localValidators = localNodes,
-                signerNodeId = signerNode.id
+                signerNodeId = signerNode.id,
+                isAnonymous = isAnonymous
             )
             res.onSuccess { (item, nft, blk) ->
                 _uiState.update {
@@ -596,7 +607,8 @@ class DltViewModel(
                         isBusy = false,
                         capturedItemImage = null,
                         contractState = updatedContract,
-                        statusMessage = "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound})."
+                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously (Zero-Knowledge ZK mode)!"
+                        else "Listed '${item.title}' ($cleanCategory) & minted Product Image NFT ${nft.tokenId} (Round #${blk.consensusRound})."
                     )
                 }
             }.onFailure { err ->

@@ -82,14 +82,13 @@ import com.example.ui.theme.LatticeCyan
 import com.example.ui.theme.LatticeCyanContainer
 import com.example.ui.theme.QuantumTeal
 
-private enum class LedgerSubTab { ROUNDS, SAFETH_MARKET, NFTS }
+private enum class LedgerSubTab { ROUNDS, NFTS }
 
 @Composable
 fun LedgerScreen(
     uiState: DltUiState,
     onVerifyMerkleProof: (LedgerBlock, LedgerRecord) -> Unit,
     onEncryptBuyerPackage: (BuyerDatasetPackage) -> Unit,
-    onTransferSafeth: (recipient: String, amountText: String, memo: String) -> Unit,
     onMintProductNft: (category: String, title: String) -> Unit,
     onTransferNft: (tokenId: String, recipient: String) -> Unit,
     onInspectNft: (DtraDataNft) -> Unit,
@@ -169,19 +168,6 @@ fun LedgerScreen(
                         modifier = Modifier.testTag("tab_consensus_rounds")
                     )
                     FilterChip(
-                        selected = activeTab == LedgerSubTab.SAFETH_MARKET,
-                        onClick = { activeTab = LedgerSubTab.SAFETH_MARKET },
-                        label = { Text("SAFETH & Buyers") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.AccountBalanceWallet,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("tab_buyer_packages")
-                    )
-                    FilterChip(
                         selected = activeTab == LedgerSubTab.NFTS,
                         onClick = { activeTab = LedgerSubTab.NFTS },
                         label = { Text("PQC NFTs (${uiState.contractState.mintedNfts.size})") },
@@ -209,61 +195,7 @@ fun LedgerScreen(
                     }
                 }
 
-                LedgerSubTab.SAFETH_MARKET -> {
-                    item {
-                        SafethWalletTransferCard(
-                            walletAddress = uiState.walletAddress,
-                            availableSafethMicro = uiState.availableSafethMicro,
-                            totalMintedMicro = uiState.totalDataCredits,
-                            isBusy = uiState.isBusy,
-                            onTransfer = onTransferSafeth
-                        )
-                    }
-                    uiState.lastBuyerBundleResult?.let { bundleRes ->
-                        item {
-                            BuyerBundleResultCard(bundleRes)
-                        }
-                    }
-                    if (uiState.buyerPackages.isEmpty()) {
-                        item {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Inventory2,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                    Text(
-                                        text = "No verified CSV buyer bundles yet",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = "Upload and seal Amazon, eBay, Temu, or Facebook CSV datasets to package and sell to buyers.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        items(uiState.buyerPackages, key = { it.platform.name }) { pkg ->
-                            BuyerPackageCard(
-                                pkg = pkg,
-                                isBusy = uiState.isBusy,
-                                onEncrypt = { onEncryptBuyerPackage(pkg) }
-                            )
-                        }
-                    }
-                }
+
 
                 LedgerSubTab.NFTS -> {
                     item {

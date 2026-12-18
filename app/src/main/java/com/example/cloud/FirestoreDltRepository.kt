@@ -984,7 +984,8 @@ class FirestoreDltRepository(
         sealedImage: SealedNftImage,
         mintedNft: DtraDataNft,
         localValidators: List<ValidatorNode>,
-        signerNodeId: String
+        signerNodeId: String,
+        isAnonymous: Boolean
     ): Result<Triple<MarketplaceItem, DtraDataNft, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
             val imgBase64 = ImageNftVault.encodeFileToCompactBase64(sealedImage.internalPath)
@@ -1004,9 +1005,10 @@ class FirestoreDltRepository(
                 nftSignaturePrefix = mintedNft.pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE,
                 createdAtMillis = System.currentTimeMillis(),
-                sellerUid = currentUid,
+                sellerUid = if (isAnonymous) "ANONYMOUS_ZK" else currentUid,
                 nftImageBase64 = imgBase64,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
+                isAnonymous = isAnonymous
             )
             val signer = localValidators.find { it.id == signerNodeId }
                 ?: localValidators.firstOrNull { it.isLocalDeviceNode }
