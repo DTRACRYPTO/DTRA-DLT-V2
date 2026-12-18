@@ -296,6 +296,40 @@ object DltConsensusEngine {
         )
     }
 
+    fun createTokenTransferRecord(
+        token: DtraNativeTokenSpec,
+        amount: java.math.BigInteger,
+        fromAddress: String,
+        recipientAddress: String,
+        memo: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
+    ): LedgerRecord {
+        val amtLabel = DtraTokenRegistry.formatWholeUnits(amount)
+        val cleanFrom = fromAddress.trim()
+        val cleanRecipient = recipientAddress.trim()
+        return createSignedRecord(
+            recordType = RecordType.TOKEN_TRANSFER,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "P2P Send $amtLabel ${token.symbol} -> ${cleanRecipient.take(18)}…",
+            payload = DtraTokenRegistry.buildPeerTokenTransferPayload(
+                spec = token,
+                amount = amount,
+                fromAddress = cleanFrom,
+                recipientAddress = cleanRecipient,
+                memo = memo
+            ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
+            rowCount = 1,
+            dataBytes = 208L,
+            contributionCredits = 0L,
+            sanitizedColumns = "symbol, contract, amount, from, recipient, memo, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun createNftTransferRecord(
         tokenId: String,
         itemTitle: String,

@@ -648,6 +648,27 @@ class DtraSmartContractEngine {
         return state
     }
 
+    fun syncLiveDeployments(blocks: List<LedgerBlock>): AdaptiveContractState {
+        val latestRoundByAddr = mutableMapOf<String, Long>()
+        for (block in blocks.sortedBy { it.index }) {
+            for (rec in block.records) {
+                if (rec.isTampered || rec.recordType != RecordType.CONTRACT_LAUNCH) continue
+                val addr = DtraTransactionPolicy.parsePayloadField(rec.payload, "addr") ?: continue
+                latestRoundByAddr[addr.trim()] = block.consensusRound
+            }
+        }
+        val updatedContracts = state.deployedContracts.map { contract ->
+            val liveRound = latestRoundByAddr[contract.contractAddress]
+            if (liveRound != null) {
+                contract.copy(isLaunchedOnDlt = true, launchRound = liveRound)
+            } else {
+                contract.copy(isLaunchedOnDlt = false, launchRound = 0L)
+            }
+        }
+        state = state.copy(deployedContracts = updatedContracts)
+        return state
+    }
+
     fun mintItemImageNft(
         itemTitle: String,
         category: String = ProductCategory.ELECTRONICS.displayName,

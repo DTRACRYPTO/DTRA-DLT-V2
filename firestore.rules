@@ -62,6 +62,17 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidPeerWallet(data) {
+      return isSharedNetwork(data) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.walletAddress is string && data.walletAddress.size() >= 8 && data.walletAddress.size() <= 120 &&
+             data.nodeCount is int && data.nodeCount >= 0 && data.nodeCount <= 64 &&
+             data.isOnline is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidNetworkNode(data) {
       return isSharedNetwork(data) &&
              data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
@@ -90,7 +101,7 @@ service cloud.firestore {
              data.blockHash is string && data.blockHash.size() == 64 &&
              data.proposerNodeId is string && data.proposerNodeId.size() >= 1 && data.proposerNodeId.size() <= 128 &&
              data.proposerNodeName is string && data.proposerNodeName.size() >= 1 && data.proposerNodeName.size() <= 80 &&
-             data.quorumVotesJson is string && data.quorumVotesJson.size() >= 2 && data.quorumVotesJson.size() <= 120000 &&
+             data.quorumVotesJson is string && data.quorumVotesJson.size() >= 2 && data.quorumVotesJson.size() <= 200000 &&
              data.kemEnvelopeDigest is string && data.kemEnvelopeDigest.size() >= 16 && data.kemEnvelopeDigest.size() <= 128 &&
              data.kemEncapsulationBytes is int && data.kemEncapsulationBytes >= 0 && data.kemEncapsulationBytes <= 16384 &&
              data.timestampMillis is int && data.timestampMillis >= 0 &&
@@ -115,7 +126,7 @@ service cloud.firestore {
              data.signerNodeId is string && data.signerNodeId.size() >= 1 && data.signerNodeId.size() <= 128 &&
              data.signerNodeName is string && data.signerNodeName.size() >= 1 && data.signerNodeName.size() <= 80 &&
              data.pqcAlgorithm is string && data.pqcAlgorithm in ['ML_DSA_44', 'ML_DSA_65', 'ML_DSA_87', 'SLH_DSA_128F'] &&
-             data.signatureBase64 is string && data.signatureBase64.size() >= 16 && data.signatureBase64.size() <= 25000 &&
+             data.signatureBase64 is string && data.signatureBase64.size() >= 16 && data.signatureBase64.size() <= 32000 &&
              data.timestampMillis is int && data.timestampMillis >= 0 &&
              data.merkleIndex is int && data.merkleIndex >= -1 && data.merkleIndex <= 100000 &&
              isValidTimestamp(data.createdAt);
@@ -248,6 +259,31 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(escrowId) && request.auth.uid == userId;
       }
+    }
+
+    // 1b. Public Peer Wallet Directory (no private keys or raw email addresses)
+    match /peer_wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isSharedNetwork(existing());
+      allow list: if isSignedIn() && isSharedNetwork(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['networkId', 'userId', 'displayName', 'walletAddress', 'nodeCount', 'isOnline', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'userId', 'displayName', 'walletAddress', 'nodeCount', 'isOnline', 'createdAt', 'updatedAt']) &&
+                       isValidPeerWallet(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPeerWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().networkId == existing().networkId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'walletAddress', 'nodeCount', 'isOnline', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
     // 2. Shared Network Nodes (4 nodes per install synced to shared DTRA network)

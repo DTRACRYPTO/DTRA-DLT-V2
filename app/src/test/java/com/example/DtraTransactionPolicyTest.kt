@@ -156,4 +156,91 @@ class DtraTransactionPolicyTest {
         assertNotNull(output.newEncryptedStateRoot)
         assertFalse(output.returnData.contains("dtra-pq1recipient"))
     }
+
+    @Test
+    fun directReserveDeposits_updateReserveBalanceAccuratelyAndIgnoreTampering() {
+        assertTrue(DtraTransactionPolicy.isValidDtraAddress("dtra-pq1ABCdef12345"))
+        assertTrue(DtraTransactionPolicy.isTeamReserveAddress("DTRA-PQ1SAFETH0005TEAM"))
+
+        val nodes = makeValidators()
+        val signer = nodes.first()
+        val launchRecords = com.example.dlt.DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, signer, timestampMillis = 1_000L + idx)
+        }
+        val directMicro = DltConsensusEngine.createSafethTransferRecord(
+            recipientAddress = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS,
+            microSafethAmount = 250L, // 0.2500 SAFETH
+            memo = "Direct reserve top-up",
+            signerNode = signer,
+            timestampMillis = 1_100L
+        )
+        val directSafethWhole = DltConsensusEngine.createTreasurySendRecord(
+            token = com.example.dlt.DtraTokenRegistry.SAFETH_CASH,
+            amount = java.math.BigInteger("1000"),
+            recipientAddress = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS,
+            paymentRef = "Reserve transfer",
+            memo = "Fund reserve",
+            signerNode = signer,
+            timestampMillis = 1_110L
+        )
+        val directSftWhole = DltConsensusEngine.createTreasurySendRecord(
+            token = com.example.dlt.DtraTokenRegistry.SAFETH_TOKEN,
+            amount = java.math.BigInteger("500"),
+            recipientAddress = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS,
+            paymentRef = "Reserve SFT",
+            memo = "Fund SFT reserve",
+            signerNode = signer,
+            timestampMillis = 1_120L
+        )
+        val directDtraWhole = DltConsensusEngine.createTreasurySendRecord(
+            token = com.example.dlt.DtraTokenRegistry.DTRA_TOKEN,
+            amount = java.math.BigInteger("250"),
+            recipientAddress = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS,
+            paymentRef = "Reserve DTRA",
+            memo = "Fund DTRA reserve",
+            signerNode = signer,
+            timestampMillis = 1_130L
+        )
+
+        val block = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = "0".repeat(64),
+            pendingRecords = launchRecords + listOf(directMicro, directSafethWhole, directSftWhole, directDtraWhole),
+            proposer = signer,
+            allNodes = nodes,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        // 4 records have 0.0005 auto-fee = 0.0020 SAFETH (20 ten-thousandths)
+        // Plus 1 local private TX fee (5) + 0.0500 local private direct send (500)
+        // Plus directMicro (2500 ten-thousandths = 0.2500 SAFETH)
+        // Plus directSafethWhole (1000 SAFETH)
+        // Total SAFETH reserve = 1,000.3025 SAFETH
+        val summary = DtraTransactionPolicy.computeTeamReserveSummary(
+            blocks = listOf(block),
+            localPrivateFeeUnits = 5L,
+            localPrivateTxCount = 1,
+            localDirectSafethUnits = 500L,
+            localDirectDepositCount = 1
+        )
+        assertEquals(5, summary.transactionCount)
+        assertEquals(25L, summary.totalFeeTenThousandths)
+        assertEquals(3000L, summary.directSafethTenThousandths)
+        assertEquals(5, summary.directDepositCount)
+        assertEquals(java.math.BigInteger("1000"), summary.directSafethWholeUnits)
+        assertEquals(java.math.BigInteger("500"), summary.directSftWholeUnits)
+        assertEquals(java.math.BigInteger("250"), summary.directDtraWholeUnits)
+        assertEquals("1,000.3025 SAFETH", summary.totalSafethReserveFormatted)
+
+        // Tampered direct deposit must NOT inflate the reserve balance
+        val tamperedBlock = block.copy(
+            records = block.records.map {
+                if (it.id == directSafethWhole.id) it.copy(isTampered = true) else it
+            }
+        )
+        val afterTamper = DtraTransactionPolicy.computeTeamReserveSummary(blocks = listOf(tamperedBlock))
+        assertEquals(java.math.BigInteger.ZERO, afterTamper.directSafethWholeUnits)
+        assertEquals("0.2515 SAFETH", afterTamper.totalSafethReserveFormatted)
+    }
 }

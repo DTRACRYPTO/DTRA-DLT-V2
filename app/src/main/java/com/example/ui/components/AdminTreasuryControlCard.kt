@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.cloud.PeerWalletSummary
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.LaunchedTokenState
@@ -67,6 +68,12 @@ fun AdminTreasuryControlCard(
     liveContractCount: Int,
     totalContractCount: Int,
     isBusy: Boolean,
+    contractDeployMessage: String? = null,
+    contractDeployIsError: Boolean = false,
+    walletSendMessage: String? = null,
+    walletSendIsError: Boolean = false,
+    peerWallets: List<PeerWalletSummary> = emptyList(),
+    nodeNumberProvider: (String) -> Int = { 2 },
     onDeployAllContracts: () -> Unit,
     onLaunchAllTokens: () -> Unit,
     onSendFromTreasury: (
@@ -87,7 +94,7 @@ fun AdminTreasuryControlCard(
     var memo by remember { mutableStateOf("Buyer token order fulfillment") }
 
     val selectedState = tokenStates.find { it.spec.symbol == selectedSymbol }
-    val amountPresets = listOf("100", "1000", "10000", "100000")
+    val amountPresets = listOf("100", "1000", "10000", "100000", "1000000")
 
     Card(
         modifier = modifier
@@ -253,6 +260,28 @@ fun AdminTreasuryControlCard(
                 )
             }
 
+            if (!contractDeployMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (contractDeployIsError) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (contractDeployIsError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                        else EmeraldVerified.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_contract_deploy_feedback")
+                ) {
+                    Text(
+                        text = contractDeployMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (contractDeployIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
             if (unlaunchedCount > 0) {
                 Button(
                     onClick = onLaunchAllTokens,
@@ -316,7 +345,7 @@ fun AdminTreasuryControlCard(
                         val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
                         if (pasted.isNotEmpty()) {
                             val extracted = pasted.split(Regex("[\\s|,;]+"))
-                                .firstOrNull { it.startsWith("dtra-pq1") } ?: pasted
+                                .firstOrNull { it.startsWith("dtra-pq1", ignoreCase = true) } ?: pasted
                             recipientAddress = extracted
                             Toast.makeText(context, "Buyer address pasted!", Toast.LENGTH_SHORT).show()
                         }
@@ -328,6 +357,24 @@ fun AdminTreasuryControlCard(
                         contentDescription = "Paste Buyer DTRA Address",
                         tint = LatticeCyan
                     )
+                }
+            }
+
+            if (peerWallets.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    peerWallets.forEach { peer ->
+                        FilterChip(
+                            selected = recipientAddress.equals(peer.walletAddress, ignoreCase = true),
+                            onClick = { recipientAddress = peer.walletAddress },
+                            label = { Text("Node #${nodeNumberProvider(peer.userId)}: ${peer.displayName.take(14)}") },
+                            modifier = Modifier.testTag("admin_peer_chip_${peer.userId.take(8)}")
+                        )
+                    }
                 }
             }
 
@@ -415,6 +462,28 @@ fun AdminTreasuryControlCard(
                         "Launch $selectedSymbol First to Send"
                     }
                 )
+            }
+
+            if (!walletSendMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (walletSendIsError) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (walletSendIsError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                        else EmeraldVerified.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_send_feedback")
+                ) {
+                    Text(
+                        text = walletSendMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (walletSendIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
 
             if (recentSends.isNotEmpty()) {

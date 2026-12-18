@@ -175,6 +175,40 @@ class DtraWalletVaultContract : DtraSmartContract {
                     logMessage = "DtraWalletVaultV1 approved admin treasury distribution of $amount ${spec.symbol} to $recipient."
                 )
             }
+            "peerTokenTransfer" -> {
+                val symbol = args["symbol"]?.uppercase().orEmpty()
+                val fromAddr = args["from"].orEmpty().trim()
+                val recipient = args["recipient"].orEmpty().trim()
+                val amountRaw = args["amount"].orEmpty()
+                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
+                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                if (spec == null || amount == null ||
+                    !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(fromAddr) ||
+                    !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(recipient) ||
+                    fromAddr.equals(recipient, ignoreCase = true)
+                ) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "PEER_TRANSFER_INVALID_ARGS",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_P2P_ARGS|$now"),
+                        proofDigest = "INVALID_ARGS",
+                        logMessage = "DtraWalletVaultV1 rejected invalid peer-to-peer token transfer parameters."
+                    )
+                }
+                val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
+                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|P2P|${spec.symbol}|$amount|$fromAddr->$recipient|$txAddress|$now")
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_P2P|${spec.symbol}|$amount|$txAddress").take(16)
+                ContractCallOutput(
+                    success = true,
+                    returnData = "PEER_TRANSFER_SENT: $amount ${spec.symbol} $fromAddr -> $recipient (tx=$txAddress, team reserve=${com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL})",
+                    gasUsed = 38_500L,
+                    newEncryptedStateRoot = root,
+                    proofDigest = zkProof,
+                    logMessage = "DtraWalletVaultV1 approved P2P transfer of $amount ${spec.symbol} from $fromAddr to $recipient."
+                )
+            }
             else -> {
                 val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_WLT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")

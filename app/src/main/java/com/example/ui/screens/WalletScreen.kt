@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
@@ -52,7 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
@@ -76,7 +80,7 @@ import com.example.ui.theme.QuantumTeal
 @Composable
 fun WalletScreen(
     uiState: DltUiState,
-    onTransferSafeth: (recipient: String, amountText: String, memo: String, isPrivate: Boolean) -> Unit,
+    onTransferSafeth: (recipient: String, amountText: String, memo: String, isPrivate: Boolean, selectedTokenName: String) -> Unit,
     onRotateDtraAddress: () -> Unit,
     onRefreshPurchaseQuotes: () -> Unit,
     onNewPurchaseOrderId: () -> Unit,
@@ -90,12 +94,22 @@ fun WalletScreen(
     val context = LocalContext.current
     var selectedToken by remember { mutableStateOf("SAFETH Cash") }
     var recipient by remember { mutableStateOf("dtra-pq1buyer7739a40c") }
-    var amountText by remember { mutableStateOf("0.050") }
+    var amountText by remember { mutableStateOf(if (uiState.isTokenAdmin) "1000" else "0.050") }
     var memo by remember { mutableStateOf("Instant DLT transfer") }
     var isZeroKnowledgePrivate by remember { mutableStateOf(false) }
 
     val tokens = listOf("SAFETH Cash", "SAFETH Token", "DTRA Token")
-    val presets = listOf("0.005", "0.050", "0.250", "1.000")
+    val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken)
+    val selectedLaunchedState = uiState.launchedTokenState(selectedSymbol)
+    val peerWholeBal = uiState.receivedTokenBalances[selectedSymbol] ?: java.math.BigInteger.ZERO
+    val usingAdminTreasury = uiState.isTokenAdmin && !isZeroKnowledgePrivate && selectedLaunchedState?.isLaunched == true
+    val usingPeerTokenBalance = !uiState.isTokenAdmin && !isZeroKnowledgePrivate &&
+        (selectedSymbol != DtraTokenRegistry.SAFETH_CASH.symbol || peerWholeBal > java.math.BigInteger.ZERO)
+    val presets = when {
+        usingAdminTreasury -> listOf("100", "1000", "10000", "100000", "1000000")
+        usingPeerTokenBalance -> listOf("10", "100", "1000", "10000")
+        else -> listOf("0.005", "0.050", "0.250", "1.000")
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -138,18 +152,65 @@ fun WalletScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
+                                    text = "Your Receiving Wallet Address",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = uiState.walletAddress,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = EmeraldVerified,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("receiving_wallet_address")
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                StatusPill(
+                                    text = if (uiState.isTokenAdmin) {
+                                        "NODE #${uiState.myNodeNumber} • ADMIN"
+                                    } else {
+                                        "NODE #${uiState.myNodeNumber} • PEER"
+                                    },
+                                    containerColor = if (uiState.isTokenAdmin) EmeraldContainer else AmberContainer,
+                                    contentColor = if (uiState.isTokenAdmin) EmeraldVerified else AmberWarning
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Receiving Address", uiState.walletAddress))
+                                        Toast.makeText(context, "Receiving wallet address copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("copy_receiving_wallet_address_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = "Copy Receiving Wallet Address",
+                                        tint = EmeraldVerified
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
                                     text = "Fresh Random DTRA TX Address",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = uiState.activeRandomDtraAddress,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = QuantumTeal,
                                     modifier = Modifier.testTag("active_random_dtra_address")
                                 )
                                 Text(
-                                    text = "Auto-rotates after every transaction • Base: ${uiState.walletAddress}",
+                                    text = "Auto-rotates after every transaction for privacy",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -185,6 +246,9 @@ fun WalletScreen(
                         val sftState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_TOKEN.symbol }
                         val dtraState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.DTRA_TOKEN.symbol }
                         val cashState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_CASH.symbol }
+                        val sftUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.SAFETH_TOKEN.symbol)
+                        val dtraUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.DTRA_TOKEN.symbol)
+                        val cashUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -192,22 +256,37 @@ fun WalletScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             StatusPill(
-                                text = "SAFETH Cash: ${uiState.availableSafethExactFormatted}",
+                                text = when {
+                                    uiState.isTokenAdmin && cashState?.isLaunched == true ->
+                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL"
+                                    cashUserBal > java.math.BigInteger.ZERO ->
+                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} + ${uiState.availableSafethExactFormatted}"
+                                    else -> "SAFETH Cash: ${uiState.availableSafethExactFormatted}"
+                                },
                                 containerColor = EmeraldContainer,
                                 contentColor = EmeraldVerified
                             )
                             StatusPill(
-                                text = if (cashState?.isLaunched == true) "Supply: ${cashState.supplyFormatted} ∞" else "SAFETH Cash: 3.14B ∞",
-                                containerColor = EmeraldContainer,
-                                contentColor = EmeraldVerified
-                            )
-                            StatusPill(
-                                text = if (sftState?.isLaunched == true) "SFT: ${sftState.supplyFormatted} FIXED" else "SFT: 21M FIXED",
+                                text = when {
+                                    uiState.isTokenAdmin && sftState?.isLaunched == true ->
+                                        "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} AVAIL"
+                                    sftUserBal > java.math.BigInteger.ZERO ->
+                                        "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} BAL"
+                                    sftState?.isLaunched == true -> "SFT: ${sftState.supplyFormatted} FIXED"
+                                    else -> "SFT: 21M FIXED"
+                                },
                                 containerColor = LatticeCyan,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                             StatusPill(
-                                text = if (dtraState?.isLaunched == true) "DTRA: ${dtraState.supplyFormatted} FIXED" else "DTRA: 10M FIXED",
+                                text = when {
+                                    uiState.isTokenAdmin && dtraState?.isLaunched == true ->
+                                        "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} AVAIL"
+                                    dtraUserBal > java.math.BigInteger.ZERO ->
+                                        "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} BAL"
+                                    dtraState?.isLaunched == true -> "DTRA: ${dtraState.supplyFormatted} FIXED"
+                                    else -> "DTRA: 10M FIXED"
+                                },
                                 containerColor = QuantumTeal,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
@@ -227,10 +306,148 @@ fun WalletScreen(
                         },
                         totalContractCount = com.example.dlt.DtraContractModule.entries.size,
                         isBusy = uiState.isBusy,
+                        contractDeployMessage = uiState.contractDeployMessage,
+                        contractDeployIsError = uiState.contractDeployIsError,
+                        walletSendMessage = uiState.walletSendMessage,
+                        walletSendIsError = uiState.walletSendIsError,
+                        peerWallets = uiState.otherPeerWallets,
+                        nodeNumberProvider = { uid -> uiState.nodeNumberFor(uid) },
                         onDeployAllContracts = onDeployAllContracts,
                         onLaunchAllTokens = onLaunchNativeTokens,
                         onSendFromTreasury = onSendFromTreasury
                     )
+                }
+            }
+
+            item {
+                val otherPeers = uiState.otherPeerWallets
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, LatticeCyan.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("peer_wallets_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Devices,
+                                    contentDescription = "Connected Peer Nodes",
+                                    tint = LatticeCyan
+                                )
+                                Column {
+                                    Text(
+                                        text = "Connected Peer Nodes & Wallets",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Multi-phone network • ${uiState.sharedPeerCount} wallet(s) • You are Node #${uiState.myNodeNumber}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            StatusPill(
+                                text = "${uiState.sharedPeerCount} NODES",
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldVerified
+                            )
+                        }
+                        if (otherPeers.isEmpty()) {
+                            Text(
+                                text = "Open this app on a 2nd phone and sign in with a different Gmail account. It will automatically join as a peer node and appear here ready to receive and send SFT, DTRA, and SAFETH Cash.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            otherPeers.forEach { peer ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("peer_wallet_row_${peer.userId.take(8)}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Node #${uiState.nodeNumberFor(peer.userId)} • ${peer.displayName}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                StatusPill(
+                                                    text = if (peer.isOnline) "ONLINE (${peer.nodeCount})" else "OFFLINE",
+                                                    containerColor = if (peer.isOnline) EmeraldContainer else AmberContainer,
+                                                    contentColor = if (peer.isOnline) EmeraldVerified else AmberWarning
+                                                )
+                                            }
+                                            Text(
+                                                text = peer.walletAddress,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = QuantumTeal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Peer DTRA Address", peer.walletAddress))
+                                                    Toast.makeText(context, "Copied Node #${uiState.nodeNumberFor(peer.userId)} address!", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.testTag("copy_peer_address_${peer.userId.take(8)}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.ContentCopy,
+                                                    contentDescription = "Copy Peer Wallet Address",
+                                                    tint = QuantumTeal
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    recipient = peer.walletAddress
+                                                    Toast.makeText(context, "Selected Node #${uiState.nodeNumberFor(peer.userId)} as recipient", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.testTag("use_peer_address_${peer.userId.take(8)}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Send,
+                                                    contentDescription = "Send to Peer Wallet",
+                                                    tint = LatticeCyan
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -273,10 +490,50 @@ fun WalletScreen(
                                 }
                             }
                             StatusPill(
-                                text = reserve.totalFeeFormatted,
+                                text = reserve.totalSafethReserveFormatted,
                                 containerColor = AmberContainer,
                                 contentColor = AmberWarning
                             )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatusPill(
+                                text = "Auto-Fees: ${reserve.totalFeeFormatted}",
+                                containerColor = AmberContainer,
+                                contentColor = AmberWarning
+                            )
+                            if (reserve.directSafethTenThousandths > 0L) {
+                                StatusPill(
+                                    text = "Direct Micro: ${reserve.directSafethFormatted}",
+                                    containerColor = EmeraldContainer,
+                                    contentColor = EmeraldVerified
+                                )
+                            }
+                            if (reserve.directSafethWholeUnits > java.math.BigInteger.ZERO) {
+                                StatusPill(
+                                    text = "SAFETH Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSafethWholeUnits)}",
+                                    containerColor = EmeraldContainer,
+                                    contentColor = EmeraldVerified
+                                )
+                            }
+                            if (reserve.directSftWholeUnits > java.math.BigInteger.ZERO) {
+                                StatusPill(
+                                    text = "SFT Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directSftWholeUnits)}",
+                                    containerColor = LatticeCyan,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                            if (reserve.directDtraWholeUnits > java.math.BigInteger.ZERO) {
+                                StatusPill(
+                                    text = "DTRA Sent: ${DtraTokenRegistry.formatWholeUnits(reserve.directDtraWholeUnits)}",
+                                    containerColor = QuantumTeal,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -285,7 +542,7 @@ fun WalletScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Reserve Address • ${reserve.transactionCount} TX recorded",
+                                    text = "Reserve Address • ${reserve.transactionCount} auto-fee TX • ${reserve.directDepositCount} direct deposit(s)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -381,15 +638,54 @@ fun WalletScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = recipient,
-                            onValueChange = { recipient = it },
-                            label = { Text("Recipient DTRA-PQ Address") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("wallet_recipient_input")
+                        val activeAvailLabel = when {
+                            usingAdminTreasury -> "Available: ${selectedLaunchedState?.treasuryBalanceFormatted} $selectedSymbol (Control Wallet)"
+                            selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol && peerWholeBal > java.math.BigInteger.ZERO ->
+                                "Available: ${DtraTokenRegistry.formatWholeUnits(peerWholeBal)} SAFETH (Wallet) • ${uiState.availableSafethExactFormatted} micro"
+                            selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol -> "Available: ${uiState.availableSafethExactFormatted} (micro-faucet)"
+                            else -> "Available: ${DtraTokenRegistry.formatWholeUnits(uiState.displayWholeBalanceForSymbol(selectedSymbol))} $selectedSymbol"
+                        }
+                        Text(
+                            text = activeAvailLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EmeraldVerified,
+                            modifier = Modifier.testTag("wallet_send_available_label")
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = recipient,
+                                onValueChange = { recipient = it.trim() },
+                                label = { Text("Recipient DTRA-PQ Address") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("wallet_recipient_input")
+                            )
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                    if (pasted.isNotEmpty()) {
+                                        val extracted = pasted.split(Regex("[\\s|,;]+"))
+                                            .firstOrNull { it.startsWith("dtra-pq1", ignoreCase = true) } ?: pasted
+                                        recipient = extracted
+                                        Toast.makeText(context, "Recipient address pasted!", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.testTag("wallet_paste_recipient_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentPaste,
+                                    contentDescription = "Paste Recipient DTRA Address",
+                                    tint = LatticeCyan
+                                )
+                            }
+                        }
 
                         Row(
                             modifier = Modifier
@@ -480,7 +776,7 @@ fun WalletScreen(
 
                         Button(
                             onClick = {
-                                onTransferSafeth(recipient, amountText, "$selectedToken: $memo", isZeroKnowledgePrivate)
+                                onTransferSafeth(recipient, amountText, "$selectedToken: $memo", isZeroKnowledgePrivate, selectedToken)
                             },
                             enabled = !uiState.isBusy,
                             modifier = Modifier
@@ -494,6 +790,28 @@ fun WalletScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(if (isZeroKnowledgePrivate) "Send ZK Private $selectedToken" else "Send Public $selectedToken")
+                        }
+
+                        if (!uiState.walletSendMessage.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (uiState.walletSendIsError) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (uiState.walletSendIsError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                                    else EmeraldVerified.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wallet_send_feedback")
+                            ) {
+                                Text(
+                                    text = uiState.walletSendMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (uiState.walletSendIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
                         }
                     }
                 }

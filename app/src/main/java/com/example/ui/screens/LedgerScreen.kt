@@ -601,6 +601,7 @@ private fun DagRoundCard(
                                             RecordType.TOKEN_LAUNCH -> "TOKEN LAUNCH"
                                             RecordType.TOKEN_MINT -> "TOKEN MINT"
                                             RecordType.TREASURY_SEND -> "TREASURY"
+                                            RecordType.TOKEN_TRANSFER -> "P2P SEND"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

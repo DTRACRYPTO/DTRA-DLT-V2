@@ -81,6 +81,40 @@ internal fun CloudUserWallet.toFirestoreCreateMap(): Map<String, Any> = mapOf(
     "updatedAt" to FieldValue.serverTimestamp()
 )
 
+data class PeerWalletSummary(
+    val userId: String,
+    val displayName: String,
+    val walletAddress: String,
+    val nodeCount: Int,
+    val isOnline: Boolean,
+    val updatedAtMillis: Long = 0L
+)
+
+internal fun PeerWalletSummary.toFirestoreCreateMap(): Map<String, Any> = mapOf(
+    "networkId" to DTRA_SHARED_NETWORK_ID,
+    "userId" to userId,
+    "displayName" to displayName.ifBlank { "DTRA Peer" }.take(80),
+    "walletAddress" to walletAddress.take(120),
+    "nodeCount" to nodeCount.coerceIn(0, 64),
+    "isOnline" to isOnline,
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+)
+
+internal fun DocumentSnapshot.toPeerWalletSummary(): PeerWalletSummary? {
+    val uid = stringField("userId").ifBlank { id }
+    val addr = stringField("walletAddress")
+    if (uid.isBlank() || addr.length < 8) return null
+    return PeerWalletSummary(
+        userId = uid,
+        displayName = stringField("displayName", "DTRA Peer"),
+        walletAddress = addr,
+        nodeCount = intField("nodeCount", 0),
+        isOnline = boolField("isOnline", false),
+        updatedAtMillis = getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+    )
+}
+
 internal fun ValidatorNode.toNetworkNodeCreateMap(
     ownerUid: String,
     ownerLabel: String,

@@ -309,4 +309,303 @@ class DtraTokenRegistryTest {
         val audit = DltConsensusEngine.auditChain(listOf(launchBlock, sendBlock), validators)
         assertTrue(audit.summaryMessage, audit.isChainValid)
     }
+
+    @Test
+    fun contractDeploySuite_fitsFirestoreRulesAndSyncsLiveStatus() {
+        val mixedNodes = listOf(
+            PqcSignatureAlgorithm.ML_DSA_65,
+            PqcSignatureAlgorithm.ML_DSA_65,
+            PqcSignatureAlgorithm.ML_DSA_87,
+            PqcSignatureAlgorithm.SLH_DSA_128F
+        ).mapIndexed { i, alg ->
+            val sigKeys = QuantumCryptoEngine.generateSignatureKeyPair(alg)
+            val kemKeys = QuantumCryptoEngine.generateKemKeyPair()
+            ValidatorNode(
+                id = "mixed-node-$i",
+                name = "Mixed-$i",
+                role = "Validator",
+                isOnline = true,
+                sigAlgorithm = alg,
+                sigPublicKeyBase64 = sigKeys.publicKeyBase64,
+                sigPrivateKeyBase64 = sigKeys.privateKeyBase64,
+                sigFingerprint = sigKeys.fingerprintSha3,
+                kemPublicKeyBase64 = kemKeys.publicKeyBase64,
+                kemPrivateKeyBase64 = kemKeys.privateKeyBase64,
+                kemFingerprint = kemKeys.fingerprintSha3
+            )
+        }
+        val mlDsaSigner = mixedNodes.first()
+        val slhDsaSigner = mixedNodes.last()
+
+        // Verify even an SLH-DSA-128f record signature fits comfortably inside firestore.rules (<= 32000).
+        val slhRec = DltConsensusEngine.createContractLaunchRecord(
+            contractName = com.example.dlt.DtraContractModule.MARKET_PRODUCT_NFT.contractName,
+            contractAddress = com.example.dlt.DtraContractModule.MARKET_PRODUCT_NFT.contractAddress,
+            purpose = com.example.dlt.DtraContractModule.MARKET_PRODUCT_NFT.summary,
+            signerNode = slhDsaSigner
+        )
+        assertTrue("SLH-DSA sig too large: ${slhRec.signatureBase64.length}", slhRec.signatureBase64.length <= 32_000)
+
+        val launchRecords = com.example.dlt.DtraContractModule.entries.mapIndexed { idx, mod ->
+            DltConsensusEngine.createContractLaunchRecord(
+                contractName = mod.contractName,
+                contractAddress = mod.contractAddress,
+                purpose = mod.summary,
+                signerNode = mlDsaSigner,
+                timestampMillis = 10_000L + idx
+            )
+        }
+        val block = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 3,
+            previousHash = "a".repeat(64),
+            otherParentHash = "b".repeat(64),
+            pendingRecords = launchRecords,
+            proposer = mlDsaSigner,
+            allNodes = mixedNodes,
+            timestampMillis = 11_000L
+        ).getOrThrow()
+
+        val quorumJson = kotlinx.serialization.json.Json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(com.example.dlt.QuorumVote.serializer()),
+            block.quorumVotes
+        )
+        assertTrue("quorumVotesJson too large: ${quorumJson.length}", quorumJson.length <= 200_000)
+        assertEquals(64, block.blockHash.length)
+        assertEquals(64, block.merkleRoot.length)
+        block.records.forEach { rec ->
+            assertTrue(rec.subject.length in 1..240)
+            assertTrue(rec.payload.length in 1..16_000)
+            assertEquals(64, rec.payloadSha3.length)
+            assertTrue(rec.signatureBase64.length in 16..32_000)
+        }
+
+        // Verify DtraSmartContractEngine reflects real on-chain deployment state
+        val engine = com.example.dlt.DtraSmartContractEngine()
+        val beforeDeploy = engine.syncLiveDeployments(emptyList())
+        assertTrue(beforeDeploy.deployedContracts.none { it.isLaunchedOnDlt })
+
+        val afterDeploy = engine.syncLiveDeployments(listOf(block))
+        assertTrue(afterDeploy.deployedContracts.all { it.isLaunchedOnDlt && it.launchRound == 4L })
+    }
+
+    @Test
+    fun receivedTokenBalances_andWalletLabelMapping_workForBuyers() {
+        assertEquals("SFT", DtraTokenRegistry.symbolForWalletLabel("SAFETH Token"))
+        assertEquals("DTRA", DtraTokenRegistry.symbolForWalletLabel("DTRA Token"))
+        assertEquals("SAFETH", DtraTokenRegistry.symbolForWalletLabel("SAFETH Cash"))
+
+        val nodes = makeValidators()
+        val signer = nodes.first()
+        val buyerAddr = "dtra-pq1buyer9988aabb"
+        val rec1 = DltConsensusEngine.createTreasurySendRecord(
+            token = DtraTokenRegistry.SAFETH_TOKEN,
+            amount = BigInteger("12500"),
+            recipientAddress = buyerAddr,
+            paymentRef = "Order A",
+            memo = "Buyer fulfillment",
+            signerNode = signer
+        )
+        val rec2 = DltConsensusEngine.createTreasurySendRecord(
+            token = DtraTokenRegistry.SAFETH_CASH,
+            amount = BigInteger("750000"),
+            recipientAddress = buyerAddr.uppercase(),
+            paymentRef = "Order B",
+            memo = "Buyer cash fulfillment",
+            signerNode = signer
+        )
+        val block = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = "0".repeat(64),
+            pendingRecords = listOf(rec1, rec2),
+            proposer = signer,
+            allNodes = nodes
+        ).getOrThrow()
+
+        val balances = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(block), setOf(buyerAddr))
+        assertEquals(BigInteger("12500"), balances["SFT"])
+        assertEquals(BigInteger("750000"), balances["SAFETH"])
+        assertNull(balances["DTRA"])
+    }
+
+    @Test
+    fun peerToPeerTokenTransfers_supportMultiHopGmailWalletsAndBlockOverspends() {
+        val nodes = makeValidators()
+        val adminNode = nodes[0]
+        val phone2Node = nodes[1]
+        val phone3Node = nodes[2]
+
+        val phone2Addr = "dtra-pq1node2walletaa"
+        val phone3Addr = "dtra-pq1node3walletbb"
+        val reserveAddr = com.example.dlt.DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
+
+        // Round 0: Admin launches all 3 tokens.
+        val launchRecords = DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, adminNode, timestampMillis = 1_000L + idx)
+        }
+        val r0 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("P2P_R0"),
+            pendingRecords = launchRecords,
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        // Round 1: Admin sends all 3 tokens to 2nd phone (different Gmail).
+        val r1 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = r0.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("P2P_R1"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_TOKEN,
+                    amount = BigInteger("10000"),
+                    recipientAddress = phone2Addr,
+                    paymentRef = "Node2-Seed",
+                    memo = "Admin -> Phone2 SFT",
+                    signerNode = adminNode,
+                    timestampMillis = 3_000L
+                ),
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.DTRA_TOKEN,
+                    amount = BigInteger("5000"),
+                    recipientAddress = phone2Addr,
+                    paymentRef = "Node2-Seed",
+                    memo = "Admin -> Phone2 DTRA",
+                    signerNode = adminNode,
+                    timestampMillis = 3_001L
+                ),
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("50000"),
+                    recipientAddress = phone2Addr,
+                    paymentRef = "Node2-Seed",
+                    memo = "Admin -> Phone2 SAFETH",
+                    signerNode = adminNode,
+                    timestampMillis = 3_002L
+                )
+            ),
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 4_000L
+        ).getOrThrow()
+
+        // Round 2: Phone 2 sends tokens onward to Phone 3 AND donates 500 SAFETH to Team Reserve.
+        val phone2AfterR1 = DtraTokenRegistry.deriveReceivedTokenBalances(listOf(r0, r1), setOf(phone2Addr))
+        assertTrue(
+            DtraTokenRegistry.validatePeerTokenTransferRequest(
+                "SFT", "2500", phone2Addr, phone3Addr, phone2AfterR1
+            ) is com.example.dlt.PeerTokenSendValidationResult.Allowed
+        )
+        // Overspend and self-send must be rejected.
+        assertTrue(
+            DtraTokenRegistry.validatePeerTokenTransferRequest(
+                "SFT", "10001", phone2Addr, phone3Addr, phone2AfterR1
+            ) is com.example.dlt.PeerTokenSendValidationResult.Rejected
+        )
+        assertTrue(
+            DtraTokenRegistry.validatePeerTokenTransferRequest(
+                "SFT", "100", phone2Addr, phone2Addr, phone2AfterR1
+            ) is com.example.dlt.PeerTokenSendValidationResult.Rejected
+        )
+        // Smart contract gate blocks invalid/self peer transfers.
+        val vault = DtraContractRegistry.walletVaultContract
+        assertFalse(
+            vault.execute(
+                ContractCallInput(
+                    callerNode = phone2Node,
+                    method = "peerTokenTransfer",
+                    arguments = mapOf("symbol" to "SFT", "amount" to "100", "from" to phone2Addr, "recipient" to phone2Addr),
+                    isEncrypted = true
+                )
+            ).success
+        )
+        assertTrue(
+            vault.execute(
+                ContractCallInput(
+                    callerNode = phone2Node,
+                    method = "peerTokenTransfer",
+                    arguments = mapOf("symbol" to "SFT", "amount" to "2500", "from" to phone2Addr, "recipient" to phone3Addr),
+                    isEncrypted = true
+                )
+            ).success
+        )
+
+        val forgedOverspend = DltConsensusEngine.createTokenTransferRecord(
+            token = DtraTokenRegistry.SAFETH_TOKEN,
+            amount = BigInteger("999999"),
+            fromAddress = phone2Addr,
+            recipientAddress = phone3Addr,
+            memo = "Spoofed overspend",
+            signerNode = phone3Node,
+            timestampMillis = 5_004L
+        )
+        val r2 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 2,
+            previousHash = r1.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("P2P_R2"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_TOKEN,
+                    amount = BigInteger("2500"),
+                    fromAddress = phone2Addr,
+                    recipientAddress = phone3Addr,
+                    memo = "Phone2 -> Phone3 SFT",
+                    signerNode = phone2Node,
+                    timestampMillis = 5_000L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.DTRA_TOKEN,
+                    amount = BigInteger("1000"),
+                    fromAddress = phone2Addr,
+                    recipientAddress = phone3Addr,
+                    memo = "Phone2 -> Phone3 DTRA",
+                    signerNode = phone2Node,
+                    timestampMillis = 5_001L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("15000"),
+                    fromAddress = phone2Addr,
+                    recipientAddress = phone3Addr,
+                    memo = "Phone2 -> Phone3 SAFETH",
+                    signerNode = phone2Node,
+                    timestampMillis = 5_002L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("500"),
+                    fromAddress = phone2Addr,
+                    recipientAddress = reserveAddr,
+                    memo = "Phone2 -> Team Reserve",
+                    signerNode = phone2Node,
+                    timestampMillis = 5_003L
+                ),
+                forgedOverspend
+            ),
+            proposer = phone2Node,
+            allNodes = nodes,
+            timestampMillis = 6_000L
+        ).getOrThrow()
+
+        val chain = listOf(r0, r1, r2)
+        val phone2Final = DtraTokenRegistry.deriveReceivedTokenBalances(chain, setOf(phone2Addr))
+        assertEquals(BigInteger("7500"), phone2Final["SFT"])
+        assertEquals(BigInteger("4000"), phone2Final["DTRA"])
+        assertEquals(BigInteger("34500"), phone2Final["SAFETH"])
+
+        val phone3Final = DtraTokenRegistry.deriveReceivedTokenBalances(chain, setOf(phone3Addr))
+        assertEquals(BigInteger("2500"), phone3Final["SFT"])
+        assertEquals(BigInteger("1000"), phone3Final["DTRA"])
+        assertEquals(BigInteger("15000"), phone3Final["SAFETH"])
+
+        val reserve = com.example.dlt.DtraTransactionPolicy.computeTeamReserveSummary(chain)
+        assertEquals(BigInteger("500"), reserve.directSafethWholeUnits)
+        assertTrue(reserve.directDepositCount >= 1)
+
+        val audit = DltConsensusEngine.auditChain(chain, nodes)
+        assertTrue(audit.summaryMessage, audit.isChainValid)
+    }
 }

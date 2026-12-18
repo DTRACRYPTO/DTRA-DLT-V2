@@ -252,6 +252,8 @@ fun AuditScreen(
                 SmartContractsSummaryCard(
                     deployedContracts = uiState.contractState.deployedContracts,
                     isBusy = uiState.isBusy,
+                    contractDeployMessage = uiState.contractDeployMessage,
+                    contractDeployIsError = uiState.contractDeployIsError,
                     onLaunchAllContracts = onLaunchAllContracts,
                     onDeployCustomContract = onDeployCustomContract,
                     onTestEncryptedContract = onTestEncryptedContract
@@ -500,6 +502,8 @@ private fun BenchmarkResultCard(bench: BenchmarkResult) {
 private fun SmartContractsSummaryCard(
     deployedContracts: List<DtraDeployedContract>,
     isBusy: Boolean,
+    contractDeployMessage: String? = null,
+    contractDeployIsError: Boolean = false,
     onLaunchAllContracts: () -> Unit,
     onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit,
     onTestEncryptedContract: (contractAddress: String) -> Unit
@@ -553,10 +557,11 @@ private fun SmartContractsSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                val liveCount = deployedContracts.count { it.isLaunchedOnDlt }
                 StatusPill(
-                    text = "${deployedContracts.size} LIVE",
-                    containerColor = EmeraldContainer,
-                    contentColor = EmeraldVerified
+                    text = "$liveCount/${deployedContracts.size} LIVE",
+                    containerColor = if (liveCount == deployedContracts.size) EmeraldContainer else AmberContainer,
+                    contentColor = if (liveCount == deployedContracts.size) EmeraldVerified else AmberWarning
                 )
             }
 
@@ -604,9 +609,9 @@ private fun SmartContractsSummaryCard(
                                 )
                             }
                             StatusPill(
-                                text = "Round #${contract.launchRound}",
-                                containerColor = EmeraldContainer,
-                                contentColor = EmeraldVerified
+                                text = if (contract.isLaunchedOnDlt) "LIVE • R#${contract.launchRound}" else "NOT DEPLOYED",
+                                containerColor = if (contract.isLaunchedOnDlt) EmeraldContainer else AmberContainer,
+                                contentColor = if (contract.isLaunchedOnDlt) EmeraldVerified else AmberWarning
                             )
                         }
 
@@ -695,6 +700,28 @@ private fun SmartContractsSummaryCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Deploy Custom", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (!contractDeployMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (contractDeployIsError) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (contractDeployIsError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                        else EmeraldVerified.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audit_contract_deploy_feedback")
+                ) {
+                    Text(
+                        text = contractDeployMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (contractDeployIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
+                        modifier = Modifier.padding(10.dp)
+                    )
                 }
             }
         }

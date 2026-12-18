@@ -38,6 +38,7 @@ enum class RecordType(val label: String) {
     TOKEN_LAUNCH("DTRA Token Genesis Launch"),
     TOKEN_MINT("DTRA Token Supply Mint"),
     TREASURY_SEND("Admin Treasury Token Distribution"),
+    TOKEN_TRANSFER("Peer-to-Peer Token Transfer"),
     BUYER_LICENSE("CSV Exchange Bundle"),
     KEY_ATTESTATION("Key Attestation")
 }

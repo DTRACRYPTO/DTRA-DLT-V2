@@ -1,15 +1,45 @@
 package com.example.dlt
 
+import java.math.BigInteger
 import java.security.SecureRandom
+import java.text.NumberFormat
 import java.util.Locale
 
 data class TeamReserveSummary(
     val transactionCount: Int = 0,
     val totalFeeTenThousandths: Long = 0L, // 10_000 = 1.0000 SAFETH, so 5 = 0.0005 SAFETH
-    val teamAddress: String = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
+    val teamAddress: String = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS,
+    val directSafethTenThousandths: Long = 0L, // Direct micro-SAFETH transfers to team reserve
+    val directTokenDeposits: Map<String, BigInteger> = emptyMap(), // Direct whole-unit TREASURY_SEND deposits (SFT, DTRA, SAFETH)
+    val directDepositCount: Int = 0
 ) {
     val totalFeeFormatted: String
         get() = DtraTransactionPolicy.formatTenThousandths(totalFeeTenThousandths)
+
+    val directSafethFormatted: String
+        get() = DtraTransactionPolicy.formatTenThousandths(directSafethTenThousandths)
+
+    val directSafethWholeUnits: BigInteger
+        get() = directTokenDeposits["SAFETH"] ?: BigInteger.ZERO
+
+    val directSftWholeUnits: BigInteger
+        get() = directTokenDeposits["SFT"] ?: BigInteger.ZERO
+
+    val directDtraWholeUnits: BigInteger
+        get() = directTokenDeposits["DTRA"] ?: BigInteger.ZERO
+
+    /**
+     * Exact combined SAFETH reserve balance = auto 0.0005 fees + direct micro-SAFETH sends
+     * + direct whole-unit SAFETH Cash TREASURY_SEND deposits (no Long overflow).
+     */
+    val totalSafethReserveFormatted: String
+        get() {
+            val scale = BigInteger.valueOf(10_000L)
+            val totalUnits = BigInteger.valueOf(totalFeeTenThousandths)
+                .add(BigInteger.valueOf(directSafethTenThousandths))
+                .add(directSafethWholeUnits.multiply(scale))
+            return DtraTransactionPolicy.formatBigTenThousandths(totalUnits)
+        }
 }
 
 /**
@@ -26,7 +56,7 @@ object DtraTransactionPolicy {
     const val TEAM_FEE_LABEL = "0.0005 SAFETH"
 
     private val secureRandom = SecureRandom()
-    private val randomAddressRegex = Regex("^dtra-pq1[0-9a-z]{8,64}$")
+    private val randomAddressRegex = Regex("^dtra-pq1[0-9A-Za-z]{6,64}$")
 
     val FEE_ELIGIBLE_RECORD_TYPES: Set<RecordType> = setOf(
         RecordType.CSV_CONTRIBUTION,
@@ -38,7 +68,8 @@ object DtraTransactionPolicy {
         RecordType.NFT_MINT,
         RecordType.NFT_TRANSFER,
         RecordType.BUYER_LICENSE,
-        RecordType.TOKEN_MINT
+        RecordType.TOKEN_MINT,
+        RecordType.TOKEN_TRANSFER
     )
 
     fun isFeeEligible(recordType: RecordType): Boolean = recordType in FEE_ELIGIBLE_RECORD_TYPES
@@ -68,6 +99,21 @@ object DtraTransactionPolicy {
         val frac = abs % 10_000L
         val prefix = if (isNeg) "-" else ""
         return String.format(Locale.US, "%s%d.%04d SAFETH", prefix, whole, frac)
+    }
+
+    fun formatBigTenThousandths(units: BigInteger): String {
+        val isNeg = units < BigInteger.ZERO
+        val abs = units.abs()
+        val scale = BigInteger.valueOf(10_000L)
+        val whole = abs.divide(scale)
+        val frac = abs.remainder(scale).toLong()
+        val wholeStr = NumberFormat.getIntegerInstance(Locale.US).format(whole)
+        val prefix = if (isNeg) "-" else ""
+        return String.format(Locale.US, "%s%s.%04d SAFETH", prefix, wholeStr, frac)
+    }
+
+    fun isTeamReserveAddress(address: String?): Boolean {
+        return address?.trim()?.equals(TEAM_RESERVE_ADDRESS, ignoreCase = true) == true
     }
 
     /**
@@ -102,10 +148,15 @@ object DtraTransactionPolicy {
         blocks: List<LedgerBlock>,
         pendingRecords: List<LedgerRecord> = emptyList(),
         localPrivateFeeUnits: Long = 0L,
-        localPrivateTxCount: Int = 0
+        localPrivateTxCount: Int = 0,
+        localDirectSafethUnits: Long = 0L,
+        localDirectDepositCount: Int = 0
     ): TeamReserveSummary {
         var count = localPrivateTxCount.coerceAtLeast(0)
         var totalUnits = localPrivateFeeUnits.coerceAtLeast(0L)
+        var directSafethUnits = localDirectSafethUnits.coerceAtLeast(0L)
+        var directCount = localDirectDepositCount.coerceAtLeast(0)
+        val directTokens = mutableMapOf<String, BigInteger>()
         val seenIds = HashSet<String>()
 
         fun process(rec: LedgerRecord) {
@@ -114,6 +165,29 @@ object DtraTransactionPolicy {
             if (units > 0L) {
                 count += 1
                 totalUnits += units
+            }
+            if (rec.isTampered) return
+            when (rec.recordType) {
+                RecordType.SAFETH_TRANSFER -> {
+                    val toAddr = parsePayloadField(rec.payload, "to")
+                    if (isTeamReserveAddress(toAddr) && rec.contributionCredits > 0L) {
+                        directSafethUnits += rec.contributionCredits * 10L
+                        directCount += 1
+                    }
+                }
+                RecordType.TREASURY_SEND, RecordType.TOKEN_TRANSFER -> {
+                    val toAddr = parsePayloadField(rec.payload, "to")
+                    if (isTeamReserveAddress(toAddr)) {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: return
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: return
+                        if (amount > BigInteger.ZERO) {
+                            directTokens[symbol] = (directTokens[symbol] ?: BigInteger.ZERO).add(amount)
+                            directCount += 1
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
 
@@ -129,7 +203,10 @@ object DtraTransactionPolicy {
         return TeamReserveSummary(
             transactionCount = count,
             totalFeeTenThousandths = totalUnits,
-            teamAddress = TEAM_RESERVE_ADDRESS
+            teamAddress = TEAM_RESERVE_ADDRESS,
+            directSafethTenThousandths = directSafethUnits,
+            directTokenDeposits = directTokens.toMap(),
+            directDepositCount = directCount
         )
     }
 }

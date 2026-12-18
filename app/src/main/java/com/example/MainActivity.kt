@@ -160,13 +160,17 @@ fun DtraAuthRoot() {
             val coroutineScope = rememberCoroutineScope()
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
+            val resolvedEmail = user.email?.takeIf { it.isNotBlank() }
+                ?: user.providerData.firstOrNull { !it.email.isNullOrBlank() }?.email
+                ?: ""
+
             val vm: DltViewModel = viewModel(
                 key = user.uid,
                 factory = DltViewModel.factory(
                     application = app,
                     uid = user.uid,
                     displayName = user.displayName ?: "",
-                    email = user.email ?: ""
+                    email = resolvedEmail
                 )
             )
 

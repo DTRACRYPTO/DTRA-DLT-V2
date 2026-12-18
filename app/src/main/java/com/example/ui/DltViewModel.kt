@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.cloud.CloudUserWallet
 import com.example.cloud.FirestoreDltRepository
 import com.example.cloud.OperationType
+import com.example.cloud.PeerWalletSummary
 import com.example.cloud.extractFriendlyFirestoreMessage
 import com.example.cloud.handleFirestoreError
 import com.example.crypto.BenchmarkResult
@@ -46,6 +47,7 @@ import com.example.dlt.LiveSpotQuotes
 import com.example.dlt.MarketplaceItem
 import com.example.dlt.MintValidationResult
 import com.example.dlt.OnChainVerificationResult
+import com.example.dlt.PeerTokenSendValidationResult
 import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
 import com.example.dlt.TeamReserveSummary
@@ -108,10 +110,18 @@ data class DltUiState(
     val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
     val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
     val recentTreasurySends: List<TreasuryDistributionItem> = emptyList(),
+    val receivedTokenBalances: Map<String, java.math.BigInteger> = emptyMap(),
+    val contractDeployMessage: String? = null,
+    val contractDeployIsError: Boolean = false,
+    val walletSendMessage: String? = null,
+    val walletSendIsError: Boolean = false,
     val activeRandomDtraAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
     val localPrivateTxCount: Int = 0,
     val localPrivateFeeTenThousandths: Long = 0L,
-    val teamReserveSummary: TeamReserveSummary = TeamReserveSummary()
+    val localPrivateDirectReserveUnits: Long = 0L,
+    val localPrivateDirectReserveCount: Int = 0,
+    val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
+    val peerWallets: List<PeerWalletSummary> = emptyList()
 ) {
     val totalDataCredits: Long
         get() = blocks.sumOf { it.totalContributionCredits } +
@@ -164,10 +174,47 @@ data class DltUiState(
         get() = validators.count { it.isOnline }
 
     val sharedPeerCount: Int
-        get() = validators.map { it.ownerUid }.filter { it.isNotBlank() }.distinct().size.coerceAtLeast(1)
+        get() = (peerWallets.map { it.userId } + validators.map { it.ownerUid })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .size
+            .coerceAtLeast(1)
+
+    val orderedPeerUids: List<String>
+        get() = (peerWallets.map { it.userId } + validators.map { it.ownerUid } + listOf(currentUid))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+
+    val myNodeNumber: Int
+        get() = (orderedPeerUids.indexOf(currentUid) + 1).coerceAtLeast(1)
+
+    fun nodeNumberFor(userId: String): Int =
+        (orderedPeerUids.indexOf(userId) + 1).coerceAtLeast(1)
+
+    val otherPeerWallets: List<PeerWalletSummary>
+        get() = peerWallets
+            .filter { it.userId != currentUid }
+            .sortedWith(
+                compareByDescending<PeerWalletSummary> { it.isOnline }
+                    .thenBy { nodeNumberFor(it.userId) }
+            )
 
     val isTokenAdmin: Boolean
         get() = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+
+    fun launchedTokenState(symbol: String): LaunchedTokenState? =
+        nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
+
+    fun displayWholeBalanceForSymbol(symbol: String): java.math.BigInteger {
+        val clean = symbol.trim().uppercase()
+        return if (isTokenAdmin) {
+            launchedTokenState(clean)?.takeIf { it.isLaunched }?.treasuryBalance
+                ?: java.math.BigInteger.ZERO
+        } else {
+            receivedTokenBalances[clean] ?: java.math.BigInteger.ZERO
+        }
+    }
 
     val liveDeployedContractAddresses: Set<String>
         get() = blocks.flatMap { it.records }
@@ -213,6 +260,19 @@ class DltViewModel(
             localDao.observeTokenPurchases(currentUid).catch { /* non-fatal local cache read */ }.collect { list ->
                 _uiState.update { it.copy(verifiedTokenPurchases = list) }
             }
+        }
+        viewModelScope.launch {
+            cloudRepository.observePeerWallets()
+                .catch { e ->
+                    if (e is CancellationException &&
+                        generateSequence<Throwable>(e) { it.cause }.none { it is FirebaseFirestoreException }
+                    ) throw e
+                    handleFirestoreError(e, OperationType.LIST, "peer_wallets")
+                    emit(emptyList())
+                }
+                .collect { peers ->
+                    _uiState.update { it.copy(peerWallets = peers) }
+                }
         }
         viewModelScope.launch {
             val initResult = cloudRepository.ensureSharedNetworkInitialized()
@@ -307,6 +367,15 @@ class DltViewModel(
                 val treasurySends = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
                 }
+                val walletTargets = buildSet {
+                    val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty()
+                    if (cloudAddr.isNotBlank()) add(cloudAddr)
+                    if (_uiState.value.activeRandomDtraAddress.isNotBlank()) add(_uiState.value.activeRandomDtraAddress)
+                }
+                val receivedBalances = withContext(Dispatchers.Default) {
+                    DtraTokenRegistry.deriveReceivedTokenBalances(blocks, walletTargets)
+                }
+                contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
                 _uiState.update { curr ->
@@ -325,11 +394,14 @@ class DltViewModel(
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
                         recentTreasurySends = treasurySends,
+                        receivedTokenBalances = receivedBalances,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
                             pendingRecords = emptyList(),
                             localPrivateFeeUnits = curr.localPrivateFeeTenThousandths,
-                            localPrivateTxCount = curr.localPrivateTxCount
+                            localPrivateTxCount = curr.localPrivateTxCount,
+                            localDirectSafethUnits = curr.localPrivateDirectReserveUnits,
+                            localDirectDepositCount = curr.localPrivateDirectReserveCount
                         ),
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
@@ -476,28 +548,101 @@ class DltViewModel(
         }
     }
 
-    fun submitSafethTransfer(recipientAddress: String, amountSafethText: String, memo: String, isPrivate: Boolean) {
+    fun submitSafethTransfer(
+        recipientAddress: String,
+        amountSafethText: String,
+        memo: String,
+        isPrivate: Boolean,
+        selectedTokenName: String = "SAFETH Cash"
+    ) {
         val state = _uiState.value
-        val parsedAmount = amountSafethText.toDoubleOrNull()
-        if (recipientAddress.isBlank() || parsedAmount == null || parsedAmount <= 0.0) {
-            _uiState.update { it.copy(statusMessage = "Enter a valid recipient address and SAFETH amount.") }
+        val cleanRecipient = recipientAddress.trim()
+        val symbol = DtraTokenRegistry.symbolForWalletLabel(selectedTokenName)
+        val tokenState = state.launchedTokenState(symbol)
+        val cleanedNumberText = amountSafethText.trim().replace(",", "").replace("_", "")
+
+        // Route launched native token sends from the Admin Control Wallet treasury so the
+        // admin can distribute ANY amount of minted SFT (21M), DTRA (10M), or SAFETH Cash (3.14B+).
+        if (state.isTokenAdmin && !isPrivate) {
+            val wholeAmount = DtraTokenRegistry.parsePositiveWholeAmount(cleanedNumberText)
+            if (tokenState?.isLaunched == true && wholeAmount != null) {
+                sendFromAdminTreasuryControlWallet(
+                    symbol = symbol,
+                    rawAmountText = wholeAmount.toString(),
+                    recipientAddress = cleanRecipient,
+                    paymentRef = "Wallet Send ($selectedTokenName)",
+                    memo = memo.ifBlank { "Direct $symbol distribution" }
+                )
+                return
+            }
+            if (symbol != DtraTokenRegistry.SAFETH_CASH.symbol) {
+                val msg = if (tokenState?.isLaunched != true) {
+                    "Launch ${tokenState?.spec?.displayName ?: selectedTokenName} ($symbol) first to unlock your treasury balance."
+                } else {
+                    "Enter a whole number amount (1 or more) to send from your ${tokenState.treasuryBalanceFormatted} $symbol balance."
+                }
+                _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+                return
+            }
+        }
+
+        // Route non-admin whole-unit transfers of received SFT, DTRA, or SAFETH Cash
+        // over the shared DAG as signed peer-to-peer TOKEN_TRANSFER records.
+        if (!state.isTokenAdmin && !isPrivate) {
+            val wholeAmount = DtraTokenRegistry.parsePositiveWholeAmount(cleanedNumberText)
+            val receivedForSymbol = state.receivedTokenBalances[symbol] ?: java.math.BigInteger.ZERO
+            val shouldRoutePeerToken = symbol != DtraTokenRegistry.SAFETH_CASH.symbol ||
+                (wholeAmount != null && receivedForSymbol >= wholeAmount)
+            if (shouldRoutePeerToken) {
+                if (wholeAmount == null) {
+                    val msg = "Enter a whole number amount (1 or more) to send from your ${DtraTokenRegistry.formatWholeUnits(receivedForSymbol)} $symbol balance."
+                    _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+                    return
+                }
+                sendPeerTokens(
+                    symbol = symbol,
+                    rawAmountText = wholeAmount.toString(),
+                    recipientAddress = cleanRecipient,
+                    memo = memo.ifBlank { "Peer-to-peer $symbol transfer" }
+                )
+                return
+            }
+        }
+
+        val parsedAmount = cleanedNumberText.toDoubleOrNull()
+        if (cleanRecipient.isBlank() || parsedAmount == null || parsedAmount <= 0.0) {
+            val msg = "Enter a valid recipient address and $symbol amount."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
             return
         }
         val microAmount = kotlin.math.round(parsedAmount * 1000.0).toLong().coerceAtLeast(1L)
         val totalRequiredUnits = microAmount * 10L + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
         if (totalRequiredUnits > state.availableSafethTenThousandths) {
+            val msg = if (state.isTokenAdmin && tokenState?.isLaunched == true) {
+                "Enter a whole amount (1 or more) to send from your ${tokenState.treasuryBalanceFormatted} $symbol minted balance (micro-faucet balance is ${state.availableSafethExactFormatted})."
+            } else if (state.isTokenAdmin) {
+                "Launch all 3 tokens first to unlock your 3.14B SAFETH, 21M SFT, and 10M DTRA balances (micro-faucet balance is ${state.availableSafethExactFormatted})."
+            } else {
+                "Insufficient SAFETH balance (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve)."
+            }
             _uiState.update {
                 it.copy(
-                    statusMessage = "Insufficient SAFETH balance (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve)."
+                    statusMessage = msg,
+                    walletSendMessage = msg,
+                    walletSendIsError = true
                 )
             }
             return
         }
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: run {
+            val msg = "Local validator nodes are still syncing. Please wait a moment and try again."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
         val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
             val t0 = System.nanoTime()
             if (isPrivate) {
                 val updatedContract = withContext(Dispatchers.Default) {
@@ -508,22 +653,36 @@ class DltViewModel(
                     )
                 }
                 val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+                val sentToReserve = DtraTransactionPolicy.isTeamReserveAddress(cleanRecipient)
+                val okMsg = if (sentToReserve) {
+                    "ZK private transfer of ${formatSafeth(microAmount)} added to Safeth Team Reserve • ${DtraTransactionPolicy.TEAM_FEE_LABEL} auto-fee recorded (${"%.1f".format(elapsedMs)} ms)."
+                } else {
+                    "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… routed via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
+                }
                 _uiState.update { curr ->
                     val newPrivateCount = curr.localPrivateTxCount + 1
                     val newPrivateUnits = curr.localPrivateFeeTenThousandths + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
+                    val newDirectUnits = curr.localPrivateDirectReserveUnits + if (sentToReserve) microAmount * 10L else 0L
+                    val newDirectCount = curr.localPrivateDirectReserveCount + if (sentToReserve) 1 else 0
                     curr.copy(
                         isBusy = false,
                         contractState = updatedContract,
                         localPrivateTxCount = newPrivateCount,
                         localPrivateFeeTenThousandths = newPrivateUnits,
+                        localPrivateDirectReserveUnits = newDirectUnits,
+                        localPrivateDirectReserveCount = newDirectCount,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = curr.blocks,
                             pendingRecords = curr.pendingRecords,
                             localPrivateFeeUnits = newPrivateUnits,
-                            localPrivateTxCount = newPrivateCount
+                            localPrivateTxCount = newPrivateCount,
+                            localDirectSafethUnits = newDirectUnits,
+                            localDirectDepositCount = newDirectCount
                         ),
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                        statusMessage = "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… routed via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
+                        statusMessage = okMsg,
+                        walletSendMessage = okMsg,
+                        walletSendIsError = false
                     )
                 }
             } else {
@@ -1014,26 +1173,82 @@ class DltViewModel(
     }
 
     fun launchAllSmartContracts() {
-        val state = _uiState.value
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    contractDeployMessage = "Deploying 5 encrypted smart contracts onto DTRA-DAG…",
+                    contractDeployIsError = false
+                )
+            }
+            var localNodes = _uiState.value.validators.filter { it.isLocalDeviceNode }
+            if (localNodes.size < DltConsensusEngine.BFT_MIN_QUORUM) {
+                val initRes = cloudRepository.ensureSharedNetworkInitialized()
+                if (initRes.isFailure) {
+                    val errText = initRes.exceptionOrNull()?.let(::extractFriendlyFirestoreMessage)
+                        ?: "Could not initialize validator nodes for contract deployment."
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = errText,
+                            contractDeployMessage = errText,
+                            contractDeployIsError = true
+                        )
+                    }
+                    return@launch
+                }
+                localNodes = _uiState.value.validators.filter { it.isLocalDeviceNode }
+            }
+            if (localNodes.isEmpty()) {
+                val msg = "No local validator nodes are ready yet. Wait a second for sync and tap Deploy again."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = msg,
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true
+                    )
+                }
+                return@launch
+            }
+            val onlineCount = localNodes.count { it.isOnline }
+            if (onlineCount < DltConsensusEngine.BFT_MIN_QUORUM) {
+                val msg = "Contract deploy needs at least ${DltConsensusEngine.BFT_MIN_QUORUM} online local validators (currently $onlineCount/${localNodes.size}). Turn nodes online in Audit → Nodes."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = msg,
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true
+                    )
+                }
+                return@launch
+            }
+            val caller = localNodes.find { it.id == _uiState.value.selectedSignerNodeId } ?: localNodes.first()
             val res = cloudRepository.launchSmartContractsSuite(localNodes, caller.id)
             res.onSuccess { round ->
                 val updated = withContext(Dispatchers.Default) {
                     contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
                 }
+                val okMsg = "5/5 Encrypted Smart Contracts deployed live on DAG Round #${round.consensusRound} (Market, Escrow, CSV Swap, Wallet Vault, ZK Privacy)."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updated,
-                        statusMessage = "Deployed 5 Encrypted Quantum-Resistant Contracts (Market, Escrow, CSV Swap, Wallet Vault, ZK Privacy) on Round #${round.consensusRound} ($COPYRIGHT_SAFETH_MINISTRIES)."
+                        statusMessage = okMsg,
+                        contractDeployMessage = okMsg,
+                        contractDeployIsError = false
                     )
                 }
             }.onFailure { err ->
+                val errMsg = "Contract deploy failed: ${extractFriendlyFirestoreMessage(err)}"
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = errMsg,
+                        contractDeployMessage = errMsg,
+                        contractDeployIsError = true
+                    )
                 }
             }
         }
@@ -1402,15 +1617,25 @@ class DltViewModel(
             callerEmail = state.userEmail
         )
         if (validation is TreasurySendValidationResult.Rejected) {
-            _uiState.update { it.copy(statusMessage = validation.reason) }
+            _uiState.update {
+                it.copy(
+                    statusMessage = validation.reason,
+                    walletSendMessage = validation.reason,
+                    walletSendIsError = true
+                )
+            }
             return
         }
         val allowed = validation as TreasurySendValidationResult.Allowed
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: run {
+            val msg = "Local validator nodes are still syncing. Please wait a moment and try again."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
         val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
             val res = cloudRepository.sendFromTreasuryControlWallet(
                 spec = allowed.spec,
                 amount = allowed.amount,
@@ -1432,17 +1657,131 @@ class DltViewModel(
                 }
                 val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
                 val remainStr = DtraTokenRegistry.formatWholeUnits(allowed.remainingTreasuryBalance)
+                val okMsg = "Sent $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
                         activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
-                        statusMessage = "Sent $sentStr ${allowed.spec.symbol} via DtraWalletVaultV1 to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                        statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve.",
+                        walletSendMessage = okMsg,
+                        walletSendIsError = false
                     )
                 }
             }.onFailure { err ->
+                val errMsg = "Send failed: ${extractFriendlyFirestoreMessage(err)}"
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = errMsg,
+                        walletSendMessage = errMsg,
+                        walletSendIsError = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendPeerTokens(
+        symbol: String,
+        rawAmountText: String,
+        recipientAddress: String,
+        memo: String
+    ) {
+        val state = _uiState.value
+        val permanentAddr = state.walletAddress
+        val permBal = DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(permanentAddr))
+        val requestedWhole = DtraTokenRegistry.parsePositiveWholeAmount(rawAmountText)
+        val cleanSymbol = symbol.trim().uppercase()
+        val chosenFromAddress = if (
+            requestedWhole != null &&
+            (permBal[cleanSymbol] ?: java.math.BigInteger.ZERO) < requestedWhole &&
+            state.activeRandomDtraAddress.isNotBlank() &&
+            !state.activeRandomDtraAddress.equals(permanentAddr, ignoreCase = true)
+        ) {
+            val activeBal = DtraTokenRegistry.deriveReceivedTokenBalances(
+                state.blocks,
+                setOf(state.activeRandomDtraAddress)
+            )
+            if ((activeBal[cleanSymbol] ?: java.math.BigInteger.ZERO) >= requestedWhole) {
+                state.activeRandomDtraAddress
+            } else {
+                permanentAddr
+            }
+        } else {
+            permanentAddr
+        }
+        val effectiveBalances = DtraTokenRegistry.deriveReceivedTokenBalances(
+            state.blocks,
+            setOf(chosenFromAddress)
+        )
+        val validation = DtraTokenRegistry.validatePeerTokenTransferRequest(
+            symbol = cleanSymbol,
+            rawAmountText = rawAmountText,
+            fromAddress = chosenFromAddress,
+            recipientAddress = recipientAddress,
+            ownedBalances = effectiveBalances
+        )
+        if (validation is PeerTokenSendValidationResult.Rejected) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = validation.reason,
+                    walletSendMessage = validation.reason,
+                    walletSendIsError = true
+                )
+            }
+            return
+        }
+        val allowed = validation as PeerTokenSendValidationResult.Allowed
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: run {
+            val msg = "Local validator nodes are still syncing. Please wait a moment and try again."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
+        val txAddr = state.activeRandomDtraAddress
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
+            val res = cloudRepository.sendPeerTokens(
+                spec = allowed.spec,
+                amount = allowed.amount,
+                fromAddress = allowed.fromAddress,
+                recipientAddress = allowed.recipientAddress,
+                memo = memo,
+                localValidators = localNodes,
+                signerNodeId = caller.id,
+                txAddress = txAddr
+            )
+            res.onSuccess { round ->
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
+                        caller = caller,
+                        samplePayloadSha3 = round.blockHash
+                    )
+                }
+                val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
+                val remainStr = DtraTokenRegistry.formatWholeUnits(allowed.remainingBalance)
+                val okMsg = "Sent $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updatedContract,
+                        activeRandomDtraAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                        statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve.",
+                        walletSendMessage = okMsg,
+                        walletSendIsError = false
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = "Send failed: ${extractFriendlyFirestoreMessage(err)}"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = errMsg,
+                        walletSendMessage = errMsg,
+                        walletSendIsError = true
+                    )
                 }
             }
         }

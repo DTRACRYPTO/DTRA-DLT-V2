@@ -71,6 +71,18 @@ sealed interface TreasurySendValidationResult {
     data class Rejected(val reason: String) : TreasurySendValidationResult
 }
 
+sealed interface PeerTokenSendValidationResult {
+    data class Allowed(
+        val spec: DtraNativeTokenSpec,
+        val amount: BigInteger,
+        val fromAddress: String,
+        val recipientAddress: String,
+        val remainingBalance: BigInteger
+    ) : PeerTokenSendValidationResult
+
+    data class Rejected(val reason: String) : PeerTokenSendValidationResult
+}
+
 /**
  * Authoritative token registry and supply-cap enforcer for DTRA-DLT native tokens:
  *  - Safeth Token (SFT): Fixed hard cap of 21,000,000 (non-mintable).
@@ -178,6 +190,20 @@ object DtraTokenRegistry {
             "admin=$DTRA_TOKEN_ADMIN_EMAIL;pqc=NIST_ML_DSA;copyright=$COPYRIGHT_SAFETH_MINISTRIES"
     }
 
+    fun buildPeerTokenTransferPayload(
+        spec: DtraNativeTokenSpec,
+        amount: BigInteger,
+        fromAddress: String,
+        recipientAddress: String,
+        memo: String
+    ): String {
+        val safeMemo = memo.trim().replace(";", ",").replace("\n", " ").take(120)
+            .ifBlank { "Peer-to-peer ${spec.symbol} transfer" }
+        return "symbol=${spec.symbol};contract=${spec.contractAddress};amount=$amount;" +
+            "from=${fromAddress.trim()};to=${recipientAddress.trim()};memo=$safeMemo;" +
+            "pqc=NIST_ML_DSA;copyright=$COPYRIGHT_SAFETH_MINISTRIES"
+    }
+
     fun parsePayloadField(payload: String, key: String): String? {
         val prefix = "$key="
         return payload.split(';')
@@ -282,6 +308,114 @@ object DtraTokenRegistry {
             }
         }
         return items
+    }
+
+    fun symbolForWalletLabel(tokenLabel: String): String {
+        val clean = tokenLabel.trim().uppercase(Locale.US)
+        return when {
+            clean == "SFT" || clean.contains("SAFETH TOKEN") -> SAFETH_TOKEN.symbol
+            clean == "DTRA" || clean.contains("DTRA TOKEN") -> DTRA_TOKEN.symbol
+            else -> SAFETH_CASH.symbol
+        }
+    }
+
+    /**
+     * Derives whole-unit token balances owned by [walletAddresses] by replaying the DAG
+     * chronologically:
+     *  - +amount on TREASURY_SEND to any address (credits recipient)
+     *  - +amount / -amount on TOKEN_TRANSFER (only applied when sender has >= amount!)
+     * Prevents overspends, double-spends, and spoofed outgoing transfers.
+     */
+    fun deriveReceivedTokenBalances(
+        blocks: List<LedgerBlock>,
+        walletAddresses: Set<String>
+    ): Map<String, BigInteger> {
+        val normalizedTargets = walletAddresses
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedTargets.isEmpty()) return emptyMap()
+
+        // Track balances across all addresses so P2P hops (Admin -> Phone2 -> Phone3) verify cleanly.
+        val ledgerBalances = mutableMapOf<Pair<String, String>, BigInteger>()
+        for (block in blocks.sortedBy { it.index }) {
+            for (rec in block.records.sortedBy { it.merkleIndex }) {
+                if (rec.isTampered) continue
+                when (rec.recordType) {
+                    RecordType.TREASURY_SEND -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (amount > BigInteger.ZERO) {
+                            val key = symbol to toAddr
+                            ledgerBalances[key] = (ledgerBalances[key] ?: BigInteger.ZERO).add(amount)
+                        }
+                    }
+                    RecordType.TOKEN_TRANSFER -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val fromAddr = parsePayloadField(rec.payload, "from")?.trim()?.lowercase(Locale.US) ?: continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (amount <= BigInteger.ZERO || fromAddr == toAddr) continue
+                        val fromKey = symbol to fromAddr
+                        val senderBal = ledgerBalances[fromKey] ?: BigInteger.ZERO
+                        if (senderBal >= amount) {
+                            ledgerBalances[fromKey] = senderBal.subtract(amount)
+                            val toKey = symbol to toAddr
+                            ledgerBalances[toKey] = (ledgerBalances[toKey] ?: BigInteger.ZERO).add(amount)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        val totals = mutableMapOf<String, BigInteger>()
+        for ((symAndAddr, bal) in ledgerBalances) {
+            if (bal > BigInteger.ZERO && symAndAddr.second in normalizedTargets) {
+                totals[symAndAddr.first] = (totals[symAndAddr.first] ?: BigInteger.ZERO).add(bal)
+            }
+        }
+        return totals
+    }
+
+    fun validatePeerTokenTransferRequest(
+        symbol: String,
+        rawAmountText: String,
+        fromAddress: String,
+        recipientAddress: String,
+        ownedBalances: Map<String, BigInteger>
+    ): PeerTokenSendValidationResult {
+        val spec = findBySymbol(symbol)
+            ?: return PeerTokenSendValidationResult.Rejected("Unknown token symbol '$symbol'.")
+        val cleanFrom = fromAddress.trim()
+        val cleanRecipient = recipientAddress.trim()
+        if (!DtraTransactionPolicy.isValidDtraAddress(cleanFrom)) {
+            return PeerTokenSendValidationResult.Rejected("Your wallet address is still initializing. Please try again.")
+        }
+        if (!DtraTransactionPolicy.isValidDtraAddress(cleanRecipient)) {
+            return PeerTokenSendValidationResult.Rejected("Enter a valid recipient DTRA address starting with dtra-pq1...")
+        }
+        if (cleanFrom.equals(cleanRecipient, ignoreCase = true)) {
+            return PeerTokenSendValidationResult.Rejected("Cannot send to your own wallet address.")
+        }
+        val amount = parsePositiveWholeAmount(rawAmountText)
+            ?: return PeerTokenSendValidationResult.Rejected("Enter a positive whole number amount to send.")
+        val available = ownedBalances[spec.symbol] ?: BigInteger.ZERO
+        if (amount > available) {
+            return PeerTokenSendValidationResult.Rejected(
+                "Insufficient ${spec.symbol} balance (${formatWholeUnits(available)} available)."
+            )
+        }
+        return PeerTokenSendValidationResult.Allowed(
+            spec = spec,
+            amount = amount,
+            fromAddress = cleanFrom,
+            recipientAddress = cleanRecipient,
+            remainingBalance = available.subtract(amount)
+        )
     }
 
     fun validateMintRequest(
