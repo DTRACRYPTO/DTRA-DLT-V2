@@ -598,8 +598,16 @@ private fun DagRoundCard(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
+                                        val badgeLabel = when (rec.recordType) {
+                                            RecordType.SAFETH_TRANSFER -> "SAFETH"
+                                            RecordType.MARKET_LISTING -> "MARKET"
+                                            RecordType.ESCROW_LOCK -> "HTLC LOCK"
+                                            RecordType.ESCROW_RELEASE -> "PGP RELEASE"
+                                            RecordType.ESCROW_REFUND -> "HTLC REFUND"
+                                            else -> rec.dataSource.displayName
+                                        }
                                         StatusPill(
-                                            text = if (rec.recordType == RecordType.SAFETH_TRANSFER) "SAFETH" else rec.dataSource.displayName,
+                                            text = badgeLabel,
                                             containerColor = LatticeCyanContainer,
                                             contentColor = LatticeCyan
                                         )
@@ -611,9 +619,18 @@ private fun DagRoundCard(
                                         )
                                     }
                                     if (rec.contributionCredits > 0) {
-                                        val prefix = if (rec.recordType == RecordType.SAFETH_TRANSFER) "-" else "+"
+                                        val formattedAmount = "%.2f".format(rec.safethAmount)
+                                        val pillText = when (rec.recordType) {
+                                            RecordType.CSV_CONTRIBUTION -> "+$formattedAmount SAFETH"
+                                            RecordType.SAFETH_TRANSFER -> "-$formattedAmount SAFETH"
+                                            RecordType.MARKET_LISTING -> "$formattedAmount SAFETH"
+                                            RecordType.ESCROW_LOCK -> "LOCK $formattedAmount"
+                                            RecordType.ESCROW_RELEASE -> "REL $formattedAmount"
+                                            RecordType.ESCROW_REFUND -> "REF $formattedAmount"
+                                            else -> "$formattedAmount SAFETH"
+                                        }
                                         StatusPill(
-                                            text = "$prefix${"%.2f".format(rec.safethAmount)} SAFETH",
+                                            text = pillText,
                                             containerColor = EmeraldContainer,
                                             contentColor = EmeraldVerified
                                         )

@@ -142,6 +142,98 @@ object DltConsensusEngine {
         )
     }
 
+    fun createMarketListingRecord(
+        item: MarketplaceItem,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.MARKET_LISTING,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "List: ${item.title} (${formatSafeth(item.priceMicroSafeth)})",
+            payload = "listing_id=${item.id};category=${item.category};price_micro=${item.priceMicroSafeth};seller_pgp=${item.sellerPgpKeyId}",
+            rowCount = 1,
+            dataBytes = 128L,
+            contributionCredits = 0L,
+            sanitizedColumns = "listing_id, price_micro, seller_pgp",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createEscrowLockRecord(
+        escrowId: String,
+        itemTitle: String,
+        microSafethAmount: Long,
+        buyerPgpKeyId: String,
+        sellerPgpKeyId: String,
+        htlcHashLockSha3: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.ESCROW_LOCK,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Escrow Lock: $itemTitle (${formatSafeth(microSafethAmount)})",
+            payload = "escrow=$escrowId;htlc_sha3=$htlcHashLockSha3;buyer_pgp=$buyerPgpKeyId;seller_pgp=$sellerPgpKeyId;locked_micro=$microSafethAmount",
+            rowCount = 1,
+            dataBytes = 160L,
+            contributionCredits = microSafethAmount,
+            sanitizedColumns = "escrow_id, htlc_sha3, buyer_pgp, seller_pgp",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createEscrowReleaseRecord(
+        escrowId: String,
+        itemTitle: String,
+        microSafethAmount: Long,
+        buyerPgpKeyId: String,
+        htlcPreimage: String,
+        armoredApprovalSha3: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.ESCROW_RELEASE,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "PGP Release: $itemTitle (${formatSafeth(microSafethAmount)})",
+            payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3",
+            rowCount = 1,
+            dataBytes = 192L,
+            contributionCredits = microSafethAmount,
+            sanitizedColumns = "escrow_id, preimage, pgp_approval_sha3",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createEscrowRefundRecord(
+        escrowId: String,
+        itemTitle: String,
+        microSafethAmount: Long,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): LedgerRecord {
+        return createSignedRecord(
+            recordType = RecordType.ESCROW_REFUND,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Escrow Refund: $itemTitle (${formatSafeth(microSafethAmount)})",
+            payload = "escrow=$escrowId;action=REFUND_TO_BUYER;amount_micro=$microSafethAmount",
+            rowCount = 1,
+            dataBytes = 128L,
+            contributionCredits = microSafethAmount,
+            sanitizedColumns = "escrow_id, refund_micro",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun verifyRecord(record: LedgerRecord, nodesById: Map<String, ValidatorNode>): Pair<Boolean, String?> {
         val recomputedSha3 = QuantumCryptoEngine.sha3_256Hex(record.payload)
         if (recomputedSha3 != record.payloadSha3) {

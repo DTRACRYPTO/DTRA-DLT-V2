@@ -45,6 +45,27 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecords(records: List<RecordEntity>)
 
+    @Query("SELECT * FROM marketplace_items ORDER BY createdAtMillis DESC")
+    fun observeMarketplaceItems(): Flow<List<MarketplaceItemEntity>>
+
+    @Query("SELECT * FROM marketplace_items WHERE id = :id LIMIT 1")
+    suspend fun getMarketplaceItemById(id: String): MarketplaceItemEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMarketplaceItem(item: MarketplaceItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMarketplaceItems(items: List<MarketplaceItemEntity>)
+
+    @Query("SELECT * FROM escrow_transactions ORDER BY updatedAtMillis DESC")
+    fun observeEscrows(): Flow<List<EscrowEntity>>
+
+    @Query("SELECT * FROM escrow_transactions WHERE id = :id LIMIT 1")
+    suspend fun getEscrowById(id: String): EscrowEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEscrow(escrow: EscrowEntity)
+
     @Query("DELETE FROM blocks")
     suspend fun clearBlocks()
 
@@ -53,4 +74,10 @@ interface DltDao {
 
     @Query("DELETE FROM validators")
     suspend fun clearValidators()
+
+    @Query("DELETE FROM marketplace_items")
+    suspend fun clearMarketplaceItems()
+
+    @Query("DELETE FROM escrow_transactions")
+    suspend fun clearEscrows()
 }

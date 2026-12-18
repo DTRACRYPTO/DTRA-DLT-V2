@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.crypto.MerkleTree
+import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.ContractCallKind
@@ -8,6 +9,9 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.HederaSmartContractEngine
+import com.example.dlt.ListingStatus
+import com.example.dlt.MarketplaceItem
+import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,5 +146,112 @@ class DltQuantumTest {
             signer = nodes[0]
         )
         assertEquals("dtra-pq1buyer7739a40c", transferred?.ownerAddress)
+    }
+
+    @Test
+    fun `pgp escrow engine signs approves and verifies htlc hashlock settlement on dag`() {
+        val nodes = buildValidators()
+        val buyerKey = PgpEscrowEngine.generatePgpStyleKeyPair("Buyer-Vault")
+        assertTrue(buyerKey.armoredPublicKey.contains("-----BEGIN DTRA PGP PUBLIC KEY BLOCK-----"))
+
+        val (preimage, hashLock) = PgpEscrowEngine.generateHtlcSecretPair()
+        assertEquals(hashLock, QuantumCryptoEngine.sha3_256Hex(preimage))
+
+        val item = MarketplaceItem(
+            id = "mkt_test_01",
+            title = "PQC Hardware Dongle",
+            description = "Offline signer",
+            category = "Hardware",
+            priceMicroSafeth = 2_500L,
+            sellerName = "Seller-Beta",
+            sellerAddress = "dtra-pq1seller",
+            sellerPgpKeyId = "0xSELLER1234",
+            status = ListingStatus.AVAILABLE,
+            createdAtMillis = 1_000L
+        )
+        val listingRec = DltConsensusEngine.createMarketListingRecord(item, nodes[0])
+        val lockRec = DltConsensusEngine.createEscrowLockRecord(
+            escrowId = "esc_test_01",
+            itemTitle = item.title,
+            microSafethAmount = item.priceMicroSafeth,
+            buyerPgpKeyId = buyerKey.keyId,
+            sellerPgpKeyId = item.sellerPgpKeyId,
+            htlcHashLockSha3 = hashLock,
+            signerNode = nodes[1]
+        )
+        assertEquals(RecordType.MARKET_LISTING, listingRec.recordType)
+        assertEquals(RecordType.ESCROW_LOCK, lockRec.recordType)
+
+        val armoredApproval = PgpEscrowEngine.signEscrowApproval(
+            buyerKey = buyerKey,
+            escrowId = "esc_test_01",
+            itemTitle = item.title,
+            amountSafethFormatted = "2.500 SAFETH",
+            htlcPreimage = preimage
+        )
+        val (valid, _) = PgpEscrowEngine.verifyEscrowApproval(
+            buyerPublicKeyBase64 = buyerKey.publicKeyBase64,
+            armoredMessage = armoredApproval,
+            expectedEscrowId = "esc_test_01",
+            expectedHashLockSha3 = hashLock
+        )
+        assertTrue(valid)
+
+        // Wrong escrow ID must fail
+        val (wrongIdOk, _) = PgpEscrowEngine.verifyEscrowApproval(
+            buyerPublicKeyBase64 = buyerKey.publicKeyBase64,
+            armoredMessage = armoredApproval,
+            expectedEscrowId = "esc_wrong_99",
+            expectedHashLockSha3 = hashLock
+        )
+        assertFalse(wrongIdOk)
+
+        // Wrong hashlock must fail
+        val (wrongLockOk, _) = PgpEscrowEngine.verifyEscrowApproval(
+            buyerPublicKeyBase64 = buyerKey.publicKeyBase64,
+            armoredMessage = armoredApproval,
+            expectedEscrowId = "esc_test_01",
+            expectedHashLockSha3 = QuantumCryptoEngine.sha3_256Hex("wrong_preimage")
+        )
+        assertFalse(wrongLockOk)
+
+        // Tampered armored approval must fail signature verification
+        val tamperedArmored = armoredApproval.replace("2.500 SAFETH", "99.000 SAFETH")
+        val (tamperedOk, _) = PgpEscrowEngine.verifyEscrowApproval(
+            buyerPublicKeyBase64 = buyerKey.publicKeyBase64,
+            armoredMessage = tamperedArmored,
+            expectedEscrowId = "esc_test_01",
+            expectedHashLockSha3 = hashLock
+        )
+        assertFalse(tamperedOk)
+
+        val releaseRec = DltConsensusEngine.createEscrowReleaseRecord(
+            escrowId = "esc_test_01",
+            itemTitle = item.title,
+            microSafethAmount = item.priceMicroSafeth,
+            buyerPgpKeyId = buyerKey.keyId,
+            htlcPreimage = preimage,
+            armoredApprovalSha3 = QuantumCryptoEngine.sha3_256Hex(armoredApproval),
+            signerNode = nodes[2]
+        )
+        val refundRec = DltConsensusEngine.createEscrowRefundRecord(
+            escrowId = "esc_test_02",
+            itemTitle = "Timed Out Item",
+            microSafethAmount = 1_000L,
+            signerNode = nodes[3]
+        )
+
+        val block = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("ESCROW_ANCHOR"),
+            pendingRecords = listOf(listingRec, lockRec, releaseRec, refundRec),
+            proposer = nodes[0],
+            allNodes = nodes
+        ).getOrThrow()
+
+        val audit = DltConsensusEngine.auditChain(listOf(block), nodes)
+        assertTrue(audit.isChainValid)
+        assertEquals(4, audit.totalRecords)
     }
 }

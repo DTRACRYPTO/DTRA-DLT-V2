@@ -26,12 +26,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.crypto.BenchmarkResult
 import com.example.dlt.BlockAuditResult
+import com.example.dlt.ValidatorNode
 import com.example.ui.DltUiState
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.QuantumStatusBadge
@@ -60,8 +66,45 @@ fun AuditScreen(
     onRestoreRecord: (String) -> Unit,
     onResetGenesis: () -> Unit,
     onRunBenchmarks: () -> Unit,
+    onToggleNodeOnline: (String) -> Unit,
+    onRotateKemKey: (String) -> Unit,
+    onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showNodesView by remember { mutableStateOf(false) }
+
+    if (showNodesView) {
+        Column(modifier = modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = false,
+                    onClick = { showNodesView = false },
+                    label = { Text("Audit & PQC Lab") },
+                    modifier = Modifier.testTag("subtab_audit_lab")
+                )
+                FilterChip(
+                    selected = true,
+                    onClick = { showNodesView = true },
+                    label = { Text("Validators (${uiState.onlineValidatorCount}/${uiState.validators.size})") },
+                    modifier = Modifier.testTag("subtab_validators")
+                )
+            }
+            NodesScreen(
+                uiState = uiState,
+                onToggleNodeOnline = onToggleNodeOnline,
+                onRotateKemKey = onRotateKemKey,
+                onRunKemHandshake = onRunKemHandshake,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        return
+    }
+
     val sealedRecords = uiState.blocks.flatMap { it.records }
     val audit = uiState.auditReport
 
@@ -79,13 +122,33 @@ fun AuditScreen(
             item {
                 Column {
                     Text(
-                        text = "Integrity Audit & PQC Lab",
+                        text = "Audit, Nodes & PQC Lab",
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "Verify DAG hashes, simulate byte tampering, and benchmark NIST FIPS 203/204/205",
+                        text = "Verify DAG hashes, manage BFT validators, and benchmark NIST FIPS 203/204/205",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { showNodesView = false },
+                        label = { Text("Audit & PQC Lab") },
+                        modifier = Modifier.testTag("subtab_audit_lab")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showNodesView = true },
+                        label = { Text("Validators (${uiState.onlineValidatorCount}/${uiState.validators.size})") },
+                        modifier = Modifier.testTag("subtab_validators")
                     )
                 }
             }

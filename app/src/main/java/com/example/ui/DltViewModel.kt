@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.crypto.BenchmarkResult
 import com.example.crypto.MerkleProof
 import com.example.crypto.MerkleTree
+import com.example.crypto.PgpEscrowEngine
+import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.QuantumCryptoEngine
 import com.example.data.DltDatabase
 import com.example.data.DltRepository
@@ -21,10 +23,13 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.EscrowStatus
+import com.example.dlt.EscrowTransaction
 import com.example.dlt.HederaSmartContractEngine
 import com.example.dlt.KemHandshakeResult
 import com.example.dlt.LedgerBlock
 import com.example.dlt.LedgerRecord
+import com.example.dlt.MarketplaceItem
 import com.example.dlt.ValidatorNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +50,9 @@ data class DltUiState(
     val csvPreview: CsvParsePreview? = null,
     val buyerPackages: List<BuyerDatasetPackage> = emptyList(),
     val lastBuyerBundleResult: BuyerEncryptedBundleResult? = null,
+    val marketplaceItems: List<MarketplaceItem> = emptyList(),
+    val escrows: List<EscrowTransaction> = emptyList(),
+    val userPgpKey: PgpStyleKeyPair? = null,
     val contractState: AdaptiveContractState = AdaptiveContractState(),
     val auditReport: ChainAuditReport? = null,
     val kemHandshakeResult: KemHandshakeResult? = null,
@@ -64,8 +72,20 @@ data class DltUiState(
             .filter { it.recordType == com.example.dlt.RecordType.SAFETH_TRANSFER }
             .sumOf { it.contributionCredits }
 
+    val lockedInEscrowMicro: Long
+        get() = escrows.filter {
+            it.status == EscrowStatus.FUNDED_LOCKED ||
+                it.status == EscrowStatus.DELIVERED_AWAITING_PGP ||
+                it.status == EscrowStatus.DISPUTED
+        }.sumOf { it.amountMicroSafeth }
+
+    val releasedEscrowSpentMicro: Long
+        get() = escrows.filter { it.status == EscrowStatus.RELEASED_SETTLED }
+            .sumOf { it.amountMicroSafeth }
+
     val availableSafethMicro: Long
-        get() = (totalDataCredits - totalSafethTransferredOut).coerceAtLeast(0L)
+        get() = (totalDataCredits - totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro)
+            .coerceAtLeast(0L)
 
     val walletAddress: String
         get() {
@@ -96,14 +116,18 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val initialPgp = withContext(Dispatchers.Default) {
+                PgpEscrowEngine.generatePgpStyleKeyPair("DTRA-Buyer-Vault")
+            }
+            _uiState.update { it.copy(userPgpKey = initialPgp) }
             repository.ensureInitialized()
             combine(
                 repository.validatorsFlow,
                 repository.blocksFlow,
-                repository.pendingRecordsFlow
-            ) { validators, blocks, pending ->
-                Triple(validators, blocks, pending)
-            }.collect { (validators, blocks, pending) ->
+                repository.pendingRecordsFlow,
+                repository.marketplaceItemsFlow,
+                repository.escrowsFlow
+            ) { validators, blocks, pending, items, escrows ->
                 val audit = if (blocks.isNotEmpty() && validators.isNotEmpty()) {
                     withContext(Dispatchers.Default) {
                         DltConsensusEngine.auditChain(blocks, validators)
@@ -119,13 +143,15 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         validators = validators,
                         blocks = blocks,
                         pendingRecords = pending,
+                        marketplaceItems = items,
+                        escrows = escrows,
                         buyerPackages = buyerPkgs,
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
                         else validators.firstOrNull()?.id ?: "node_alpha"
                     )
                 }
-            }
+            }.collect { }
         }
     }
 
@@ -280,6 +306,163 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(isBusy = false, statusMessage = err.message ?: "Transfer failed.")
                 }
+            }
+        }
+    }
+
+    fun regenerateUserPgpKey() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val newKey = PgpEscrowEngine.generatePgpStyleKeyPair("DTRA-Buyer-Vault")
+            _uiState.update {
+                it.copy(
+                    userPgpKey = newKey,
+                    statusMessage = "Generated new PGP-style armored key ${newKey.keyId}."
+                )
+            }
+        }
+    }
+
+    fun createMarketplaceListing(title: String, description: String, category: String, priceText: String) {
+        val state = _uiState.value
+        val priceDouble = priceText.toDoubleOrNull()
+        if (title.isBlank() || priceDouble == null || priceDouble <= 0.0) {
+            _uiState.update { it.copy(statusMessage = "Enter a valid item title and SAFETH price.") }
+            return
+        }
+        val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceAtLeast(1L)
+        val pgpKeyId = state.userPgpKey?.keyId ?: "0xDTRA000000000001"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = repository.createMarketplaceListing(
+                title = title,
+                description = description.ifBlank { "Verified item settled via DTRA-DLT HTLC Escrow" },
+                category = category,
+                priceMicroSafeth = microPrice,
+                sellerName = "You (${state.walletAddress.take(12)})",
+                sellerAddress = state.walletAddress,
+                sellerPgpKeyId = pgpKeyId,
+                signerNodeId = state.selectedSignerNodeId
+            )
+            res.onSuccess { (item, blk) ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = if (blk != null) {
+                            "Listed '${item.title}' on DAG Round #${blk.consensusRound}."
+                        } else {
+                            "Listed '${item.title}' in marketplace."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+            }
+        }
+    }
+
+    fun buyWithBitcoinStyleEscrow(item: MarketplaceItem) {
+        val state = _uiState.value
+        if (item.priceMicroSafeth > state.availableSafethMicro) {
+            _uiState.update {
+                it.copy(statusMessage = "Insufficient SAFETH (${com.example.dlt.formatSafeth(state.availableSafethMicro)} available). Upload CSV data to earn more.")
+            }
+            return
+        }
+        val pgpKey = state.userPgpKey ?: return
+        val signerId = state.selectedSignerNodeId
+        val signerNode = state.validators.find { it.id == signerId } ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val t0 = System.nanoTime()
+            val res = repository.buyItemWithEscrow(
+                item = item,
+                buyerAddress = state.walletAddress,
+                buyerPgpKey = pgpKey,
+                signerNodeId = signerId
+            )
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            res.onSuccess { (escrow, blk) ->
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+                        caller = signerNode,
+                        samplePayloadSha3 = escrow.htlcHashLockSha3
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updatedContract,
+                        statusMessage = if (blk != null) {
+                            "Escrow ${escrow.id} locked in ${"%.1f".format(elapsedMs)} ms (HTLC + PGP ${pgpKey.keyId})."
+                        } else {
+                            "Escrow ${escrow.id} locked and queued."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+            }
+        }
+    }
+
+    fun markEscrowDelivered(escrowId: String) {
+        viewModelScope.launch {
+            repository.markEscrowDelivered(escrowId)
+            _uiState.update {
+                it.copy(statusMessage = "Seller marked item delivered — ready for Buyer PGP key approval.")
+            }
+        }
+    }
+
+    fun approveAndReleaseEscrowWithPgp(escrowId: String) {
+        val state = _uiState.value
+        val signerId = state.selectedSignerNodeId
+        val signerNode = state.validators.find { it.id == signerId } ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val t0 = System.nanoTime()
+            val res = repository.approveAndReleaseEscrowWithPgp(escrowId, signerId)
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            res.onSuccess { (escrow, blk) ->
+                val updatedContract = withContext(Dispatchers.Default) {
+                    contractEngine.executeContractCall(
+                        kind = ContractCallKind.VALID_CSV_SETTLEMENT,
+                        caller = signerNode,
+                        samplePayloadSha3 = escrow.htlcHashLockSha3
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updatedContract,
+                        statusMessage = if (blk != null) {
+                            "PGP key ${escrow.buyerPgpKeyId} verified! Released ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} in ${"%.1f".format(elapsedMs)} ms."
+                        } else {
+                            "PGP approval verified & queued for release."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+            }
+        }
+    }
+
+    fun refundEscrow(escrowId: String) {
+        val signerId = _uiState.value.selectedSignerNodeId
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = repository.refundEscrow(escrowId, signerId)
+            res.onSuccess { (escrow, _) ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Escrow ${escrow.id} refunded ${com.example.dlt.formatSafeth(escrow.amountMicroSafeth)} to Buyer."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
             }
         }
     }

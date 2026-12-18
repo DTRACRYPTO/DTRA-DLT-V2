@@ -14,11 +14,68 @@ enum class DataSourcePlatform(val displayName: String, val subtitle: String) {
 enum class RecordType(val label: String) {
     CSV_CONTRIBUTION("CSV Data Mint (SAFETH)"),
     SAFETH_TRANSFER("SAFETH Cash Transfer"),
+    ESCROW_LOCK("Escrow HTLC Lock"),
+    ESCROW_RELEASE("Escrow PGP Release"),
+    ESCROW_REFUND("Escrow Timelock Refund"),
+    MARKET_LISTING("Marketplace Listing"),
     NFT_MINT("PQC Dataset NFT Mint"),
     NFT_TRANSFER("PQC NFT Transfer"),
     BUYER_LICENSE("Buyer Dataset Purchase"),
     KEY_ATTESTATION("Key Attestation")
 }
+
+enum class ListingStatus(val label: String) {
+    AVAILABLE("Available"),
+    IN_ESCROW("In Escrow"),
+    SOLD("Sold")
+}
+
+enum class EscrowStatus(val label: String) {
+    FUNDED_LOCKED("Escrow Locked (2-of-3)"),
+    DELIVERED_AWAITING_PGP("Delivered • Awaiting Buyer PGP"),
+    RELEASED_SETTLED("Settled & Released"),
+    DISPUTED("Arbitration Dispute"),
+    REFUNDED("Refunded to Buyer")
+}
+
+data class MarketplaceItem(
+    val id: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val priceMicroSafeth: Long,
+    val sellerName: String,
+    val sellerAddress: String,
+    val sellerPgpKeyId: String,
+    val status: ListingStatus,
+    val createdAtMillis: Long
+) {
+    val priceSafeth: Double
+        get() = priceMicroSafeth / 1000.0
+}
+
+data class EscrowTransaction(
+    val id: String,
+    val itemId: String,
+    val itemTitle: String,
+    val amountMicroSafeth: Long,
+    val buyerAddress: String,
+    val buyerPgpKeyId: String,
+    val buyerPgpPublicKeyBase64: String,
+    val buyerPgpPrivateKeyBase64: String,
+    val buyerArmoredPublicKey: String,
+    val sellerAddress: String,
+    val sellerPgpKeyId: String,
+    val arbitratorNodeName: String,
+    val htlcHashLockSha3: String,
+    val htlcPreimage: String,
+    val status: EscrowStatus,
+    val buyerArmoredApproval: String?,
+    val fundingBlockIndex: Int,
+    val settlementBlockIndex: Int?,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)
 
 data class ValidatorNode(
     val id: String,

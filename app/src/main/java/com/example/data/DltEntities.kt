@@ -56,3 +56,41 @@ data class RecordEntity(
     val timestampMillis: Long,
     val merkleIndex: Int
 )
+
+@Entity(tableName = "marketplace_items")
+data class MarketplaceItemEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val priceMicroSafeth: Long,
+    val sellerName: String,
+    val sellerAddress: String,
+    val sellerPgpKeyId: String,
+    val status: String,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "escrow_transactions")
+data class EscrowEntity(
+    @PrimaryKey val id: String,
+    val itemId: String,
+    val itemTitle: String,
+    val amountMicroSafeth: Long,
+    val buyerAddress: String,
+    val buyerPgpKeyId: String,
+    val buyerPgpPublicKeyBase64: String,
+    val buyerPgpPrivateKeyBase64: String,
+    val buyerArmoredPublicKey: String,
+    val sellerAddress: String,
+    val sellerPgpKeyId: String,
+    val arbitratorNodeName: String,
+    val htlcHashLockSha3: String,
+    val htlcPreimage: String,
+    val status: String,
+    val buyerArmoredApproval: String?,
+    val fundingBlockIndex: Int,
+    val settlementBlockIndex: Int?,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+)

@@ -6,8 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [ValidatorEntity::class, BlockEntity::class, RecordEntity::class],
-    version = 1,
+    entities = [
+        ValidatorEntity::class,
+        BlockEntity::class,
+        RecordEntity::class,
+        MarketplaceItemEntity::class,
+        EscrowEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class DltDatabase : RoomDatabase() {
@@ -23,7 +29,10 @@ abstract class DltDatabase : RoomDatabase() {
                     context.applicationContext,
                     DltDatabase::class.java,
                     "dtra_quantum_dlt.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

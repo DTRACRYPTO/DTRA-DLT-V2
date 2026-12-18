@@ -15,13 +15,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -56,7 +56,7 @@ import com.example.ui.components.MerkleProofDialog
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.LedgerScreen
-import com.example.ui.screens.NodesScreen
+import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.theme.DtraQuantumTheme
 import kotlinx.serialization.Serializable
@@ -65,13 +65,13 @@ import kotlinx.serialization.Serializable
 object UploadRoute
 
 @Serializable
+object MarketRoute
+
+@Serializable
 object LedgerRoute
 
 @Serializable
 object ContractsRoute
-
-@Serializable
-object NodesRoute
 
 @Serializable
 object AuditRoute
@@ -113,6 +113,13 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                 testTag = "nav_upload"
             ),
             NavDestinationItem(
+                route = MarketRoute,
+                labelRes = R.string.nav_market,
+                selectedIcon = Icons.Filled.Storefront,
+                unselectedIcon = Icons.Outlined.Storefront,
+                testTag = "nav_market"
+            ),
+            NavDestinationItem(
                 route = LedgerRoute,
                 labelRes = R.string.nav_ledger,
                 selectedIcon = Icons.Filled.AccountTree,
@@ -125,13 +132,6 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                 selectedIcon = Icons.Filled.Security,
                 unselectedIcon = Icons.Outlined.Security,
                 testTag = "nav_contracts"
-            ),
-            NavDestinationItem(
-                route = NodesRoute,
-                labelRes = R.string.nav_nodes,
-                selectedIcon = Icons.Filled.Hub,
-                unselectedIcon = Icons.Outlined.Hub,
-                testTag = "nav_nodes"
             ),
             NavDestinationItem(
                 route = AuditRoute,
@@ -250,6 +250,17 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                                 onSealConsensusRound = viewModel::sealPendingRound
                             )
                         }
+                        composable<MarketRoute> {
+                            MarketEscrowScreen(
+                                uiState = uiState,
+                                onCreateListing = viewModel::createMarketplaceListing,
+                                onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
+                                onMarkDelivered = viewModel::markEscrowDelivered,
+                                onApproveAndReleaseWithPgp = viewModel::approveAndReleaseEscrowWithPgp,
+                                onRefundEscrow = viewModel::refundEscrow,
+                                onRegeneratePgpKey = viewModel::regenerateUserPgpKey
+                            )
+                        }
                         composable<LedgerRoute> {
                             LedgerScreen(
                                 uiState = uiState,
@@ -269,14 +280,6 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                                 onResetBaseline = viewModel::resetContractBaseline
                             )
                         }
-                        composable<NodesRoute> {
-                            NodesScreen(
-                                uiState = uiState,
-                                onToggleNodeOnline = viewModel::toggleNodeOnline,
-                                onRotateKemKey = viewModel::rotateNodeKemKey,
-                                onRunKemHandshake = viewModel::runKemHandshakeTest
-                            )
-                        }
                         composable<AuditRoute> {
                             AuditScreen(
                                 uiState = uiState,
@@ -284,7 +287,10 @@ fun DtraQuantumApp(viewModel: DltViewModel = viewModel()) {
                                 onInjectTamper = viewModel::injectTamper,
                                 onRestoreRecord = viewModel::restoreRecord,
                                 onResetGenesis = viewModel::resetChainToGenesis,
-                                onRunBenchmarks = viewModel::runPqcBenchmarks
+                                onRunBenchmarks = viewModel::runPqcBenchmarks,
+                                onToggleNodeOnline = viewModel::toggleNodeOnline,
+                                onRotateKemKey = viewModel::rotateNodeKemKey,
+                                onRunKemHandshake = viewModel::runKemHandshakeTest
                             )
                         }
                     }

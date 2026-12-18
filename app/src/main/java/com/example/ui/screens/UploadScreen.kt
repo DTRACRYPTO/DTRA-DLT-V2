@@ -526,8 +526,16 @@ private fun PendingRecordRow(record: LedgerRecord) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val badgeLabel = when (record.recordType) {
+                        com.example.dlt.RecordType.SAFETH_TRANSFER -> "SAFETH"
+                        com.example.dlt.RecordType.MARKET_LISTING -> "MARKET"
+                        com.example.dlt.RecordType.ESCROW_LOCK -> "HTLC LOCK"
+                        com.example.dlt.RecordType.ESCROW_RELEASE -> "PGP RELEASE"
+                        com.example.dlt.RecordType.ESCROW_REFUND -> "HTLC REFUND"
+                        else -> record.dataSource.displayName
+                    }
                     StatusPill(
-                        text = record.dataSource.displayName,
+                        text = badgeLabel,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -558,9 +566,17 @@ private fun PendingRecordRow(record: LedgerRecord) {
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                val prefix = if (record.recordType == com.example.dlt.RecordType.SAFETH_TRANSFER) "-" else "+"
+                val amountStr = "%.2f".format(record.safethAmount)
+                val displayText = when (record.recordType) {
+                    com.example.dlt.RecordType.CSV_CONTRIBUTION -> "+$amountStr"
+                    com.example.dlt.RecordType.SAFETH_TRANSFER -> "-$amountStr"
+                    com.example.dlt.RecordType.ESCROW_LOCK -> "LOCK $amountStr"
+                    com.example.dlt.RecordType.ESCROW_RELEASE -> "REL $amountStr"
+                    com.example.dlt.RecordType.ESCROW_REFUND -> "REF $amountStr"
+                    else -> amountStr
+                }
                 Text(
-                    text = "$prefix${"%.2f".format(record.safethAmount)}",
+                    text = displayText,
                     style = MaterialTheme.typography.labelLarge,
                     color = EmeraldVerified
                 )
