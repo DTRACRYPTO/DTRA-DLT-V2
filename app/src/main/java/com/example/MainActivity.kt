@@ -26,12 +26,10 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -79,7 +77,6 @@ import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.AuthScreen
-import com.example.ui.screens.ContractsScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.UploadScreen
@@ -104,9 +101,6 @@ object MarketRoute
 
 @Serializable
 object LedgerRoute
-
-@Serializable
-object ContractsRoute
 
 @Serializable
 object AuditRoute
@@ -222,13 +216,6 @@ fun DtraQuantumApp(
                 selectedIcon = Icons.Filled.AccountTree,
                 unselectedIcon = Icons.Outlined.AccountTree,
                 testTag = "nav_ledger"
-            ),
-            NavDestinationItem(
-                route = ContractsRoute,
-                labelRes = R.string.nav_contracts,
-                selectedIcon = Icons.Filled.Security,
-                unselectedIcon = Icons.Outlined.Security,
-                testTag = "nav_contracts"
             ),
             NavDestinationItem(
                 route = AuditRoute,
@@ -399,15 +386,6 @@ fun DtraQuantumApp(
                                 onBuildExportJson = viewModel::buildExportSnapshotJson
                             )
                         }
-                        composable<ContractsRoute> {
-                            ContractsScreen(
-                                uiState = uiState,
-                                onLaunchAllContracts = viewModel::launchAllSmartContracts,
-                                onExecuteCall = viewModel::executeSmartContractCall,
-                                onMintProductNft = viewModel::mintProductNft,
-                                onResetBaseline = viewModel::resetContractBaseline
-                            )
-                        }
                         composable<AuditRoute> {
                             AuditScreen(
                                 uiState = uiState,
@@ -418,7 +396,8 @@ fun DtraQuantumApp(
                                 onRunBenchmarks = viewModel::runPqcBenchmarks,
                                 onToggleNodeOnline = viewModel::toggleNodeOnline,
                                 onRotateKemKey = viewModel::rotateNodeKemKey,
-                                onRunKemHandshake = viewModel::runKemHandshakeTest
+                                onRunKemHandshake = viewModel::runKemHandshakeTest,
+                                onLaunchAllContracts = viewModel::launchAllSmartContracts
                             )
                         }
                     }

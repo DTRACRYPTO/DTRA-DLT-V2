@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.crypto.BenchmarkResult
 import com.example.dlt.BlockAuditResult
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
+import com.example.dlt.DtraDeployedContract
 import com.example.dlt.ValidatorNode
 import com.example.ui.DltUiState
 import com.example.ui.components.MonospaceFieldRow
@@ -69,6 +72,7 @@ fun AuditScreen(
     onToggleNodeOnline: (String) -> Unit,
     onRotateKemKey: (String) -> Unit,
     onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
+    onLaunchAllContracts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showNodesView by remember { mutableStateOf(false) }
@@ -225,6 +229,14 @@ fun AuditScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                SmartContractsSummaryCard(
+                    deployedContracts = uiState.contractState.deployedContracts,
+                    isBusy = uiState.isBusy,
+                    onLaunchAllContracts = onLaunchAllContracts
+                )
             }
 
             item {
@@ -461,6 +473,97 @@ private fun BenchmarkResultCard(bench: BenchmarkResult) {
                 label = "Keygen / Sign / Verify",
                 value = "${"%.2f".format(bench.keygenMs)} / ${"%.2f".format(bench.signOrEncapMs)} / ${"%.2f".format(bench.verifyOrDecapMs)} ms"
             )
+        }
+    }
+}
+
+@Composable
+private fun SmartContractsSummaryCard(
+    deployedContracts: List<DtraDeployedContract>,
+    isBusy: Boolean,
+    onLaunchAllContracts: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "DTRA Smart Contracts",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = COPYRIGHT_SAFETH_MINISTRIES,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusPill(
+                    text = "${deployedContracts.size} LIVE",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+            }
+            deployedContracts.forEach { contract ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = contract.module.contractName,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${contract.module.contractAddress} • ${contract.module.summary}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "R#${contract.launchRound}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EmeraldVerified
+                        )
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onLaunchAllContracts,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("launch_dtra_contracts_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.RocketLaunch,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Launch / Upgrade Contracts on DTRA-DLT")
+            }
         }
     }
 }

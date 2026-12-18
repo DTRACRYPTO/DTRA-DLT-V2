@@ -122,7 +122,7 @@ fun LedgerScreen(
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text(
-                            text = "SAFETH Cash (0.0.1464649 relaunch) • Buyer Vault • PQC NFTs",
+                            text = "SAFETH Cash (0.0.1464649) • Product NFTs • © Safeth Ministries",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
