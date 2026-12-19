@@ -3,7 +3,7 @@
   "contractAddress": "0.0.1464649-WLT",
   "category": "Treasury",
   "networkScope": "dtra-pqc-p2p-mainnet-v1",
-  "transportLayer": "Sovereign P2P TCP + LAN NSD + Hardened Dandelion++ (Onion/I2P Rendezvous)",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Hardened Dandelion++ (Tor :9050 / I2P :4447 SOCKS5 when bound; PENDING_TRANSPORT otherwise)",
   "copyright": "© Safeth Ministries",
   "version": "2.1.0",
   "quantumResistant": {
@@ -19,7 +19,8 @@
     "mlLweRangeProofStatus": "TESTNET_SPEC",
     "keystoreAesGcmVault": true,
     "viewKeyDelegationDefault": false,
-    "ringSizeMin": 16
+    "ringSizeMin": 16,
+    "mainnetResetQuorum": "3-of-4 verified PQC validator signatures (dev-only single-admin bypass)"
   },
   "encryptedSecurity": {
     "isEncrypted": true,
