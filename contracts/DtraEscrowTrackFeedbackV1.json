@@ -2,11 +2,13 @@
   "contractName": "DtraEscrowTrackFeedbackV1",
   "contractAddress": "0.0.1464649-ESC",
   "category": "Escrow",
+  "networkScope": "dtra-pqc-p2p-mainnet-v1",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
   "copyright": "© Safeth Ministries",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
     "hashFunction": "NIST FIPS 202 SHA3-256"
   },
@@ -14,28 +16,29 @@
     "isEncrypted": true,
     "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
     "isUsableWhileEncrypted": true,
-    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+    "ramOnlyEphemeralPgpChat": true,
+    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
   },
   "abi": [
     {
       "name": "lockFundsInEscrow",
-      "inputs": ["escrowId", "itemTitle", "amountMicroSafeth", "buyerAddress", "sellerAddress", "htlcHashLockSha3"],
-      "outputs": ["status", "fundingBlockIndex"]
+      "inputs": ["escrowId", "itemTitle", "amountMicroSafeth", "buyerAddress", "sellerAddress", "htlcHashLockSha3", "dagRingProofJson"],
+      "outputs": ["status", "fundingBlockIndex", "keyImageSha3", "newEncryptedStateRoot"]
     },
     {
       "name": "updateTrackingDelivered",
       "inputs": ["escrowId", "carrier", "trackingNumber", "isDelivered"],
-      "outputs": ["trackingStatus", "deliveredAtMillis"]
+      "outputs": ["trackingStatus", "deliveredAtMillis", "newEncryptedStateRoot"]
     },
     {
       "name": "releaseEscrowOnFeedback",
-      "inputs": ["escrowId", "isPositive", "stars", "buyerFeedbackComment", "buyerPgpKeyId", "armoredSignature"],
-      "outputs": ["settlementStatus", "nftTransferred", "settlementBlockIndex"]
+      "inputs": ["escrowId", "isPositive", "stars", "buyerFeedbackComment", "buyerPgpKeyId", "armoredSignature", "wipeEphemeralChat"],
+      "outputs": ["settlementStatus", "nftTransferred", "settlementBlockIndex", "newEncryptedStateRoot"]
     },
     {
       "name": "refundEscrow",
-      "inputs": ["escrowId", "buyerAddress"],
-      "outputs": ["status", "refundAmountMicroSafeth"]
+      "inputs": ["escrowId", "buyerAddress", "dagRingProofJson"],
+      "outputs": ["status", "refundAmountMicroSafeth", "newEncryptedStateRoot"]
     }
   ]
 }

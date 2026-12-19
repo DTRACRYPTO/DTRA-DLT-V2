@@ -40,6 +40,8 @@ import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.TreasuryPurchaseConfig
 import com.example.dlt.TreasurySendValidationResult
 import com.example.dlt.ValidatorNode
+import com.example.dlt.contracts.ContractCallInput
+import com.example.dlt.contracts.DtraContractRegistry
 import com.example.dlt.formatSafeth
 import com.example.notifications.DepositAlert
 import com.example.notifications.DepositNotificationHelper
@@ -1455,6 +1457,87 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(isBusy = false, statusMessage = "Launched SFT 21M, DTRA 10M & Safeth Cash 3.14B on Round #${round.consensusRound}.") }
             }.onFailure { err ->
                 _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+            }
+        }
+    }
+
+    fun launchAllTokensAndContracts() {
+        val state = _uiState.value
+        if (!state.isTokenAdmin) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Unlock Safeth Ministries Treasury alias in Identity Vault to launch tokens & contracts.",
+                    contractDeployMessage = "Admin alias required (${DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL}) to launch genesis tokens & contracts.",
+                    contractDeployIsError = true
+                )
+            }
+            return
+        }
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val unlaunchedTokens = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    contractDeployMessage = "Launching 3 tokens & 5 PQC smart contracts onto Sovereign P2P DAG…",
+                    contractDeployIsError = false
+                )
+            }
+            if (unlaunchedTokens.isNotEmpty()) {
+                val vaultOut = withContext(Dispatchers.Default) {
+                    DtraContractRegistry.walletVaultContract.execute(
+                        ContractCallInput(
+                            callerNode = caller,
+                            method = "launchAllTokensGenesis",
+                            arguments = mapOf("callerEmail" to state.userEmail),
+                            isEncrypted = true
+                        )
+                    )
+                }
+                if (!vaultOut.success) {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            contractDeployMessage = vaultOut.returnData,
+                            contractDeployIsError = true,
+                            statusMessage = vaultOut.returnData
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            repository.launchTokensAndContractsOneClick(unlaunchedTokens, caller.id).onSuccess { round ->
+                val updated = withContext(Dispatchers.Default) {
+                    contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
+                }
+                triggerDandelionBroadcast()
+                val okMsg = if (unlaunchedTokens.isNotEmpty()) {
+                    "One-Click Launch Complete (Round #${round.consensusRound}): All 3 Tokens (SFT 21M, DTRA 10M, SAFETH 3.14B) & 5/5 PQC Smart Contracts live on P2P DAG!"
+                } else {
+                    "One-Click Sync Complete (Round #${round.consensusRound}): 3/3 Tokens active & 5/5 PQC Smart Contracts re-deployed on P2P DAG!"
+                }
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updated,
+                        contractDeployMessage = okMsg,
+                        contractDeployIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "One-click launch failed"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true,
+                        statusMessage = msg
+                    )
+                }
             }
         }
     }

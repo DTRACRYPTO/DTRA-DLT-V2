@@ -2,11 +2,13 @@
   "contractName": "DtraConfidentialPrivacyV1",
   "contractAddress": "0.0.1464649-ZKP",
   "category": "Privacy",
+  "networkScope": "dtra-pqc-p2p-mainnet-v1",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
   "copyright": "© Safeth Ministries",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
     "hashFunction": "NIST FIPS 202 SHA3-256"
   },
@@ -14,12 +16,24 @@
     "isEncrypted": true,
     "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
     "isUsableWhileEncrypted": true,
-    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+    "defaultPrivacyOn": true,
+    "ramOnlyEphemeralPgpChat": true,
+    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
   },
   "abi": [
     {
+      "name": "verifyDagRingTransfer",
+      "inputs": ["dagRingProofJson", "payloadSha3"],
+      "outputs": ["isVerified", "ringSize", "keyImageSha3", "doubleSpendBlocked", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "verifyEphemeralPgpSession",
+      "inputs": ["messageId", "senderPeerId", "recipientPeerId", "ttlMillis", "burnAfterRead", "flagSecureEnabled"],
+      "outputs": ["isAttested", "ramOnlyEnforced", "newEncryptedStateRoot"]
+    },
+    {
       "name": "verifyAnonymousSaleProof",
-      "inputs": ["listingId", "zkCommitment", "merchantShieldKey"],
+      "inputs": ["listingId", "zkCommitment", "merchantShieldKey", "dagRingProofJson"],
       "outputs": ["isVerified", "shieldedSettlementAddress", "newEncryptedStateRoot"]
     },
     {

@@ -426,8 +426,7 @@ fun DtraQuantumApp(
                                 onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
                                 onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
-                                onLaunchNativeTokens = viewModel::launchNativeTokens,
-                                onDeployAllContracts = viewModel::launchAllSmartContracts,
+                                onLaunchTokensAndContracts = viewModel::launchAllTokensAndContracts,
                                 onMintSafethCash = viewModel::mintAdditionalSafethCash,
                                 onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet
                             )

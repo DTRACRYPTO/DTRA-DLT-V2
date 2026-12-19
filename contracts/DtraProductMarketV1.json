@@ -2,11 +2,13 @@
   "contractName": "DtraProductMarketV1",
   "contractAddress": "0.0.1464649-MKT",
   "category": "Marketplace",
+  "networkScope": "dtra-pqc-p2p-mainnet-v1",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
   "copyright": "© Safeth Ministries",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65", "NIST FIPS 205 SLH-DSA-128F"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65", "NIST FIPS 205 SLH-DSA-128F", "DTRA ML-LSAG DAG Ring"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
     "hashFunction": "NIST FIPS 202 SHA3-256"
   },
@@ -14,7 +16,13 @@
     "isEncrypted": true,
     "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
     "isUsableWhileEncrypted": true,
-    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+    "defaultPrivacyOn": true,
+    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
+  },
+  "features": {
+    "customCategoriesEnabled": true,
+    "defaultAnonymousListings": true,
+    "flagSecureImageNfts": true
   },
   "abi": [
     {
@@ -24,8 +32,8 @@
     },
     {
       "name": "createListing",
-      "inputs": ["title", "description", "category", "priceMicroSafeth", "isAnonymous"],
-      "outputs": ["listingId", "status", "sellerAddress"]
+      "inputs": ["itemId", "title", "description", "category", "priceMicroSafeth", "isAnonymous", "dagRingProofJson"],
+      "outputs": ["listingId", "status", "sellerAddress", "keyImageSha3", "newEncryptedStateRoot"]
     },
     {
       "name": "executeEncryptedCall",

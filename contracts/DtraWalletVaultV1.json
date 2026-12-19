@@ -2,11 +2,13 @@
   "contractName": "DtraWalletVaultV1",
   "contractAddress": "0.0.1464649-WLT",
   "category": "Treasury",
+  "networkScope": "dtra-pqc-p2p-mainnet-v1",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
   "copyright": "© Safeth Ministries",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65", "NIST FIPS 205 SLH-DSA-128F"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-65", "NIST FIPS 205 SLH-DSA-128F", "DTRA ML-LSAG DAG Ring"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
     "hashFunction": "NIST FIPS 202 SHA3-256"
   },
@@ -14,23 +16,49 @@
     "isEncrypted": true,
     "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
     "isUsableWhileEncrypted": true,
-    "executionModel": "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+    "defaultPrivacyOn": true,
+    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
   },
   "supportedTokens": [
-    "SAFETH Cash (0.0.1464649)",
-    "SAFETH Token",
-    "DTRA Token"
+    "SAFETH Cash (0.0.1464649 • $0.10 Peg • Mintable)",
+    "SAFETH Token (SFT • $1.00 Fixed • 21M Cap)",
+    "DTRA Token (DTRA • $10.00+ Dynamic Oracle • 10M Cap)"
   ],
   "abi": [
     {
       "name": "transferToken",
-      "inputs": ["token", "recipientAddress", "amount", "memo", "isPrivate"],
-      "outputs": ["transactionId", "status", "senderBalance", "newEncryptedStateRoot"]
+      "inputs": ["token", "recipientAddress", "amount", "memo", "isPrivate", "dagRingProofJson", "oracleUsdQuote"],
+      "outputs": ["transactionId", "status", "senderBalance", "keyImageSha3", "newEncryptedStateRoot"]
     },
     {
       "name": "verifyVaultBalances",
       "inputs": ["ownerAddress"],
-      "outputs": ["balances", "zkProof"]
+      "outputs": ["balances", "oracleValuationUsd", "zkProof"]
+    },
+    {
+      "name": "launchAllTokensGenesis",
+      "inputs": ["callerEmail"],
+      "outputs": ["launchedSymbols", "totalTokensLive", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "launchTokenGenesis",
+      "inputs": ["callerEmail", "symbol"],
+      "outputs": ["status", "genesisSupply", "maxSupply", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "mintTokenSupply",
+      "inputs": ["callerEmail", "symbol", "amount"],
+      "outputs": ["status", "mintedAmount", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "treasurySend",
+      "inputs": ["callerEmail", "symbol", "recipient", "amount", "dagRingProofJson"],
+      "outputs": ["status", "txAddress", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "peerTokenTransfer",
+      "inputs": ["symbol", "from", "recipient", "amount", "isPrivate", "dagRingProofJson"],
+      "outputs": ["status", "txAddress", "keyImageSha3", "newEncryptedStateRoot"]
     }
   ]
 }

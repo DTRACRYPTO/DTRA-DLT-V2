@@ -10,19 +10,25 @@ class DtraProductMarketContract : DtraSmartContract {
     override fun execute(input: ContractCallInput): ContractCallOutput {
         val method = input.method
         val args = input.arguments
-        val caller = input.callerNode
         val now = System.currentTimeMillis()
+        val (ringProof, ringFailure) = verifyOptionalDagRingArg(
+            contractAddress = contractAddress,
+            args = args,
+            fallbackDigest = input.encryptedPayloadDigest
+        )
+        if (ringFailure != null) return ringFailure
 
         return when (method) {
             "mintProductImageNft" -> {
                 val title = args["title"] ?: "Verified Product"
-                val category = args["category"] ?: "Electronics"
+                val category = args["category"]?.trim()?.takeIf { it.isNotBlank() } ?: "Custom Item"
                 val imageSha3 = args["imageSha3"] ?: QuantumCryptoEngine.sha3_256Hex("DEFAULT_IMAGE_$now")
                 val owner = args["ownerAddress"] ?: "dtra-pq1alpha8842f19a"
 
-                val statePayload = "MINT_NFT|$title|$category|$imageSha3|$owner|FLAG_SECURE|$COPYRIGHT_SAFETH_MINISTRIES"
+                val statePayload = "MINT_NFT|$title|$category|$imageSha3|$owner|FLAG_SECURE|P2P|$COPYRIGHT_SAFETH_MINISTRIES"
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$statePayload|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_MINT|$imageSha3|$now").take(16)
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_MINT|$imageSha3|$now").take(16)
 
                 ContractCallOutput(
                     success = true,
@@ -30,30 +36,34 @@ class DtraProductMarketContract : DtraSmartContract {
                     gasUsed = 42_500L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraProductMarketV1 executed: minted Product Image NFT with $COPYRIGHT_SAFETH_MINISTRIES stamp."
+                    logMessage = "DtraProductMarketV1 executed: minted Product Image NFT ($category) with $COPYRIGHT_SAFETH_MINISTRIES stamp."
                 )
             }
             "createListing" -> {
                 val itemId = args["itemId"] ?: "mkt_$now"
+                val category = args["category"]?.trim()?.takeIf { it.isNotBlank() } ?: "Electronics"
                 val priceMicro = args["priceMicroSafeth"] ?: "1000"
-                val isAnon = args["isAnonymous"]?.toBoolean() ?: false
-                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LISTING|$itemId|$priceMicro|$isAnon|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_LIST|$itemId").take(16)
+                // Default-ON privacy: anonymous listing + ML-LSAG ring protection unless opted out
+                val isAnon = args["isAnonymous"]?.toBooleanStrictOrNull() ?: true
+                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LISTING|$itemId|$category|$priceMicro|$isAnon|$ringNote|$now")
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_LIST|$itemId|$category").take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "LISTING_CREATED: $itemId (Price: $priceMicro micro-SAFETH, ZK Anonymous: $isAnon)",
+                    returnData = "LISTING_CREATED: $itemId ($category, Price: $priceMicro micro-SAFETH, ZK Anonymous: $isAnon$ringNote)",
                     gasUsed = 38_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraProductMarketV1: item $itemId listed (ZK Anonymous: $isAnon)."
+                    logMessage = "DtraProductMarketV1: item $itemId [$category] listed via Sovereign P2P (ZK Anonymous: $isAnon$ringNote)."
                 )
             }
             else -> {
-                // Default homomorphic blind execution
                 val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_MKT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_MKT_EXEC|$payloadDigest").take(16)
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_MKT_EXEC|$payloadDigest").take(16)
 
                 ContractCallOutput(
                     success = true,
@@ -61,7 +71,7 @@ class DtraProductMarketContract : DtraSmartContract {
                     gasUsed = 32_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraProductMarketV1 executed encrypted state transition without plaintext disclosure."
+                    logMessage = "DtraProductMarketV1 executed encrypted P2P state transition without plaintext disclosure."
                 )
             }
         }

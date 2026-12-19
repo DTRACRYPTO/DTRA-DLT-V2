@@ -1,5 +1,6 @@
 package com.example.dlt.contracts
 
+import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
@@ -10,7 +11,7 @@ data class ContractCallInput(
     val callerNode: ValidatorNode,
     val method: String,
     val arguments: Map<String, String> = emptyMap(),
-    val isEncrypted: Boolean = false,
+    val isEncrypted: Boolean = true,
     val encryptedPayloadDigest: String? = null
 )
 
@@ -33,19 +34,20 @@ interface DtraSmartContract {
     val copyrightOwner: String get() = COPYRIGHT_SAFETH_MINISTRIES
 
     val isQuantumResistant: Boolean get() = true
-    val pqcSignatureScheme: String get() = "NIST ML-DSA-65 (FIPS 204) + SLH-DSA-128F (FIPS 205)"
+    val pqcSignatureScheme: String get() = "NIST ML-DSA-65/87 (FIPS 204) + SLH-DSA-128F (FIPS 205) + ML-LSAG"
     val pqcKeyEncapsulation: String get() = "NIST ML-KEM-768 (FIPS 203)"
 
     val isEncrypted: Boolean get() = true
     val encryptionCipher: String get() = "NIST ML-KEM-768 + AES-256-GCM + SHA3-256"
     val isUsableWhileEncrypted: Boolean get() = true
-    val executionSecurityModel: String get() = "Homomorphic Blind State Evaluation & Zero-Knowledge Verification"
+    val executionSecurityModel: String
+        get() = "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
 
     fun deploy(caller: ValidatorNode, consensusRound: Long): DtraDeployedContract {
         val now = System.currentTimeMillis()
         val bytecodeSha3 = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$contractName|$copyrightOwner")
         val stateRoot = QuantumCryptoEngine.sha3_256Hex("INIT_STATE|$contractAddress|$consensusRound|$now")
-        val zkCommit = QuantumCryptoEngine.sha3_256Hex("ZK_COMMIT|$contractAddress|$consensusRound").take(24)
+        val zkCommit = QuantumCryptoEngine.sha3_256Hex("ML_LSAG_COMMIT|$contractAddress|$consensusRound").take(24)
 
         return DtraDeployedContract(
             module = module,
@@ -72,4 +74,37 @@ interface DtraSmartContract {
     }
 
     fun execute(input: ContractCallInput): ContractCallOutput
+}
+
+internal fun verifyOptionalDagRingArg(
+    contractAddress: String,
+    args: Map<String, String>,
+    fallbackDigest: String?
+): Pair<DagRingSignatureEngine.DagRingProof?, ContractCallOutput?> {
+    val proofJson = args["dagRingProofJson"]?.trim().orEmpty()
+    if (proofJson.isBlank()) return null to null
+    val expectedDigest = args["payloadSha3"]?.takeIf { it.isNotBlank() } ?: fallbackDigest
+    if (expectedDigest.isNullOrBlank()) {
+        return null to ContractCallOutput(
+            success = false,
+            returnData = "DAG_RING_MISSING_DIGEST",
+            gasUsed = 10_000L,
+            newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|RING_ERR_DIGEST"),
+            proofDigest = "RING_REJECTED",
+            logMessage = "$contractAddress: payloadSha3 required when verifying ML-LSAG DAG ring proof."
+        )
+    }
+    val proof = DagRingSignatureEngine.decodeProof(proofJson)
+    val verification = proof?.let { DagRingSignatureEngine.verifyDagRing(it, expectedDigest) }
+    if (proof == null || verification == null || !verification.isValid) {
+        return null to ContractCallOutput(
+            success = false,
+            returnData = "DAG_RING_PROOF_REJECTED: ${verification?.failureReason ?: "Malformed ML-LSAG proof"}",
+            gasUsed = 12_000L,
+            newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|RING_REJECTED"),
+            proofDigest = "RING_REJECTED",
+            logMessage = "$contractAddress rejected invalid ML-LSAG DAG ring signature."
+        )
+    }
+    return proof to null
 }

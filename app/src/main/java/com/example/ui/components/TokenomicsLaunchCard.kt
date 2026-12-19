@@ -142,9 +142,9 @@ fun TokenomicsLaunchCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (unlaunchedCount == 3) {
-                                "Launch SFT, DTRA & Safeth Cash on DTRA"
+                                "One-Click Launch All 3 Tokens & 5 Smart Contracts"
                             } else {
-                                "Launch Remaining $unlaunchedCount Token(s) on DTRA"
+                                "Launch Remaining $unlaunchedCount Token(s) & Sync Contracts"
                             }
                         )
                     }

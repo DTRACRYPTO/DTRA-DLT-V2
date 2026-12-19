@@ -16,35 +16,35 @@ enum class DtraContractModule(
         contractName = "DtraProductMarketV1",
         contractAddress = "0.0.1464649-MKT",
         title = "Marketplace & Product Image NFTs",
-        summary = "Handles physical/digital product listings (Books, Electronics, Games, TVs), uploaded Image NFT minting (FLAG_SECURE), and $COPYRIGHT_SAFETH_MINISTRIES provenance.",
+        summary = "Handles physical/digital listings with dynamic custom categories, Default-ON anonymous ZK masking + ML-LSAG proofs, FLAG_SECURE Image NFTs, and $COPYRIGHT_SAFETH_MINISTRIES provenance.",
         category = "Marketplace"
     ),
     ESCROW_TRACKING_PGP(
         contractName = "DtraEscrowTrackFeedbackV1",
         contractAddress = "0.0.1464649-ESC",
         title = "Tracking Delivery & Feedback Escrow",
-        summary = "Holds SAFETH Cash in 2-of-3 HTLC escrow until carrier tracking confirms PACKAGE_DELIVERED and Buyer submits Positive Feedback + PGP release.",
+        summary = "Holds SAFETH Cash in P2P 2-of-3 HTLC escrow until carrier tracking confirms PACKAGE_DELIVERED and Buyer submits Positive Feedback + PGP release (with RAM-only ephemeral PGP chat wipe).",
         category = "Escrow"
     ),
     CSV_SAFETH_EXCHANGE(
         contractName = "DtraCsvSafethSwapV1",
         contractAddress = "0.0.1464649-CSV",
-        title = "CSV-to-SAFETH Cash Exchange",
-        summary = "SHA3-redacts PII in uploaded CSV exports, enforces anti-replay SHA3 digests, and mints SAFETH Cash (0.0.1464649) instantaneously on DTRA-DLT.",
+        title = "Real CSV-to-SAFETH Cash Exchange",
+        summary = "SHA3-redacts PII in real exported CSV files only, enforces anti-replay SHA3 digests, supports ML-LSAG ring anonymity, and mints SAFETH Cash (0.0.1464649) on DTRA-DLT.",
         category = "Exchange"
     ),
     WALLET_MULTI_TOKEN(
         contractName = "DtraWalletVaultV1",
         contractAddress = "0.0.1464649-WLT",
-        title = "Multi-Token Wallet Vault",
-        summary = "Multi-token treasury managing SAFETH Cash, SAFETH Token, and DTRA Token balances, transfers, and atomic swaps across peer addresses.",
+        title = "Multi-Token Wallet Vault & Oracle",
+        summary = "Multi-token treasury managing SAFETH Cash (\$0.10), SAFETH Token (\$1.00), and DTRA Token (\$10+ dynamic Oracle) with Default-ON ML-LSAG privacy and one-click genesis launch.",
         category = "Treasury"
     ),
     ZK_CONFIDENTIAL_PRIVACY(
         contractName = "DtraConfidentialPrivacyV1",
         contractAddress = "0.0.1464649-ZKP",
-        title = "Zero-Knowledge Confidential Privacy",
-        summary = "Homomorphic encrypted smart contract execution, anonymous marketplace sales, and Zero-Knowledge Pedersen proofs where state remains encrypted while usable and verified by network validators.",
+        title = "ML-LSAG DAG Rings & Ephemeral PGP",
+        summary = "Verifies ML-LSAG post-quantum DAG ring signatures, double-spend SHA3 Key Images, ML-KEM-768 stealth outputs, Dandelion++ P2P transitions, and RAM-only ephemeral PGP chat.",
         category = "Privacy"
     )
 }
@@ -61,7 +61,7 @@ data class DtraDeployedContract(
     val bytecodeSha3: String = QuantumCryptoEngine.sha3_256Hex("${module.contractAddress}|$COPYRIGHT_SAFETH_MINISTRIES"),
     // Quantum Resistance Attributes
     val isQuantumResistant: Boolean = true,
-    val pqcSignatureScheme: String = "NIST ML-DSA-65 (FIPS 204) + SLH-DSA-128F (FIPS 205)",
+    val pqcSignatureScheme: String = "NIST ML-DSA-65/87 (FIPS 204) + SLH-DSA-128F (FIPS 205) + ML-LSAG",
     val pqcKeyEncapsulation: String = "NIST ML-KEM-768 (FIPS 203)",
     // Encryption Attributes
     val isEncrypted: Boolean = true,
@@ -71,8 +71,8 @@ data class DtraDeployedContract(
     val encryptedStateCiphertext: String = "enc_gcm_state_${module.contractAddress.takeLast(3).lowercase()}_" + QuantumCryptoEngine.sha3_256Hex(module.contractName).take(24),
     // Usability while encrypted
     val isUsableWhileEncrypted: Boolean = true,
-    val executionSecurityModel: String = "Homomorphic Blind State Evaluation & Zero-Knowledge Verification",
-    val zkCommitmentHash: String = QuantumCryptoEngine.sha3_256Hex("PEDERSEN_COMMIT_${module.contractAddress}").take(24)
+    val executionSecurityModel: String = "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments",
+    val zkCommitmentHash: String = QuantumCryptoEngine.sha3_256Hex("ML_LSAG_COMMIT_${module.contractAddress}").take(24)
 )
 
 enum class ContractCallKind(
@@ -82,12 +82,12 @@ enum class ContractCallKind(
 ) {
     VALID_CSV_SETTLEMENT(
         "CSV -> SAFETH Cash Exchange",
-        "Executes DtraCsvSafethSwapV1: Checks-Effects-Interactions + ML-DSA auth + SHA3 provenance SAFETH Cash mint",
+        "Executes DtraCsvSafethSwapV1: Checks-Effects-Interactions + ML-DSA auth + real-CSV SHA3 mint",
         false
     ),
     MARKET_PRODUCT_LISTING(
         "Market -> Product Image NFT",
-        "Executes DtraProductMarketV1: Stamps $COPYRIGHT_SAFETH_MINISTRIES & mints FLAG_SECURE Product Image NFT",
+        "Executes DtraProductMarketV1: Stamps $COPYRIGHT_SAFETH_MINISTRIES, custom category & FLAG_SECURE Product Image NFT",
         false
     ),
     ESCROW_TRACKING_FEEDBACK_RELEASE(
@@ -97,17 +97,17 @@ enum class ContractCallKind(
     ),
     WALLET_TOKEN_TRANSFER(
         "Multi-Token Vault Transfer",
-        "Executes DtraWalletVaultV1: Transfers SAFETH Cash, SAFETH Token, or DTRA Token across quantum addresses",
+        "Executes DtraWalletVaultV1: Default-ON ML-LSAG private transfers for SAFETH, SFT & DTRA via Price Oracle",
         false
     ),
     CONFIDENTIAL_ZK_SETTLEMENT(
-        "Zero-Knowledge Confidential Settlement",
-        "Executes DtraConfidentialPrivacyV1: Verifies encrypted state transition and ZK Pedersen commitment",
+        "ML-LSAG DAG Ring Settlement",
+        "Executes DtraConfidentialPrivacyV1: Verifies ML-LSAG DAG ring proof, Key Image nullifier & ML-KEM-768 stealth output",
         false
     ),
     ENCRYPTED_STATE_TRANSITION(
         "Encrypted Contract State Transition",
-        "Executes homomorphic blind state update on encrypted smart contract bytecode without plaintext exposure",
+        "Executes blind state update on encrypted P2P smart contract bytecode without plaintext exposure",
         false
     ),
     REENTRANCY_PROBE(
@@ -190,7 +190,7 @@ data class AdaptiveContractState(
     val contractAddress: String = "0.0.1464649-DTRA",
     val legacyTokenAnchor: String = "SAFETH Cash 0.0.1464649 • $COPYRIGHT_SAFETH_MINISTRIES",
     val contractName: String = "DtraSmartContractSuiteV3",
-    val dappRpcEndpoint: String = "dtra-pqc://rpc/v3/safeth-mainnet",
+    val dappRpcEndpoint: String = "dtra-pqc://p2p/v3/dtra-pqc-p2p-mainnet-v1",
     val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES,
     val deployedContracts: List<DtraDeployedContract> = DtraContractModule.entries.map {
         DtraDeployedContract(module = it)
@@ -252,8 +252,8 @@ class DtraSmartContractEngine {
             ),
             LearnedDefenseRule(
                 id = "rule_baseline_zk_blind",
-                triggerPattern = "Homomorphic Blind State Verification",
-                adaptiveAction = "Execute confidential contracts over ML-KEM encrypted state with ZK Pedersen proof validation",
+                triggerPattern = "ML-LSAG Ring & Blind State Verification",
+                adaptiveAction = "Execute confidential contracts over ML-KEM-768 encrypted state with ML-LSAG ring & SHA3 key-image validation",
                 hitCount = 0,
                 learnedAtMillis = System.currentTimeMillis() - 90_000L
             )
@@ -359,8 +359,8 @@ class DtraSmartContractEngine {
             encryptedStateRootSha3 = stateRoot,
             encryptedStateCiphertext = "enc_gcm_custom_${suffix.lowercase()}_" + QuantumCryptoEngine.sha3_256Hex(cleanName).take(24),
             isUsableWhileEncrypted = true,
-            executionSecurityModel = "Homomorphic Blind State Evaluation & Zero-Knowledge Verification",
-            zkCommitmentHash = QuantumCryptoEngine.sha3_256Hex("PEDERSEN_COMMIT_$contractAddr").take(24)
+            executionSecurityModel = "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments",
+            zkCommitmentHash = QuantumCryptoEngine.sha3_256Hex("ML_LSAG_COMMIT_$contractAddr").take(24)
         )
 
         val event = ContractExecutionEvent(
@@ -468,7 +468,7 @@ class DtraSmartContractEngine {
             threatScore = decayedThreat,
             severity = ThreatSeverity.NONE,
             adaptiveAdjustment = contractOutput?.logMessage
-                ?: "${target.contractName} executed while encrypted ($operationName): ML-KEM-768 ciphertext verified via ZK Pedersen proof without plaintext disclosure ($COPYRIGHT_SAFETH_MINISTRIES)",
+                ?: "${target.contractName} executed while encrypted ($operationName): ML-KEM-768 ciphertext verified via ML-LSAG / SHA3-256 proof without plaintext disclosure ($COPYRIGHT_SAFETH_MINISTRIES)",
             eventHashSha3 = QuantumCryptoEngine.sha3_256Hex("ENC_EXEC_OK|$contractAddress|$nextNonce").take(20),
             timestampMillis = now,
             isEncryptedExecution = true,

@@ -17,15 +17,15 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
 
 ---
 
-## Smart Contract Manifest
+## Smart Contract Manifest (v2.0.0 — Sovereign P2P Mainnet)
 
-| Contract Name | Address | Category | Functions & Specifications |
+| Contract Name | Address | Category | Key Functions & Guarantees |
 |---|---|---|---|
-| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Physical & digital products (Books, Electronics, Games, TVs, and custom categories), anti-screenshot Product Image NFT minting (`FLAG_SECURE`), copyright provenance. |
-| **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow & Logistics | 2-of-3 HTLC escrow funds locked on hold until carrier tracking confirms `PACKAGE_DELIVERED` and buyer posts positive feedback (4–5★) + PGP release signature. |
-| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | SHA3-256 PII-redacted real user CSV dataset contributions, anti-replay guards, and instant SAFETH Cash (0.0.1464649) minting. |
-| **DtraWalletVaultV1** | `0.0.1464649-WLT` | Multi-Token Treasury | Balances, deposits, and transfers for **SAFETH Cash**, **SAFETH Token**, and **DTRA Token** across quantum addresses. |
-| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | Encrypted smart contract execution, anonymous merchant marketplace sales, and ML-LSAG DAG ring + ML-KEM-768 stealth proofs. |
+| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Default-ON `isAnonymous`, custom merchant categories + core presets, `FLAG_SECURE` Product Image NFT minting (`mintProductImageNft`), `createListing` with optional ML-LSAG DAG ring proofs. |
+| **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow & Logistics | `lockFundsInEscrow`, `updateTrackingDelivered`, `releaseEscrowOnFeedback` (with `wipeEphemeralChat` RAM signal), and `refundEscrow` timelock refunds via Sovereign P2P HTLC. |
+| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | Real user CSV only (rejects synthetic samples), `swapCsvForSafeth`, `verifyDatasetAntiReplay`, SHA3-256 PII redaction & duplicate digest blocking. |
+| **DtraWalletVaultV1** | `0.0.1464649-WLT` | Multi-Token Treasury | Admin one-click **`launchAllTokensGenesis`**, `launchTokenGenesis`, `mintTokenSupply`, `treasurySend`, Default-ON private `transferToken` / `peerTokenTransfer`, and `DtraPriceOracle` USD anchors. |
+| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | **`verifyDagRingTransfer`** (ML-LSAG key-image double-spend blocking), **`verifyEphemeralPgpSession`** (RAM-only `FLAG_SECURE` PGP chat attestation), `verifyAnonymousSaleProof`, `executeHomomorphicBlindTransition`. |
 
 ---
 

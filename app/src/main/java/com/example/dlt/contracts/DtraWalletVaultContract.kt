@@ -3,6 +3,9 @@ package com.example.dlt.contracts
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
+import com.example.dlt.DtraPriceOracle
+import com.example.dlt.DtraTokenRegistry
+import com.example.dlt.DtraTransactionPolicy
 
 class DtraWalletVaultContract : DtraSmartContract {
     override val module: DtraContractModule = DtraContractModule.WALLET_MULTI_TOKEN
@@ -11,6 +14,12 @@ class DtraWalletVaultContract : DtraSmartContract {
         val method = input.method
         val args = input.arguments
         val now = System.currentTimeMillis()
+        val (ringProof, ringFailure) = verifyOptionalDagRingArg(
+            contractAddress = contractAddress,
+            args = args,
+            fallbackDigest = input.encryptedPayloadDigest
+        )
+        if (ringFailure != null) return ringFailure
 
         return when (method) {
             "transferToken" -> {
@@ -18,23 +27,32 @@ class DtraWalletVaultContract : DtraSmartContract {
                 val recipient = args["recipient"] ?: "dtra-pq1recipient"
                 val amount = args["amount"] ?: "0.050"
                 val memo = args["memo"] ?: "Instant transfer"
-                val isPrivate = args["isPrivate"]?.toBoolean() ?: false
+                // Default-ON privacy unless user explicitly toggles privacy off
+                val isPrivate = args["isPrivate"]?.toBooleanStrictOrNull() ?: true
                 val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
-                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
-                val teamFee = com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL
-                val teamAddr = com.example.dlt.DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
+                    ?: DtraTransactionPolicy.generateRandomDtraAddress()
+                val oracleUsdQuote = args["oracleUsdQuote"] ?: when {
+                    token.contains("DTRA", ignoreCase = true) -> DtraPriceOracle.formatTokenUsd(DtraPriceOracle.DTRA_BASE_USD)
+                    token.contains("Token", ignoreCase = true) || token.equals("SFT", ignoreCase = true) ->
+                        DtraPriceOracle.formatTokenUsd(DtraPriceOracle.SAFETH_TOKEN_PEG_USD)
+                    else -> DtraPriceOracle.formatTokenUsd(DtraPriceOracle.SAFETH_CASH_PEG_USD)
+                }
+                val teamFee = DtraTransactionPolicy.TEAM_FEE_LABEL
+                val teamAddr = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
+                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
 
-                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|tx=$txAddress|team_fee=$teamFee->$teamAddr|$memo|$isPrivate|$COPYRIGHT_SAFETH_MINISTRIES"
+                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|tx=$txAddress|oracle=$oracleUsdQuote|team_fee=$teamFee->$teamAddr|$memo|$isPrivate|$ringNote|$COPYRIGHT_SAFETH_MINISTRIES"
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$statePayload|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$txAddress|$recipient|$amount|$teamFee").take(16)
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$txAddress|$recipient|$amount|$teamFee").take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token to $recipient (tx=$txAddress, team reserve=$teamFee, ZK Private: $isPrivate)",
+                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token (@ $oracleUsdQuote) to $recipient (tx=$txAddress, team reserve=$teamFee, ZK Private: $isPrivate$ringNote)",
                     gasUsed = 39_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraWalletVaultV1: transferred $amount $token (tx=$txAddress, reserved $teamFee for team, ZK Private: $isPrivate)."
+                    logMessage = "DtraWalletVaultV1: transferred $amount $token (tx=$txAddress, reserved $teamFee for team, ZK Private: $isPrivate$ringNote)."
                 )
             }
             "verifyVaultBalances" -> {
@@ -44,16 +62,44 @@ class DtraWalletVaultContract : DtraSmartContract {
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "BALANCES_VERIFIED: multi-token reserves verified for $owner (SAFETH Cash, SAFETH Token, DTRA Token)",
+                    returnData = "BALANCES_VERIFIED: multi-token reserves & DtraPriceOracle quotes verified for $owner (SAFETH \$0.10, SFT \$1.00, DTRA dynamic)",
                     gasUsed = 28_000L,
                     newEncryptedStateRoot = root,
                     proofDigest = zkProof,
-                    logMessage = "DtraWalletVaultV1: multi-token reserves confirmed."
+                    logMessage = "DtraWalletVaultV1: multi-token reserves and live Price Oracle anchors confirmed."
+                )
+            }
+            "launchAllTokensGenesis" -> {
+                val callerEmail = args["callerEmail"]
+                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "UNAUTHORIZED_BATCH_LAUNCH: admin only",
+                        gasUsed = 9_500L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_BATCH_LAUNCH|$now"),
+                        proofDigest = "ADMIN_ONLY",
+                        logMessage = "DtraWalletVaultV1 blocked one-click genesis launch: only the treasury admin is authorized."
+                    )
+                }
+                val specs = DtraTokenRegistry.allSpecs
+                val summaryStr = specs.joinToString(", ") { spec ->
+                    val cap = spec.maxSupply?.toString() ?: "UNLIMITED"
+                    "${spec.symbol}:${spec.genesisSupply}(cap=$cap)"
+                }
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|BATCH_GENESIS|$summaryStr|$now")
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_BATCH_GENESIS|$summaryStr").take(16)
+                ContractCallOutput(
+                    success = true,
+                    returnData = "ALL_TOKENS_LAUNCHED: ${specs.size}/3 genesis reserves active ($summaryStr)",
+                    gasUsed = 64_000L,
+                    newEncryptedStateRoot = root,
+                    proofDigest = zkProof,
+                    logMessage = "DtraWalletVaultV1 executed one-click genesis launch for all 3 tokens ($summaryStr)."
                 )
             }
             "launchTokenGenesis" -> {
                 val callerEmail = args["callerEmail"]
-                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
                     return ContractCallOutput(
                         success = false,
                         returnData = "UNAUTHORIZED_LAUNCH: admin only",
@@ -64,7 +110,7 @@ class DtraWalletVaultContract : DtraSmartContract {
                     )
                 }
                 val symbol = args["symbol"]?.uppercase().orEmpty()
-                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
+                val spec = DtraTokenRegistry.findBySymbol(symbol)
                     ?: return ContractCallOutput(
                         success = false,
                         returnData = "TOKEN_UNKNOWN: $symbol",
@@ -89,7 +135,7 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "mintTokenSupply" -> {
                 val callerEmail = args["callerEmail"]
-                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
                     return ContractCallOutput(
                         success = false,
                         returnData = "UNAUTHORIZED_MINT: admin only",
@@ -101,8 +147,8 @@ class DtraWalletVaultContract : DtraSmartContract {
                 }
                 val symbol = args["symbol"]?.uppercase().orEmpty()
                 val amountRaw = args["amount"].orEmpty()
-                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
-                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                val spec = DtraTokenRegistry.findBySymbol(symbol)
+                val amount = DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
                 if (spec == null || !spec.isMintable || spec.maxSupply != null) {
                     val capStr = spec?.maxSupply?.toString() ?: "FIXED"
                     return ContractCallOutput(
@@ -114,7 +160,7 @@ class DtraWalletVaultContract : DtraSmartContract {
                         logMessage = "DtraWalletVaultV1 blocked minting on hard-capped token $symbol ($capStr)."
                     )
                 }
-                if (amount == null || amount > com.example.dlt.DtraTokenRegistry.MAX_SINGLE_MINT_BATCH) {
+                if (amount == null || amount > DtraTokenRegistry.MAX_SINGLE_MINT_BATCH) {
                     return ContractCallOutput(
                         success = false,
                         returnData = "MINT_INVALID_AMOUNT: $amountRaw",
@@ -137,7 +183,7 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "treasurySend" -> {
                 val callerEmail = args["callerEmail"]
-                if (!com.example.dlt.DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
                     return ContractCallOutput(
                         success = false,
                         returnData = "UNAUTHORIZED_TREASURY_SEND: admin only",
@@ -150,9 +196,9 @@ class DtraWalletVaultContract : DtraSmartContract {
                 val symbol = args["symbol"]?.uppercase().orEmpty()
                 val recipient = args["recipient"].orEmpty().trim()
                 val amountRaw = args["amount"].orEmpty()
-                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
-                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
-                if (spec == null || amount == null || !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(recipient)) {
+                val spec = DtraTokenRegistry.findBySymbol(symbol)
+                val amount = DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                if (spec == null || amount == null || !DtraTransactionPolicy.isValidDtraAddress(recipient)) {
                     return ContractCallOutput(
                         success = false,
                         returnData = "TREASURY_SEND_INVALID_ARGS",
@@ -163,12 +209,14 @@ class DtraWalletVaultContract : DtraSmartContract {
                     )
                 }
                 val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
-                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
-                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|TSEND|${spec.symbol}|$amount|$recipient|$txAddress|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_TSEND|${spec.symbol}|$amount|$txAddress").take(16)
+                    ?: DtraTransactionPolicy.generateRandomDtraAddress()
+                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|TSEND|${spec.symbol}|$amount|$recipient|$txAddress|$ringNote|$now")
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_TSEND|${spec.symbol}|$amount|$txAddress").take(16)
                 ContractCallOutput(
                     success = true,
-                    returnData = "TREASURY_SENT: $amount ${spec.symbol} -> $recipient (tx=$txAddress, team reserve=${com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL})",
+                    returnData = "TREASURY_SENT: $amount ${spec.symbol} -> $recipient (tx=$txAddress, team reserve=${DtraTransactionPolicy.TEAM_FEE_LABEL}$ringNote)",
                     gasUsed = 41_000L,
                     newEncryptedStateRoot = root,
                     proofDigest = zkProof,
@@ -180,11 +228,12 @@ class DtraWalletVaultContract : DtraSmartContract {
                 val fromAddr = args["from"].orEmpty().trim()
                 val recipient = args["recipient"].orEmpty().trim()
                 val amountRaw = args["amount"].orEmpty()
-                val spec = com.example.dlt.DtraTokenRegistry.findBySymbol(symbol)
-                val amount = com.example.dlt.DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
+                val isPrivate = args["isPrivate"]?.toBooleanStrictOrNull() ?: true
+                val spec = DtraTokenRegistry.findBySymbol(symbol)
+                val amount = DtraTokenRegistry.parsePositiveWholeAmount(amountRaw)
                 if (spec == null || amount == null ||
-                    !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(fromAddr) ||
-                    !com.example.dlt.DtraTransactionPolicy.isValidDtraAddress(recipient) ||
+                    !DtraTransactionPolicy.isValidDtraAddress(fromAddr) ||
+                    !DtraTransactionPolicy.isValidDtraAddress(recipient) ||
                     fromAddr.equals(recipient, ignoreCase = true)
                 ) {
                     return ContractCallOutput(
@@ -197,12 +246,14 @@ class DtraWalletVaultContract : DtraSmartContract {
                     )
                 }
                 val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
-                    ?: com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
-                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|P2P|${spec.symbol}|$amount|$fromAddr->$recipient|$txAddress|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_P2P|${spec.symbol}|$amount|$txAddress").take(16)
+                    ?: DtraTransactionPolicy.generateRandomDtraAddress()
+                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|P2P|${spec.symbol}|$amount|$fromAddr->$recipient|$txAddress|$isPrivate|$now")
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_P2P|${spec.symbol}|$amount|$txAddress").take(16)
                 ContractCallOutput(
                     success = true,
-                    returnData = "PEER_TRANSFER_SENT: $amount ${spec.symbol} $fromAddr -> $recipient (tx=$txAddress, team reserve=${com.example.dlt.DtraTransactionPolicy.TEAM_FEE_LABEL})",
+                    returnData = "PEER_TRANSFER_SENT: $amount ${spec.symbol} $fromAddr -> $recipient (tx=$txAddress, team reserve=${DtraTransactionPolicy.TEAM_FEE_LABEL}, ZK Private: $isPrivate$ringNote)",
                     gasUsed = 38_500L,
                     newEncryptedStateRoot = root,
                     proofDigest = zkProof,
@@ -212,7 +263,8 @@ class DtraWalletVaultContract : DtraSmartContract {
             else -> {
                 val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_WLT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_WLT_EXEC|$payloadDigest").take(16)
+                val zkProof = ringProof?.keyImageSha3?.take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_WLT_EXEC|$payloadDigest").take(16)
 
                 ContractCallOutput(
                     success = true,

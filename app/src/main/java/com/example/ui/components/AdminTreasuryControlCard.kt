@@ -74,8 +74,7 @@ fun AdminTreasuryControlCard(
     walletSendIsError: Boolean = false,
     peerWallets: List<PeerWalletSummary> = emptyList(),
     nodeNumberProvider: (String) -> Int = { 2 },
-    onDeployAllContracts: () -> Unit,
-    onLaunchAllTokens: () -> Unit,
+    onLaunchAllTokensAndContracts: () -> Unit,
     onSendFromTreasury: (
         symbol: String,
         amountText: String,
@@ -87,6 +86,7 @@ fun AdminTreasuryControlCard(
 ) {
     val context = LocalContext.current
     val unlaunchedCount = tokenStates.count { !it.isLaunched }
+    val launchedTokenCount = tokenStates.size - unlaunchedCount
     var selectedSymbol by remember { mutableStateOf(DtraTokenRegistry.SAFETH_TOKEN.symbol) }
     var recipientAddress by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("1000") }
@@ -197,12 +197,16 @@ fun AdminTreasuryControlCard(
                 }
             }
 
+            val allContractsLive = liveContractCount >= totalContractCount
+            val allTokensLive = unlaunchedCount == 0
+            val allLive = allContractsLive && allTokensLive
+
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
                     1.dp,
-                    if (liveContractCount >= totalContractCount) EmeraldVerified.copy(alpha = 0.45f)
+                    if (allLive) EmeraldVerified.copy(alpha = 0.45f)
                     else LatticeCyan.copy(alpha = 0.5f)
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -216,34 +220,40 @@ fun AdminTreasuryControlCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Smart Contract Endpoints",
+                            text = "PQC Tokens & Smart Contracts",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Market • Escrow • CSV Swap • Wallet Vault • ZK Privacy",
+                            text = "SFT • DTRA • SAFETH + Market • Escrow • CSV • Vault • ML-LSAG Privacy",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    StatusPill(
-                        text = "$liveContractCount/$totalContractCount LIVE",
-                        containerColor = if (liveContractCount >= totalContractCount) EmeraldContainer else LatticeCyanContainer,
-                        contentColor = if (liveContractCount >= totalContractCount) EmeraldVerified else LatticeCyan
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill(
+                            text = "$launchedTokenCount/${tokenStates.size} TOK",
+                            containerColor = if (allTokensLive) EmeraldContainer else AmberContainer,
+                            contentColor = if (allTokensLive) EmeraldVerified else AmberWarning
+                        )
+                        StatusPill(
+                            text = "$liveContractCount/$totalContractCount SC",
+                            containerColor = if (allContractsLive) EmeraldContainer else LatticeCyanContainer,
+                            contentColor = if (allContractsLive) EmeraldVerified else LatticeCyan
+                        )
+                    }
                 }
             }
 
-            val allContractsLive = liveContractCount >= totalContractCount
             Button(
-                onClick = onDeployAllContracts,
+                onClick = onLaunchAllTokensAndContracts,
                 enabled = !isBusy,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (allContractsLive) MaterialTheme.colorScheme.secondary else LatticeCyan
+                    containerColor = if (allLive) MaterialTheme.colorScheme.secondary else QuantumTeal
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("admin_deploy_all_contracts_button")
+                    .testTag("admin_one_click_launch_all_button")
             ) {
                 Icon(
                     imageVector = Icons.Filled.RocketLaunch,
@@ -252,10 +262,10 @@ fun AdminTreasuryControlCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    if (allContractsLive) {
-                        "Re-Deploy All $totalContractCount Smart Contracts to DAG"
+                    if (!allLive) {
+                        "One-Click Launch All ${tokenStates.size} Tokens & $totalContractCount Smart Contracts"
                     } else {
-                        "Deploy All $totalContractCount Smart Contracts to DAG"
+                        "All Tokens & Contracts Live • Re-Deploy (1-Click)"
                     }
                 )
             }
@@ -279,25 +289,6 @@ fun AdminTreasuryControlCard(
                         color = if (contractDeployIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
                         modifier = Modifier.padding(10.dp)
                     )
-                }
-            }
-
-            if (unlaunchedCount > 0) {
-                Button(
-                    onClick = onLaunchAllTokens,
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_control_launch_all_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.RocketLaunch,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Launch All 3 Tokens to Fill Control Wallet")
                 }
             }
 

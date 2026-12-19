@@ -90,8 +90,7 @@ fun WalletScreen(
     onRefreshPurchaseQuotes: () -> Unit,
     onNewPurchaseOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
-    onLaunchNativeTokens: () -> Unit,
-    onDeployAllContracts: () -> Unit,
+    onLaunchTokensAndContracts: () -> Unit,
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
     onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
     modifier: Modifier = Modifier
@@ -320,8 +319,7 @@ fun WalletScreen(
                         walletSendIsError = uiState.walletSendIsError,
                         peerWallets = uiState.otherPeerWallets,
                         nodeNumberProvider = { uid -> uiState.nodeNumberFor(uid) },
-                        onDeployAllContracts = onDeployAllContracts,
-                        onLaunchAllTokens = onLaunchNativeTokens,
+                        onLaunchAllTokensAndContracts = onLaunchTokensAndContracts,
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }
@@ -595,7 +593,7 @@ fun WalletScreen(
                     tokenStates = uiState.nativeTokenStates,
                     isTokenAdmin = uiState.isTokenAdmin,
                     isBusy = uiState.isBusy,
-                    onLaunchAllTokens = onLaunchNativeTokens,
+                    onLaunchAllTokens = onLaunchTokensAndContracts,
                     onMintSafethCash = onMintSafethCash
                 )
             }

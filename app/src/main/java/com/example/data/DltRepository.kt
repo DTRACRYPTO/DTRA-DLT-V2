@@ -1023,6 +1023,36 @@ class DltRepository(
         }
     }
 
+    suspend fun launchTokensAndContractsOneClick(
+        tokensToLaunch: List<DtraNativeTokenSpec>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val now = System.currentTimeMillis()
+            val tokenRecords = tokensToLaunch.mapIndexed { idx, spec ->
+                DltConsensusEngine.createTokenLaunchRecord(
+                    token = spec,
+                    signerNode = signer,
+                    timestampMillis = now + idx
+                )
+            }
+            val contractRecords = DtraContractModule.entries.mapIndexed { idx, mod ->
+                DltConsensusEngine.createContractLaunchRecord(
+                    contractName = mod.contractName,
+                    contractAddress = mod.contractAddress,
+                    purpose = mod.summary,
+                    signerNode = signer,
+                    timestampMillis = now + tokenRecords.size + idx
+                )
+            }
+            val combined = tokenRecords + contractRecords
+            settleInstantRecords(combined, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch tokens & contracts.")
+        }
+    }
+
     suspend fun mintSafethCashSupply(
         spec: DtraNativeTokenSpec,
         mintAmount: BigInteger,
