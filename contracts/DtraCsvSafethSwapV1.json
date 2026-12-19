@@ -18,7 +18,7 @@
     "ringType": "ATTESTATION",
     "ringSizeMin": 16,
     "dandelionNoOriginPeerId": true,
-    "mainnetResetQuorum": "3-of-4 verified PQC validator signatures (dev-only single-admin bypass)"
+    "mainnetResetQuorum": "3-of-4 DISTINCT device peer PQC signatures (DTRA-THRESHOLD-RESET-V2; local 4 validators = 1 device)"
   },
   "encryptedSecurity": {
     "isEncrypted": true,

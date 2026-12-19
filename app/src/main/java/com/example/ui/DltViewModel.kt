@@ -1381,8 +1381,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val eligibleSigners = state.validators
             .filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
             .distinctBy { it.id }
-        if (eligibleSigners.size < DtraSmartContractEngine.THRESHOLD_RESET_QUORUM) {
-            val errMsg = "Mainnet reset blocked: requires ${DtraSmartContractEngine.THRESHOLD_RESET_QUORUM} online PQC validators with signing keys (available: ${eligibleSigners.size}). Single-admin reset is dev-only."
+        val distinctDevices = eligibleSigners
+            .map { DtraSmartContractEngine.resolveDevicePeerId(it) }
+            .distinct()
+        if (distinctDevices.size < DtraSmartContractEngine.THRESHOLD_RESET_QUORUM) {
+            val errMsg = "Mainnet reset blocked: requires ${DtraSmartContractEngine.THRESHOLD_RESET_QUORUM} DISTINCT device peer identities " +
+                "(available devices: ${distinctDevices.size}; local device's 4 validators count as 1 device). Single-device reset is dev-only."
             _uiState.update {
                 it.copy(
                     contractDeployMessage = errMsg,
@@ -1397,7 +1401,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isBusy = true,
-                    contractDeployMessage = "Collecting 3/4 PQ validator quorum & redeploying 5/5 v2.1.0 smart contracts…",
+                    contractDeployMessage = "Collecting 3/4 cross-device PQ quorum & redeploying 5/5 v2.1.0 smart contracts…",
                     contractDeployIsError = false
                 )
             }
@@ -1417,12 +1421,18 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                             reason = reason,
                             isMainnetMode = true
                         )
-                        updated to approvals.size
+                        val verifiedDevices = DtraSmartContractEngine.verifyThresholdResetQuorum(
+                            approvals = approvals,
+                            validators = state.validators,
+                            roundNumber = round.consensusRound,
+                            reason = reason
+                        ).second
+                        updated to verifiedDevices
                     }
                 }
-                result.onSuccess { (updated, verifiedCount) ->
+                result.onSuccess { (updated, verifiedDevices) ->
                     triggerDandelionBroadcast()
-                    val okMsg = "Quorum $verifiedCount/${state.validators.size} PQ verified: reset caches & redeployed 5/5 v2.1.0 contracts on Round #${round.consensusRound}."
+                    val okMsg = "Cross-device quorum $verifiedDevices/${distinctDevices.size} PQ devices verified: reset caches & redeployed 5/5 v2.1.0 contracts on Round #${round.consensusRound}."
                     _uiState.update {
                         it.copy(
                             isBusy = false,

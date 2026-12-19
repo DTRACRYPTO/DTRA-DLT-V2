@@ -131,11 +131,12 @@ object HashRingFallback {
         canonicalNullifierHex: String,
         dagAnchorSha3: String,
         sortedMemberPubKeyDigests: List<String>,
-        keyImageSha3: String
+        keyImageSha3: String,
+        samplerVersion: String = DagRingSignatureEngine.GAMMA_SAMPLER_VERSION
     ): String {
         val roster = sortedMemberPubKeyDigests.sorted().joinToString("|")
         return QuantumCryptoEngine.sha3_256Hex(
-            "$SCHEME_ID|$canonicalNullifierHex|$dagAnchorSha3|$keyImageSha3|$roster"
+            "$SCHEME_ID|$samplerVersion|$canonicalNullifierHex|$dagAnchorSha3|$keyImageSha3|$roster"
         )
     }
 
@@ -144,7 +145,8 @@ object HashRingFallback {
         canonicalNullifierHex: String,
         dagAnchorSha3: String,
         memberPublicKeysBase64: List<String>,
-        keyImageSha3: String
+        keyImageSha3: String,
+        samplerVersion: String = DagRingSignatureEngine.GAMMA_SAMPLER_VERSION
     ): Boolean {
         if (expectedDigestHex.isBlank()) return false
         val pubDigests = memberPublicKeysBase64.map { QuantumCryptoEngine.sha3_256Hex(it).take(16) }
@@ -152,7 +154,8 @@ object HashRingFallback {
             canonicalNullifierHex = canonicalNullifierHex,
             dagAnchorSha3 = dagAnchorSha3,
             sortedMemberPubKeyDigests = pubDigests,
-            keyImageSha3 = keyImageSha3
+            keyImageSha3 = keyImageSha3,
+            samplerVersion = samplerVersion
         )
         return recomputed == expectedDigestHex
     }
@@ -273,11 +276,16 @@ data class GammaCalibrationResult(
     val estimatedShape: Double,
     val estimatedRate: Double,
     val status: String,
-    val summary: String
+    val summary: String,
+    val scope: String = "GLOBAL",
+    val requiredThreshold: Int = GammaCalibrationTool.MIN_CALIBRATION_SPENDS_GLOBAL
 )
 
 object GammaCalibrationTool {
-    const val MIN_CALIBRATION_SPENDS = 500
+    const val MIN_CALIBRATION_SPENDS_GLOBAL = 500
+    const val MIN_CALIBRATION_SPENDS_PER_BUCKET = 200
+    /** Back-compat alias for the global sample threshold. */
+    const val MIN_CALIBRATION_SPENDS = MIN_CALIBRATION_SPENDS_GLOBAL
     const val INHERITED_PRIOR_STATUS = "INHERITED_MONERO_PRIOR"
     const val VALIDATED_DTRA_STATUS = "VALIDATED_DTRA_TESTNET"
 
@@ -285,19 +293,29 @@ object GammaCalibrationTool {
      * Method-of-moments Gamma distribution estimator over observed inter-spend round ages:
      *   mean = sum(x)/n, var = sum((x - mean)^2)/(n - 1)
      *   shape = mean^2 / var, rate = mean / var
-     * Reports INHERITED_MONERO_PRIOR honestly until >= MIN_CALIBRATION_SPENDS real samples exist.
+     * Reports INHERITED_MONERO_PRIOR honestly until >= requiredThreshold real samples exist.
+     *
+     * NOTE: Decoy selection is per asset/bucket; a global 500-sample fit does NOT validate
+     * sparse buckets. Call [fitPerBucket] to enforce [MIN_CALIBRATION_SPENDS_PER_BUCKET] (200)
+     * independently for each bucket.
      */
-    fun fitAndValidate(observedSpendAgesRounds: List<Double>): GammaCalibrationResult {
+    fun fitAndValidate(
+        observedSpendAgesRounds: List<Double>,
+        requiredThreshold: Int = MIN_CALIBRATION_SPENDS_GLOBAL,
+        scope: String = "GLOBAL"
+    ): GammaCalibrationResult {
         val clean = observedSpendAgesRounds.filter { it.isFinite() && it > 0.0 }
         val n = clean.size
-        if (n < MIN_CALIBRATION_SPENDS) {
+        if (n < requiredThreshold) {
             return GammaCalibrationResult(
                 sampleCount = n,
                 isValidatedOnDtra = false,
                 estimatedShape = DagRingSignatureEngine.GAMMA_SHAPE,
                 estimatedRate = DagRingSignatureEngine.GAMMA_RATE,
                 status = INHERITED_PRIOR_STATUS,
-                summary = "$n / $MIN_CALIBRATION_SPENDS spend ages — using inherited Monero prior (${DagRingSignatureEngine.GAMMA_SHAPE}/${DagRingSignatureEngine.GAMMA_RATE})"
+                summary = "[$scope] $n / $requiredThreshold spend ages — using inherited Monero prior (${DagRingSignatureEngine.GAMMA_SHAPE}/${DagRingSignatureEngine.GAMMA_RATE})",
+                scope = scope,
+                requiredThreshold = requiredThreshold
             )
         }
         val mean = clean.average()
@@ -311,9 +329,28 @@ object GammaCalibrationTool {
             estimatedShape = shape,
             estimatedRate = rate,
             status = VALIDATED_DTRA_STATUS,
-            summary = "DTRA-fitted gamma (n=$n): shape=${"%.2f".format(shape)}, rate=${"%.2f".format(rate)}"
+            summary = "[$scope] DTRA-fitted gamma (n=$n): shape=${"%.2f".format(shape)}, rate=${"%.2f".format(rate)}",
+            scope = scope,
+            requiredThreshold = requiredThreshold
         )
     }
+
+    /**
+     * Per-bucket calibration gate: each `assetId:denominationBucket` key must independently
+     * reach [MIN_CALIBRATION_SPENDS_PER_BUCKET] (200) samples before departing from the
+     * inherited Monero prior.
+     */
+    fun fitPerBucket(
+        samplesByBucket: Map<String, List<Double>>,
+        requiredPerBucket: Int = MIN_CALIBRATION_SPENDS_PER_BUCKET
+    ): Map<String, GammaCalibrationResult> =
+        samplesByBucket.mapValues { (bucketKey, ages) ->
+            fitAndValidate(
+                observedSpendAgesRounds = ages,
+                requiredThreshold = requiredPerBucket,
+                scope = "BUCKET:$bucketKey"
+            )
+        }
 }
 
 object NetworkAdversaryModel {
@@ -350,8 +387,8 @@ object NetworkAdversaryModel {
             stemHops = h,
             firstHopCaptureProb = p,
             originLeakProbabilityEpsilon = epsUpper,
-            derivationModel = "DERIVED_UNION_UPPER_BOUND: 1-(1-k/N)^h (first-hop p=k/N)",
-            summaryFormula = "ε ≤ ${"%.3f".format(epsUpper)} (1-(1-$k/$n)^$h; p₁=${"%.3f".format(p)})"
+            derivationModel = "CONSERVATIVE_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p₁=k/N; mid-stem relay cannot isolate origin alone)",
+            summaryFormula = "UPPER_BOUND ≤ ${"%.3f".format(epsUpper)} (1-(1-$k/$n)^$h; p₁=${"%.3f".format(p)})"
         )
     }
 
@@ -424,24 +461,28 @@ object MoneroParityGate {
                 "Separated spend vs attestation rings",
                 if (gammaValidated) "PASS" else "TESTNET_SPEC",
                 "SPEND rings: ledger outputs only, min $activeRingMin (target ${DagRingSignatureEngine.TARGET_RING_SIZE}) • Gamma: " +
-                    if (gammaValidated) "DTRA-validated (n=$gammaSampleCount)" else "inherited Monero prior ($gammaSampleCount/${GammaCalibrationTool.MIN_CALIBRATION_SPENDS} samples)"
+                    if (gammaValidated) {
+                        "DTRA global fit (n=$gammaSampleCount; per-bucket gate=${GammaCalibrationTool.MIN_CALIBRATION_SPENDS_PER_BUCKET}/bucket)"
+                    } else {
+                        "inherited Monero prior ($gammaSampleCount/${GammaCalibrationTool.MIN_CALIBRATION_SPENDS_GLOBAL} global; ${GammaCalibrationTool.MIN_CALIBRATION_SPENDS_PER_BUCKET}/bucket required per bucket)"
+                    }
             ),
             PrivacyGateItem(
                 3,
                 "Amount privacy (buckets → lattice RP)",
                 "TESTNET_SPEC",
-                "Discrete denomination bucket conservation LIVE; ML-LWE commitment + range proof in testnet spec"
+                "Discrete denomination bucket conservation LIVE (pools are per-bucket); ML-LWE commitment + range proof in testnet spec"
             ),
             PrivacyGateItem(
                 4,
                 "Live anonymity pool threshold",
                 if (poolMet) "PASS" else "PENDING_POOL",
-                "$eligibleSpendOutputs / ${DagRingSignatureEngine.MIN_SPEND_POOL_THRESHOLD} eligible ledger outputs" +
+                "$eligibleSpendOutputs / ${DagRingSignatureEngine.MIN_SPEND_POOL_THRESHOLD} ledger outputs (per-asset/bucket floor)" +
                     if (poolMet) "" else " (bootstrapping — honest banner shown)"
             ),
             PrivacyGateItem(
                 5,
-                "Derived adversary bound & eclipse guard",
+                "Conservative adversary UPPER_BOUND & eclipse guard",
                 if (distinctSubnets >= NetworkAdversaryModel.MIN_DIVERSE_SUBNETS) "PASS" else "PENDING_POOL",
                 "${bound.summaryFormula} • $distinctSubnets/${NetworkAdversaryModel.MIN_DIVERSE_SUBNETS} /24 subnets"
             ),
@@ -450,9 +491,9 @@ object MoneroParityGate {
                 "Tor/I2P SOCKS5 transport binding",
                 if (isOnionProxyBound) "PASS" else "PENDING_TRANSPORT",
                 if (isOnionProxyBound) {
-                    "SOCKS5 Tor/I2P proxy bound; .onion/.b32.i2p traffic routed via proxy with zero raw IP invites"
+                    "SOCKS5 Tor/I2P proxy bound; .onion/.b32.i2p routed via proxy (LAN/clear-net continues on hybrid mesh)"
                 } else {
-                    "Invite URIs strip raw IPs; SOCKS5 proxy (Orbot :9050 / I2P :4447) not bound yet — direct TCP active"
+                    "Invite URIs strip raw IPs; SOCKS5 proxy (Orbot :9050 / I2P :4447) unbound — LAN/clear-net TCP active"
                 }
             ),
             PrivacyGateItem(
@@ -469,15 +510,15 @@ object MoneroParityGate {
             ),
             PrivacyGateItem(
                 9,
-                "External cryptanalysis & audit packet",
+                "External cryptanalysis & audit submission",
                 "EXTERNAL_AUDIT",
-                "SHA3-256 hash-ring fallback active; submission packet in docs/EXTERNAL_AUDIT_PACKET.md awaits external reviewer"
+                "SHA3-256 hash-ring fallback active; docs/EXTERNAL_AUDIT_PACKET.md PREPARED (not yet submitted — receipt pending)"
             ),
             PrivacyGateItem(
                 10,
-                "Keystore vault, 3/4 reset quorum & view-key OFF",
+                "Keystore vault, cross-device 3/4 quorum & view-key OFF",
                 if (isStrongBoxOrKeystoreBacked && isViewKeyDelegationOff) "PASS" else "PENDING_POOL",
-                "AES-256-GCM (${if (isStrongBoxOrKeystoreBacked) "Keystore/TEE" else "Local AES-GCM"}) • 3/4 PQ quorum on mainnet resets • View-key=${if (isViewKeyDelegationOff) "OFF" else "ON"}"
+                "AES-256-GCM (${if (isStrongBoxOrKeystoreBacked) "Keystore/TEE" else "Local AES-GCM"}) • 3/4 distinct device peers for mainnet reset • View-key=${if (isViewKeyDelegationOff) "OFF" else "ON"}"
             )
         )
     }

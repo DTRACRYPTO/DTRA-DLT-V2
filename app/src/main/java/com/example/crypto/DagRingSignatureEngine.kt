@@ -587,7 +587,8 @@ object DagRingSignatureEngine {
             canonicalNullifierHex = canonicalNullifier,
             dagAnchorSha3 = dagAnchorSha3,
             sortedMemberPubKeyDigests = ringMembers.map { QuantumCryptoEngine.sha3_256Hex(it.publicKeyBase64).take(16) },
-            keyImageSha3 = keyImageSha3
+            keyImageSha3 = keyImageSha3,
+            samplerVersion = GAMMA_SAMPLER_VERSION
         )
         val distinctRounds = ringMembers.map { it.sourceRound }.distinct().size
         val poolMet = eligiblePoolCount >= MIN_SPEND_POOL_THRESHOLD
@@ -791,7 +792,8 @@ object DagRingSignatureEngine {
                     canonicalNullifierHex = proof.spendNonce,
                     dagAnchorSha3 = recomputedAnchor,
                     memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
-                    keyImageSha3 = proof.keyImageSha3
+                    keyImageSha3 = proof.keyImageSha3,
+                    samplerVersion = proof.samplerVersion
                 )
             } else {
                 true

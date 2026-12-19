@@ -11,7 +11,7 @@
     "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring v2"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
     "hashFunction": "NIST FIPS 202 SHA3-256",
-    "hashRingFallback": "DTRA-HASH-RING-FALLBACK-SHA3-V1"
+    "hashRingFallback": "DTRA-HASH-RING-FALLBACK-SHA3-V1 (binds samplerVersion)"
   },
   "privacyHardening": {
     "canonicalPerCoinNullifier": true,
@@ -20,13 +20,13 @@
     "ringSizeMin": 16,
     "ringSizeTarget": 32,
     "spendPoolThreshold": 2000,
-    "decoySampler": "GAMMA-AGE-V1 (shape=19.28, rate=1.61; INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA pending >=500 DTRA samples via GammaCalibrationTool)",
-    "amountPrivacy": "Denomination buckets LIVE; ML-LWE commitment + range proof in testnet spec",
+    "decoySampler": "GAMMA-AGE-V1 (shape=19.28, rate=1.61; INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA pending 500 global / 200 per-bucket samples)",
+    "amountPrivacy": "Denomination buckets LIVE (pools are per-bucket); ML-LWE commitment + range proof in testnet spec",
     "dandelionHardened": "No originPeerId, rotating rendezvousTag, random stem 2..4, hop delay, fixed-bucket padding",
-    "passiveAdversaryBound": "DERIVED_UNION_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p=k/N; no heuristic multiplier)",
-    "onionProxyTransport": "Orbot :9050 / I2P :4447 SOCKS5 auto-probe (PENDING_TRANSPORT when unbound)",
-    "mainnetResetQuorum": "3-of-4 verified PQC validator signatures (single-admin reset is dev-only)",
-    "externalAuditPacket": "docs/EXTERNAL_AUDIT_PACKET.md (EXTERNAL_AUDIT pending independent reviewer)",
+    "passiveAdversaryBound": "CONSERVATIVE_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p1=k/N; labeled UPPER_BOUND)",
+    "onionProxyTransport": "Orbot :9050 / I2P :4447 SOCKS5 auto-probe (PENDING_TRANSPORT when unbound; LAN/clear-net continues)",
+    "mainnetResetQuorum": "3-of-4 DISTINCT device peer PQC signatures (DTRA-THRESHOLD-RESET-V2; local 4 validators = 1 device)",
+    "externalAuditPacket": "docs/EXTERNAL_AUDIT_PACKET.md (PREPARED — NOT YET SUBMITTED; receipt pending)",
     "viewKeyDelegationDefault": false
   },
   "encryptedSecurity": {

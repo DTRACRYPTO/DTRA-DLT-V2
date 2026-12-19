@@ -39,7 +39,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class PrivacyHardeningP0ToP3Test {
 
-    private fun testValidator(id: String = "val_p0", name: String = "Validator-P0"): ValidatorNode {
+    private fun testValidator(
+        id: String = "val_p0",
+        name: String = "Validator-P0",
+        ownerUid: String = "",
+        isLocalDeviceNode: Boolean = true
+    ): ValidatorNode {
         val sig = QuantumCryptoEngine.generateSignatureKeyPair(PqcSignatureAlgorithm.ML_DSA_65)
         val kem = QuantumCryptoEngine.generateKemKeyPair()
         return ValidatorNode(
@@ -47,6 +52,8 @@ class PrivacyHardeningP0ToP3Test {
             name = name,
             role = "Proposer",
             isOnline = true,
+            ownerUid = ownerUid,
+            isLocalDeviceNode = isLocalDeviceNode,
             sigAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
             sigPublicKeyBase64 = sig.publicKeyBase64,
             sigPrivateKeyBase64 = sig.privateKeyBase64,
@@ -127,7 +134,20 @@ class PrivacyHardeningP0ToP3Test {
                 canonicalNullifierHex = "0".repeat(64),
                 dagAnchorSha3 = proof.dagAnchorSha3,
                 memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
-                keyImageSha3 = proof.keyImageSha3
+                keyImageSha3 = proof.keyImageSha3,
+                samplerVersion = proof.samplerVersion
+            )
+        )
+        // Mismatched samplerVersion must fail canonical hash-ring binding check
+        assertFalse(
+            "Mismatched samplerVersion must not cross-verify",
+            HashRingFallback.verifyBindingDigest(
+                expectedDigestHex = proof.hashFallbackDigestHex,
+                canonicalNullifierHex = proof.spendNonce,
+                dagAnchorSha3 = proof.dagAnchorSha3,
+                memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
+                keyImageSha3 = proof.keyImageSha3,
+                samplerVersion = "GAMMA-AGE-V2"
             )
         )
     }
@@ -215,7 +235,8 @@ class PrivacyHardeningP0ToP3Test {
         val bound = NetworkAdversaryModel.computePassiveAdversaryBound(totalNodes = 100, colludingNodes = 10, stemHops = 3)
         assertEquals(0.1, bound.firstHopCaptureProb, 1e-9)
         assertEquals(1.0 - Math.pow(0.9, 3.0), bound.originLeakProbabilityEpsilon, 1e-9)
-        assertTrue(bound.derivationModel.contains("1-(1-k/N)^h"))
+        assertTrue(bound.derivationModel.contains("CONSERVATIVE_UPPER_BOUND"))
+        assertTrue(bound.summaryFormula.contains("UPPER_BOUND"))
 
         val raw = "{\"msg\":\"hello\"}"
         val padded = NetworkAdversaryModel.padToFixedBucket(raw)
@@ -365,6 +386,19 @@ class PrivacyHardeningP0ToP3Test {
         assertEquals(GammaCalibrationTool.VALIDATED_DTRA_STATUS, calibrated.status)
         assertTrue(calibrated.estimatedShape > 0.0)
         assertTrue(calibrated.estimatedRate > 0.0)
+
+        // Per-bucket gate: 500 global samples spread across 5 buckets (100 each) MUST stay INHERITED_MONERO_PRIOR
+        val sparseBuckets = (0 until 5).associate { b -> "SAFETH:${10L * (b + 1)}" to List(100) { 10.0 + (it % 5) } }
+        val sparseFit = GammaCalibrationTool.fitPerBucket(sparseBuckets)
+        assertTrue(sparseFit.values.all { !it.isValidatedOnDtra && it.status == GammaCalibrationTool.INHERITED_PRIOR_STATUS })
+
+        val denseBuckets = mapOf(
+            "SAFETH:100" to List(200) { 10.0 + (it % 7) },
+            "SAFETH:1000" to List(100) { 12.0 + (it % 4) }
+        )
+        val denseFit = GammaCalibrationTool.fitPerBucket(denseBuckets)
+        assertTrue(denseFit["SAFETH:100"]!!.isValidatedOnDtra)
+        assertFalse(denseFit["SAFETH:1000"]!!.isValidatedOnDtra)
     }
 
     @Test
@@ -456,16 +490,38 @@ class PrivacyHardeningP0ToP3Test {
         }
         assertTrue("Single-admin reset must throw SecurityException on mainnet", singleAdminBlocked)
 
-        // 2-of-4 approvals MUST also be rejected (< THRESHOLD_RESET_QUORUM=3)
-        val validators = (1..4).map { idx -> testValidator(id = "val_q$idx", name = "Validator-Q$idx") }
+        // Intra-device 4-of-4 (all 4 local validators owned by the SAME device) MUST BE REJECTED
+        val sameDeviceValidators = (1..4).map { idx ->
+            testValidator(id = "local_v$idx", name = "Local-$idx", ownerUid = "device-A", isLocalDeviceNode = true)
+        }
         val reason = "v2.1.0 threshold reset test"
-        val twoApprovals = DtraSmartContractEngine.signThresholdResetApprovals(validators.take(2), 42L, reason)
+        val sameDeviceApprovals = DtraSmartContractEngine.signThresholdResetApprovals(sameDeviceValidators, 42L, reason)
+        var intraDeviceBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                validators = sameDeviceValidators,
+                approvals = sameDeviceApprovals,
+                reason = reason,
+                isMainnetMode = true
+            )
+        } catch (_: SecurityException) {
+            intraDeviceBlocked = true
+        }
+        assertTrue("4-of-4 signatures from a SINGLE device must throw SecurityException on mainnet", intraDeviceBlocked)
+
+        // 2-of-4 DISTINCT devices MUST also be rejected (< THRESHOLD_RESET_QUORUM=3)
+        val crossDeviceValidators = (1..4).map { idx ->
+            testValidator(id = "val_q$idx", name = "Validator-Q$idx", ownerUid = "peer-device-$idx", isLocalDeviceNode = false)
+        }
+        val twoApprovals = DtraSmartContractEngine.signThresholdResetApprovals(crossDeviceValidators.take(2), 42L, reason)
         var twoOfFourBlocked = false
         try {
             engine.resetAndRedeployAllContracts(
                 caller = caller,
                 roundNumber = 42L,
-                validators = validators,
+                validators = crossDeviceValidators,
                 approvals = twoApprovals,
                 reason = reason,
                 isMainnetMode = true
@@ -473,14 +529,33 @@ class PrivacyHardeningP0ToP3Test {
         } catch (_: SecurityException) {
             twoOfFourBlocked = true
         }
-        assertTrue("2-of-4 approvals must be rejected on mainnet", twoOfFourBlocked)
+        assertTrue("2-of-4 distinct devices must be rejected on mainnet", twoOfFourBlocked)
 
-        // 3-of-4 valid PQC validator approvals MUST succeed
-        val threeApprovals = DtraSmartContractEngine.signThresholdResetApprovals(validators.take(3), 42L, reason)
+        // Spoofed devicePeerId on same-device approvals MUST be rejected
+        val spoofedApprovals = sameDeviceApprovals.mapIndexed { idx, a ->
+            a.copy(devicePeerId = "spoofed-peer-$idx")
+        }
+        var spoofBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                validators = sameDeviceValidators,
+                approvals = spoofedApprovals,
+                reason = reason,
+                isMainnetMode = true
+            )
+        } catch (_: SecurityException) {
+            spoofBlocked = true
+        }
+        assertTrue("Spoofed devicePeerId must be rejected on mainnet", spoofBlocked)
+
+        // 3-of-4 DISTINCT device peer PQC approvals MUST succeed
+        val threeApprovals = DtraSmartContractEngine.signThresholdResetApprovals(crossDeviceValidators.take(3), 42L, reason)
         val resetState = engine.resetAndRedeployAllContracts(
             caller = caller,
             roundNumber = 42L,
-            validators = validators,
+            validators = crossDeviceValidators,
             approvals = threeApprovals,
             reason = reason,
             isMainnetMode = true
@@ -491,7 +566,7 @@ class PrivacyHardeningP0ToP3Test {
         assertEquals(5, resetState.deployedContracts.size)
         assertTrue(resetState.deployedContracts.all { it.launchRound == 42L })
         assertTrue(resetState.deployedContracts.all { it.module.summary.contains("v2.1.0") })
-        assertTrue(resetState.executionLog.first().adaptiveAdjustment.contains("ThresholdQuorum 3/4 PQ Verified"))
+        assertTrue(resetState.executionLog.first().adaptiveAdjustment.contains("CrossDeviceQuorum 3/4 PQ Devices Verified"))
 
         // Verify spent key image cache was cleared
         val afterReset = privacyContract.execute(
@@ -629,5 +704,35 @@ class PrivacyHardeningP0ToP3Test {
             DltConsensusEngine.verifyRecord(purgedRec, nodesById, setOf(escrowId)).first
         )
         assertTrue(releaseRec.payload.contains("tracking=${DltConsensusEngine.TRACKING_DELETED_STATUS}"))
+    }
+
+    @Test
+    fun p1_hybridNetwork_lanSyncContinuesWhenOnionProxyUnbound() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val mesh = com.example.p2p.DtraP2pMeshEngine(
+            context = ctx,
+            snapshotProvider = { error("unused") },
+            snapshotMerger = { }
+        )
+        mesh.configureOnionProxy(null) // Simulate Orbot/I2P offline
+
+        // Overlay (.onion) fails cleanly without stalling LAN peers
+        var overlayFailedCleanly = false
+        try {
+            mesh.openOutboundSocket("abcdef1234567890.onion", 9001, timeoutMs = 200)
+        } catch (_: java.io.IOException) {
+            overlayFailedCleanly = true
+        }
+        assertTrue("Overlay .onion must fail cleanly when SOCKS5 proxy is unbound", overlayFailedCleanly)
+        assertTrue(mesh.isOverlayHost("abcdef1234567890.onion"))
+        assertFalse(mesh.isOverlayHost("127.0.0.1"))
+
+        // Clear-net / LAN TCP loopback sync still connects normally
+        java.net.ServerSocket(0).use { srv ->
+            val port = srv.localPort
+            mesh.openOutboundSocket("127.0.0.1", port, timeoutMs = 1_000).use { client ->
+                assertTrue("LAN/clear-net TCP must remain reachable when Orbot/I2P is down", client.isConnected)
+            }
+        }
     }
 }

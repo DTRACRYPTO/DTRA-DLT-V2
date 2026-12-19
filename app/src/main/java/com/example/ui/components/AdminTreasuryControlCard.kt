@@ -339,13 +339,13 @@ fun AdminTreasuryControlCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Threshold Reset & Redeploy $totalContractCount SC (3/4 PQ)",
+                    text = "Threshold Reset & Redeploy $totalContractCount SC (3/4 Devices)",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
-                text = "Mainnet requires 3-of-4 PQC validator signatures; single-admin bypass is dev-only.",
+                text = "Mainnet requires 3-of-4 distinct device peer signatures (local 4 validators = 1 device); single-device bypass is dev-only.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

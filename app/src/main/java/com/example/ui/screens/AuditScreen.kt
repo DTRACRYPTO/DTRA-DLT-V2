@@ -1058,8 +1058,8 @@ private fun DagRingVerificationCard(
                     value = "$eligiblePoolCount / $poolThreshold ${if (poolReady) "(READY)" else "(BOOTSTRAPPING)"}"
                 )
                 ParityMetricRow(
-                    label = "Network Diversity & Adversary Bound",
-                    value = "${mesh.distinctSubnets} /24 subnets • ${mesh.distinctAsns} ASN • ε ≤ ${"%.3f".format(mesh.passiveAdversaryBound)} (1-(1-k/N)^h)"
+                    label = "Network Diversity & Adversary UPPER_BOUND",
+                    value = "${mesh.distinctSubnets} /24 subnets • ${mesh.distinctAsns} ASN • UPPER_BOUND ≤ ${"%.3f".format(mesh.passiveAdversaryBound)} (1-(1-k/N)^h; conservative)"
                 )
                 ParityMetricRow(
                     label = "Tor/I2P SOCKS5 Transport",

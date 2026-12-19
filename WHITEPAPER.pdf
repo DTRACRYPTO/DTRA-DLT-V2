@@ -16,21 +16,21 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier >>
 endobj
 6 0 obj
-<< /Length 6497 >>
+<< /Length 6557 >>
 stream
 q 0.040 0.160 0.220 rg 0.0 658.0 612.0 134.0 re f Q
 q 0.060 0.650 0.560 rg 0.0 654.0 612.0 4.0 re f Q
-BT /F2 16.0 Tf 1.000 1.000 1.000 rg 1 0 0 1 48.0 746.0 Tm (DTRA Quantum: Technical White Paper v16.0) Tj ET
-BT /F1 8.5 Tf 0.780 0.910 0.900 rg 1 0 0 1 48.0 684.0 Tm (Protocol v3  |  Smart Contracts v2.1.0  |  Android v31.0 \(versionCode = 31\)  |  Dec 19, 2026) Tj ET
-BT /F1 8.5 Tf 0.780 0.910 0.900 rg 1 0 0 1 48.0 672.0 Tm (Rev. Joseph W. Lathus \(JoeTattooski@gmail.com\)  |  Safeth Ministries  |  dtra-pqc-p2p-mainnet-v1) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 631.5 Tm (*Technical White Paper -- Version 16.0 \(Protocol v3  Contracts v2.1.0  App v31.0\)*) Tj ET
+BT /F2 16.0 Tf 1.000 1.000 1.000 rg 1 0 0 1 48.0 746.0 Tm (DTRA Quantum: Technical White Paper v16.1) Tj ET
+BT /F1 8.5 Tf 0.780 0.910 0.900 rg 1 0 0 1 48.0 684.0 Tm (Protocol v3  |  Smart Contracts v2.1.0  |  Android v32.0 \(versionCode = 32\)  |  Dec 19, 2026) Tj ET
+BT /F1 8.5 Tf 0.780 0.910 0.900 rg 1 0 0 1 48.0 672.0 Tm (Rev. Joseph W. Lathus  |  Safeth Ministries  |  Cross-Device 3/4 Quorum  |  61/61 Tests) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 631.5 Tm (*Technical White Paper -- Version 16.1 \(Protocol v3  Contracts v2.1.0  App v32.0\)*) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 618.5 Tm (Author: Rev. Joseph W. Lathus \(JoeTattooski@gmail.com\)) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 605.5 Tm (Organization: Safeth Ministries) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 592.5 Tm (Copyright: \(c\) 2026 Safeth Ministries. All Rights Reserved.) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 579.5 Tm (Date: December 19, 2026) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 566.5 Tm (Repository Identifier: com.aistudio.dtraquantum.vqxkzm \(dtra-pqc-p2p-mainnet-v1\)) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 553.5 Tm (Platform Anchor: SAFETH Cash \(0.0.1464649\)  SAFETH Token \(SFT\)  DTRA Token \(DTRA\)) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 540.5 Tm (Audit Submission Packet: docs/EXTERNAL_AUDIT_PACKET.md \(Pending Independent Review\)) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 540.5 Tm (Audit Submission Packet: docs/EXTERNAL_AUDIT_PACKET.md \(PREPARED -- NOT YET SUBMITTED\)) Tj ET
 q 0.800 0.850 0.880 RG 0.70 w 48.0 523.0 m 564.0 523.0 l S Q
 q 0.060 0.650 0.560 rg 48.0 501.5 3.5 13.5 re f Q
 BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 504.5 Tm (Table of Contents) Tj ET
@@ -59,19 +59,19 @@ BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 235.3 Tm (1. Executive Summary)
 q 0.820 0.880 0.900 RG 0.50 w 48.0 223.8 m 564.0 223.8 l S Q
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 212.3 Tm (DTRA Quantum is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 200.8 Tm (Kotlin and Jetpack Compose Material Design 3 by Safeth Ministries) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 189.3 Tm (\(com.aistudio.dtraquantum.vqxkzm, versionCode = 31, versionName = "31.0", smart contract suite) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 189.3 Tm (\(com.aistudio.dtraquantum.vqxkzm, versionCode = 32, versionName = "32.0", smart contract suite) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 177.8 Tm (v2.1.0\), with reproducible Android \(build-android.sh\) and Windows \(build-windows.bat\) build) Tj ET
 BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 166.3 Tm (pipelines and dual-OS GitHub Actions CI.) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 148.8 Tm (Version 16.0 supersedes prior drafts for repository publication and completes the last-mile) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 137.3 Tm (rigor pass \(a\)-\(e\) across cryptography, network math, transport honesty, contract governance,) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 125.8 Tm (and independent auditability--without hiding unverified assumptions:) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 108.3 Tm (* \(a\) Derived Passive Adversary Bound \(NetworkAdversaryModel\): Removed the unproved heuristic) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 97.1 Tm (multiplier from Dandelion++ bounds. Under independent uniform stem selection across N nodes) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 85.9 Tm (with k colluding relays \(p = k/N\) and stem length h, the code reports exact first-hop) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 74.7 Tm (capture probability p_1 = k/N and conservative union upper bound epsilon_{upper} = 1 - \(1 -) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 63.5 Tm (k/N\)^h.) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 148.8 Tm (Version 16.1 resolves the reviewer follow-up checks on cross-device reset quorum, per-bucket) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 137.3 Tm (gamma calibration & samplerVersion digest binding, conservative UPPER_BOUND labeling, hybrid-) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 125.8 Tm (network LAN degradation, and audit submission receipt discipline:) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 108.3 Tm (* \(a\) Conservative UPPER_BOUND Label \(NetworkAdversaryModel\): Under independent uniform stem) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 97.1 Tm (selection across N nodes with k colluding relays \(p = k/N\) and stem length h, the exact) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 85.9 Tm (first-hop capture probability is p_1 = k/N and the union upper bound is UPPER_BOUND = 1 - \(1) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 74.7 Tm (- k/N\)^h. Because a single mid-stem relay cannot necessarily isolate origin alone,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 63.5 Tm (AuditScreen explicitly labels this UPPER_BOUND \(conservative\), not an exact probability.) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 1 of 11) Tj ET
 endstream
 endobj
@@ -79,73 +79,75 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
 endobj
 8 0 obj
-<< /Length 8234 >>
+<< /Length 8635 >>
 stream
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 740.0 Tm (* \(b\) 3-of-4 PQC Validator Threshold Reset \(DtraSmartContractEngine\): On mainnet) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 728.8 Tm (\(isMainnetMode = true\), contract cache reset & redeploy rejects single-admin and 2-of-4) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 717.6 Tm (attempts with SecurityException, requiring 3 verified PQC validator signatures) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 706.4 Tm (\(THRESHOLD_RESET_QUORUM = 3\). Single-admin bypass \(isMainnetMode = false\) is explicitly) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 695.2 Tm (labeled DEV_ONLY_UNPROTECTED_RESET.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 682.8 Tm (* \(c\) Tor/I2P SOCKS5 Transport Binding & Honest Status \(DtraP2pMeshEngine\): Auto-probes local) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 671.6 Tm (Orbot/Tor \(127.0.0.1:9050\) and I2P \(127.0.0.1:4447\) SOCKS5 proxies and routes) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 660.4 Tm (.onion/.b32.i2p outbound sockets through Proxy.Type.SOCKS when reachable. When unbound,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 649.2 Tm (Parity Gate Item #6 honestly reports PENDING_TRANSPORT \(NO PROXY\) rather than claiming) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 638.0 Tm (overlay transport is active.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 625.6 Tm (* \(d\) Inherited Gamma Prior Disclosure & Calibration Tool \(GammaCalibrationTool\): Explicitly) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 614.4 Tm (marks GAMMA-AGE-V1 \(shape = 19.28, rate = 1.61\) as) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 603.2 Tm (INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA and provides a method-of-moments estimator) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 592.0 Tm (\(\\alpha_hat = x_bar^2/s^2, \\beta_hat = x_bar/s^2\). Parity Gate Item #2 reports TESTNET_SPEC) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 580.8 Tm (until at least 500 real DTRA testnet spend ages are observed.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 568.4 Tm (* \(e\) External Cryptanalysis Submission Packet \(docs/EXTERNAL_AUDIT_PACKET.md\): Publishes) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 557.2 Tm (exact ML-LSAG v2 algebraic parameters, canonical nullifier definitions, open reviewer) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 546.0 Tm (questions, and reproducible test commands so EXTERNAL_AUDIT becomes independently verifiable) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 534.8 Tm (once a third party signs off.) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 517.9 Tm (Every centralized cloud backend--including Firebase, Cloud Firestore, and Google Sign-In--) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 506.4 Tm (remains completely removed in favor of a zero-server Sovereign P2P TCP + LAN NSD + hardened) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 494.9 Tm (Dandelion++ mesh. Every participating device operates four active post-quantum validator nodes) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 483.4 Tm (\(ML-DSA-65, ML-DSA-65, ML-DSA-87, and SLH-DSA-128f, each paired with ML-KEM-768\) over dtra-) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 471.9 Tm (pqc-p2p-mainnet-v1.) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 454.4 Tm (Verified build health \(December 19, 2026\): 60 / 60 automated unit & Robolectric tests passing) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 442.9 Tm (\(0 failed, 0 errors, 0 skipped\) across 13 suites, plus clean compile_applet Android APK build.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 425.4 m 564.0 425.4 l S Q
-q 0.060 0.650 0.560 rg 48.0 403.9 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 406.9 Tm (2. Vision, Problem Statement, and Design Principles) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 395.4 m 564.0 395.4 l S Q
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 380.9 Tm (2.1 Challenges Addressed) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 363.9 Tm (1. Quantum "Harvest Now, Decrypt Later" Risk: Elliptic-curve systems \(secp256k1, Ed25519,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 352.7 Tm (pairing SNARKs\) face key recovery, forgery, and retrospective ring de-anonymization under) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 341.5 Tm (Shor's algorithm.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 329.1 Tm (2. Cloud Relay & Metadata Leakage: Mobile apps backed by central databases, REST proxies, or) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 317.9 Tm (OAuth logins expose IP-to-wallet links, social graphs, and trade metadata to operators.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 305.5 Tm (3. False Privacy Claims & Unproved Bounds: User-selectable spend nonces break double-spend) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 294.3 Tm (linkability, unproved heuristic multipliers overstate relay anonymity, claiming Tor without) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 283.1 Tm (a bound proxy misleads users, and plaintext shipping tracking leaks buyer/seller graphs.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 270.7 Tm (4. Single-Key Governance & Forensic Persistence: Single-admin mainnet resets create unilateral) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 259.5 Tm (trust risk, while stored chat logs or completed shipment tracking numbers preserve linkable) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 248.3 Tm (surveillance records long after settlement.) Tj ET
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 228.4 Tm (2.2 DTRA Quantum Design Principles) Tj ET
-q 0.950 0.980 0.980 rg 48.0 207.7 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 211.4 Tm (Principle  |  Architectural Implementation) Tj ET
-q 0.950 0.980 0.980 rg 48.0 175.3 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 199.4 Tm (Post-Quantum Native + Fallback  |  Every validator, DAG block, ring proof \(ML-LSAG v2\), stealth) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 189.4 Tm (envelope, escrow approval, and chat message uses NIST PQC \(ML-DSA, SLH-DSA, ML-KEM, SHA3-256\)) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 179.4 Tm (plus DTRA-HASH-RING-FALLBACK-SHA3-V1.) Tj ET
-q 0.950 0.980 0.980 rg 48.0 143.3 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 167.4 Tm (Zero-Server Sovereignty  |  Direct TCP sockets, LAN NSD \(_dtra-pqc._tcp.\), .onion rendezvous) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 157.4 Tm (invite URIs, local Keystore-wrapped Identity Vault, Tor/I2P SOCKS5 auto-probe, and hardened) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 147.4 Tm (Dandelion++.) Tj ET
-q 0.950 0.980 0.980 rg 48.0 111.3 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 135.4 Tm (Verifiable Anonymity Discipline  |  Canonical per-coin nullifiers, separated SPEND/ATTESTATION) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 125.4 Tm (rings, GAMMA-AGE-V1 with honest prior status \(>= 500 calibration gate\), denomination buckets,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 115.4 Tm (and a 2,000-output pool gate.) Tj ET
-q 0.950 0.980 0.980 rg 48.0 79.3 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 103.4 Tm (Threshold Mainnet Governance  |  Contract cache resets/redeploys require 3-of-4 verified PQC) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 93.4 Tm (validator signatures on mainnet; single-admin reset is restricted strictly to isMainnetMode =) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 83.4 Tm (false.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 740.0 Tm (* \(b\) Cross-Device 3-of-4 PQC Reset Quorum \(DtraSmartContractEngine\): Every phone runs four) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 728.8 Tm (local validators \(alpha, beta, gamma, delta\). Four local validators on one device count as) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 717.6 Tm (ONE vote, not four. On mainnet \(isMainnetMode = true\), DTRA-THRESHOLD-RESET-V2 binds) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 706.4 Tm (devicePeerId and deduplicates verified PQC signatures by distinct peer identity--rejecting) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 695.2 Tm (single-admin, 2-of-4, 4-of-4 intra-device, and spoofed-devicePeerId resets with) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 684.0 Tm (SecurityException. Single-device bypass \(isMainnetMode = false\) is labeled) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 672.8 Tm (DEV_ONLY_UNPROTECTED_RESET.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 660.4 Tm (* \(c\) Tor/I2P SOCKS5 Auto-Probe & Hybrid LAN Degradation \(DtraP2pMeshEngine\): Probes local) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 649.2 Tm (Orbot/Tor \(127.0.0.1:9050\) and I2P \(127.0.0.1:4447\). When unbound, Parity Gate Item #6) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 638.0 Tm (honestly reports PENDING_TRANSPORT \(NO PROXY\), .onion/.b32.i2p dials fail cleanly per-call,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 626.8 Tm (and LAN / clear-net TCP peers continue syncing DAG consensus uninterrupted.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 614.4 Tm (* \(d\) Global \(500\) + Per-Bucket \(200\) Gamma Gates & samplerVersion Binding) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 603.2 Tm (\(GammaCalibrationTool\): Explicitly marks GAMMA-AGE-V1 \(19.28 / 1.61\) as) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 592.0 Tm (INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA. Enforces MIN_CALIBRATION_SPENDS_GLOBAL = 500) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 580.8 Tm (globally and MIN_CALIBRATION_SPENDS_PER_BUCKET = 200 independently per bucket via) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 569.6 Tm (fitPerBucket\(...\). HashRingFallback binds samplerVersion into the canonical digest so old) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 558.4 Tm (and new rings cannot cross-verify ambiguously.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 546.0 Tm (* \(e\) Audit Packet & Submission Receipt Ledger \(docs/EXTERNAL_AUDIT_PACKET.md\): Explicitly) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 534.8 Tm (marked PREPARED -- NOT YET SUBMITTED. The packet is a prerequisite, not gate closure;) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 523.6 Tm (EXTERNAL_AUDIT advances to IN_AUDIT only with a verifiable submission receipt \(ePrint ID /) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 512.4 Tm (NIST record / cryptographer response\) and to PASS only with a published independent report.) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 495.5 Tm (Every centralized cloud backend--including Firebase, Cloud Firestore, and Google Sign-In--) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 484.0 Tm (remains completely removed in favor of a zero-server Sovereign P2P TCP + LAN NSD + hardened) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 472.5 Tm (Dandelion++ mesh. Every participating device operates four active post-quantum validator nodes) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 461.0 Tm (\(ML-DSA-65, ML-DSA-65, ML-DSA-87, and SLH-DSA-128f, each paired with ML-KEM-768\) over dtra-) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 449.5 Tm (pqc-p2p-mainnet-v1.) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 432.0 Tm (Verified build health \(December 19, 2026\): 61 / 61 automated unit & Robolectric tests passing) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 420.5 Tm (\(0 failed, 0 errors, 0 skipped\) across 13 suites, plus clean compile_applet Android APK build.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 403.0 m 564.0 403.0 l S Q
+q 0.060 0.650 0.560 rg 48.0 381.5 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 384.5 Tm (2. Vision, Problem Statement, and Design Principles) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 373.0 m 564.0 373.0 l S Q
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 358.5 Tm (2.1 Challenges Addressed) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 341.5 Tm (1. Quantum "Harvest Now, Decrypt Later" Risk: Elliptic-curve systems \(secp256k1, Ed25519,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 330.3 Tm (pairing SNARKs\) face key recovery, forgery, and retrospective ring de-anonymization under) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 319.1 Tm (Shor's algorithm.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 306.7 Tm (2. Cloud Relay & Metadata Leakage: Mobile apps backed by central databases, REST proxies, or) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 295.5 Tm (OAuth logins expose IP-to-wallet links, social graphs, and trade metadata to operators.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 283.1 Tm (3. False Privacy Claims & Unproved Bounds: User-selectable spend nonces break double-spend) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 271.9 Tm (linkability, unproved heuristic multipliers overstate relay anonymity, claiming Tor without) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 260.7 Tm (a bound proxy misleads users, and plaintext shipping tracking leaks buyer/seller graphs.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 248.3 Tm (4. Single-Key Governance & Forensic Persistence: Single-admin mainnet resets create unilateral) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 237.1 Tm (trust risk, while stored chat logs or completed shipment tracking numbers preserve linkable) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 225.9 Tm (surveillance records long after settlement.) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 206.0 Tm (2.2 DTRA Quantum Design Principles) Tj ET
+q 0.950 0.980 0.980 rg 48.0 185.3 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 189.0 Tm (Principle  |  Architectural Implementation) Tj ET
+q 0.950 0.980 0.980 rg 48.0 152.9 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 177.0 Tm (Post-Quantum Native + Fallback  |  Every validator, DAG block, ring proof \(ML-LSAG v2\), stealth) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 167.0 Tm (envelope, escrow approval, and chat message uses NIST PQC \(ML-DSA, SLH-DSA, ML-KEM, SHA3-256\)) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 157.0 Tm (plus DTRA-HASH-RING-FALLBACK-SHA3-V1.) Tj ET
+q 0.950 0.980 0.980 rg 48.0 120.9 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 145.0 Tm (Zero-Server Sovereignty  |  Direct TCP sockets, LAN NSD \(_dtra-pqc._tcp.\), .onion rendezvous) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 135.0 Tm (invite URIs, local Keystore-wrapped Identity Vault, Tor/I2P SOCKS5 auto-probe, and hardened) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 125.0 Tm (Dandelion++.) Tj ET
+q 0.950 0.980 0.980 rg 48.0 88.9 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 113.0 Tm (Verifiable Anonymity Discipline  |  Canonical per-coin nullifiers, separated SPEND/ATTESTATION) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 103.0 Tm (rings, GAMMA-AGE-V1 with honest prior status \(>= 500 calibration gate\), denomination buckets,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 93.0 Tm (and a 2,000-output pool gate.) Tj ET
+q 0.950 0.980 0.980 rg 48.0 56.9 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 81.0 Tm (Threshold Mainnet Governance  |  Contract cache resets/redeploys require 3-of-4 verified PQC) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 71.0 Tm (validator signatures on mainnet; single-admin reset is restricted strictly to isMainnetMode =) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 61.0 Tm (false.) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 2 of 11) Tj ET
 endstream
 endobj
@@ -153,7 +155,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
 endobj
 10 0 obj
-<< /Length 10864 >>
+<< /Length 10862 >>
 stream
 q 0.950 0.980 0.980 rg 48.0 715.9 516.0 32.6 re f Q
 BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 740.0 Tm (Default-ON Anonymity & Auto-Purge  |  isPrivacyDefaultOn = true across transfers/listings;) Tj ET
@@ -255,9 +257,9 @@ BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 90.2 Tm (quotes from DtraPriceOr
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 79.0 Tm (BuyTokensCard rails \(Safeth, BTC, HBAR, ETH, MoonPay\), and AdminTreasuryControlCard) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 67.8 Tm (featuring One-Click Launch All 3 Tokens & 5 Smart Contracts plus Threshold Reset & Redeploy) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 3 of 11) Tj ET
 endstream
 endobj
@@ -265,7 +267,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
 endobj
 12 0 obj
-<< /Length 8119 >>
+<< /Length 8117 >>
 stream
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 740.0 Tm (5 SC \(3/4 PQ\).) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 727.6 Tm (5. MessagesRoute \(MessagesScreen\): FLAG_SECURE-protected RAM-only ephemeral PGP P2P chat) Tj ET
@@ -335,9 +337,9 @@ BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 83.0 Tm (* Verifiers recompute s
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 71.8 Tm (assetId, rejecting any proof whose spendNonce, keyImageSha3, or hashFallbackDigestHex) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 60.6 Tm (differs.) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 4 of 11) Tj ET
 endstream
 endobj
@@ -345,7 +347,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 12 0 R >>
 endobj
 14 0 obj
-<< /Length 7855 >>
+<< /Length 8070 >>
 stream
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 740.0 Tm (* Consensus maintains a global key-image set and rejects duplicate key images across blocks) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 728.8 Tm (and instant settlements.) Tj ET
@@ -365,50 +367,51 @@ BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 596.5 Tm (* Deterministic Sample
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 585.3 Tm (explicitly flagged INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA--inherited from Monero's) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 574.1 Tm (reference age distribution and not yet empirically validated on DTRA-native traffic.) Tj ET
 BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 561.7 Tm (* DTRA-Native Calibration \(GammaCalibrationTool\): Implements a method-of-moments estimator) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 550.5 Tm (\(\\alpha_hat = x_bar^2/s^2, \\beta_hat = x_bar/s^2\) over observed inter-spend round ages.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 539.3 Tm (Below MIN_CALIBRATION_SPENDS = 500, it honestly reports INHERITED_MONERO_PRIOR and Parity) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 528.1 Tm (Gate Item #2 remains TESTNET_SPEC.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 515.7 Tm (* Honest Pool Gate: MIN_SPEND_POOL_THRESHOLD = 2,000 eligible outputs per asset/bucket. Until) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 504.5 Tm (reached, AuditScreen displays an amber bootstrapping banner.) Tj ET
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 484.6 Tm (5.4 Denomination Bucket Value Conservation \(P0-4\)) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 467.6 Tm (* Live Interim Shipped: DenominationBuckets decomposes transfer values into discrete decimal) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 456.4 Tm (buckets \(1, 10, 100, 1,000, 10,000, 100,000, 1,000,000\). Both consensus logic and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 445.2 Tm (DtraConfidentialPrivacyV1.verifyBucketConservation enforce non-negative counts and exact) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 434.0 Tm (conservation sum\(inputs\) = sum\(outputs\) + sum\(fees\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 421.6 Tm (* Target Upgrade \(Roadmap\): Module-LWE commitments paired with lattice range proofs \(LaBRADOR) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 410.4 Tm (/ Lattice Bulletproofs\) once externally reviewed.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 393.5 m 564.0 393.5 l S Q
-q 0.060 0.650 0.560 rg 48.0 372.0 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 375.0 Tm (6. Hardened Dandelion++ P2P Mesh, Derived Adversary Bounds & Tor/I2P) Tj ET
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 360.5 Tm (SOCKS5 Binding) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 349.0 m 564.0 349.0 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 337.5 Tm (Implemented across DtraP2pMeshEngine.kt, P2pProtocol.kt, and NetworkAdversaryModel:) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 320.0 Tm (* Eclipse Resistance & Peer Scoring \(P1-5\): Tracks /24 IPv4 subnet buckets) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 308.8 Tm (\(MIN_DIVERSE_SUBNETS = 4\) and ASN buckets \(MIN_DIVERSE_ASNS = 2, mapping .onion to AS-TOR-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 297.6 Tm (ONION and .b32.i2p to AS-I2P-MIX\), with peer behavior scoring and automatic blacklisting for) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 286.4 Tm (non-standard relay deviations.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 274.0 Tm (* Hardened Dandelion++ Stem Relay & Exact Derived Bound \(P1-6 & Item a\):) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 261.6 Tm (* Removed originPeerId entirely from P2pWireEnvelope.DandelionStemRelay.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 249.2 Tm (* Uses per-hop rotating rendezvousTag, randomized stem length \(2..4 hops\), randomized per-hop) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 238.0 Tm (delay \(120..650 ms\), and fixed-bucket packet padding \(1,024..262,144 B, trimmed on receipt\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 225.6 Tm (* Zero heuristic multipliers. Under independent uniform stem selection across N nodes with k) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 214.4 Tm (passively colluding relays \(p = k/N\) and stem length h:) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 202.0 Tm (* Exact first-hop capture probability: p_1 = k/N) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 189.6 Tm (* Conservative union upper bound: epsilon_{upper} = 1 - \(1 - k/N\)^h) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 177.2 Tm (* Model tag: DERIVED_UNION_UPPER_BOUND: 1-\(1-k/N\)^h \(first-hop p=k/N\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 164.8 Tm (* Zero-IP Invites & Real Tor/I2P SOCKS5 Transport Binding \(P1-7 & Item c\):) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 152.4 Tm (* P2pInviteCodec.encode\(...\) emits dtra-peer://<v3onion>.onion:<port>?rdv=... with zero raw IP) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 141.2 Tm (address leakage.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 128.8 Tm (* DtraP2pMeshEngine.probeAndBindLocalOnionProxy\(\) probes 127.0.0.1:9050 \(Orbot/Tor\) and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 117.6 Tm (127.0.0.1:4447 \(I2P\) on startup; openOutboundSocket\(...\) routes .onion/.b32.i2p sockets via) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 106.4 Tm (java.net.Proxy\(Proxy.Type.SOCKS, ...\) using unresolved remote DNS when bound.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 94.0 Tm (* No embedded Tor/I2P daemon is bundled inside the APK. When no local proxy is reachable,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 82.8 Tm (AuditScreen displays Unbound \(Direct TCP\) and marks Parity Gate Item #6 PENDING_TRANSPORT) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 71.6 Tm (\(NO PROXY\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 550.5 Tm (\(\\alpha_hat = x_bar^2/s^2, \\beta_hat = x_bar/s^2\) with both a global gate) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 539.3 Tm (\(MIN_CALIBRATION_SPENDS_GLOBAL = 500\) and a per-bucket gate) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 528.1 Tm (\(MIN_CALIBRATION_SPENDS_PER_BUCKET = 200 via fitPerBucket\(...\)\). Five hundred samples spread) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 516.9 Tm (across 5-6 buckets \(~80-100/bucket\) keep every sparse bucket at INHERITED_MONERO_PRIOR until) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 505.7 Tm (each clears 200 samples independently.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 493.3 Tm (* Sampler-Version Digest Binding: HashRingFallback hashes schemeId | samplerVersion |) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 482.1 Tm (canonicalNullifier | dagAnchor | keyImage | sortedMemberPubKeyDigests, preventing old and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 470.9 Tm (new sampler-version rings from cross-verifying ambiguously.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 458.5 Tm (* Honest Per-Bucket Pool Gate: MIN_SPEND_POOL_THRESHOLD = 2,000 eligible outputs is a per-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 447.3 Tm (asset/bucket floor \(total outputs divided across discrete buckets shrinks each anonymity) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 436.1 Tm (pool until lattice range proofs ship\). Until reached, AuditScreen displays an amber) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 424.9 Tm (bootstrapping banner.) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 405.0 Tm (5.4 Denomination Bucket Value Conservation \(P0-4\)) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 388.0 Tm (* Live Interim Shipped: DenominationBuckets decomposes transfer values into discrete decimal) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 376.8 Tm (buckets \(1, 10, 100, 1,000, 10,000, 100,000, 1,000,000\). Both consensus logic and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 365.6 Tm (DtraConfidentialPrivacyV1.verifyBucketConservation enforce non-negative counts and exact) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 354.4 Tm (conservation sum\(inputs\) = sum\(outputs\) + sum\(fees\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 342.0 Tm (* Target Upgrade \(Roadmap\): Module-LWE commitments paired with lattice range proofs \(LaBRADOR) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 330.8 Tm (/ Lattice Bulletproofs\) once externally reviewed.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 313.9 m 564.0 313.9 l S Q
+q 0.060 0.650 0.560 rg 48.0 292.4 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 295.4 Tm (6. Hardened Dandelion++ P2P Mesh, Derived Adversary Bounds & Tor/I2P) Tj ET
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 280.9 Tm (SOCKS5 Binding) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 269.4 m 564.0 269.4 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 257.9 Tm (Implemented across DtraP2pMeshEngine.kt, P2pProtocol.kt, and NetworkAdversaryModel:) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 240.4 Tm (* Eclipse Resistance & Peer Scoring \(P1-5\): Tracks /24 IPv4 subnet buckets) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 229.2 Tm (\(MIN_DIVERSE_SUBNETS = 4\) and ASN buckets \(MIN_DIVERSE_ASNS = 2, mapping .onion to AS-TOR-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 218.0 Tm (ONION and .b32.i2p to AS-I2P-MIX\), with peer behavior scoring and automatic blacklisting for) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 206.8 Tm (non-standard relay deviations.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 194.4 Tm (* Hardened Dandelion++ Stem Relay & Exact Derived Bound \(P1-6 & Item a\):) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 182.0 Tm (* Removed originPeerId entirely from P2pWireEnvelope.DandelionStemRelay.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 169.6 Tm (* Uses per-hop rotating rendezvousTag, randomized stem length \(2..4 hops\), randomized per-hop) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 158.4 Tm (delay \(120..650 ms\), and fixed-bucket packet padding \(1,024..262,144 B, trimmed on receipt\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 146.0 Tm (* Conservative union bound \(no heuristic multipliers\). Under independent uniform stem) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 134.8 Tm (selection across N nodes with k passively colluding relays \(p = k/N\) and stem length h:) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 122.4 Tm (* Exact first-hop capture probability: p_1 = k/N) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 110.0 Tm (* Conservative upper bound \(labeled UPPER_BOUND in AuditScreen\): UPPER_BOUND = 1 - \(1 - k/N\)^h) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 97.6 Tm (* Model tag: CONSERVATIVE_UPPER_BOUND: 1-\(1-k/N\)^h \(exact first-hop p1=k/N; mid-stem relay) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 86.4 Tm (cannot isolate origin alone\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 74.0 Tm (* Zero-IP Invites, Tor/I2P SOCKS5 & Hybrid-Network Degradation \(P1-7 & Item c\):) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 61.6 Tm (* P2pInviteCodec.encode\(...\) emits dtra-peer://<v3onion>.onion:<port>?rdv=... with zero raw IP) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 5 of 11) Tj ET
 endstream
 endobj
@@ -416,77 +419,76 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 14 0 R >>
 endobj
 16 0 obj
-<< /Length 8264 >>
+<< /Length 8537 >>
 stream
-q 0.800 0.850 0.880 RG 0.70 w 48.0 740.0 m 564.0 740.0 l S Q
-q 0.060 0.650 0.560 rg 48.0 718.5 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 721.5 Tm (7. RAM-Only Ephemeral PGP-Encrypted P2P Messaging \(FLAG_SECURE\)) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 710.0 m 564.0 710.0 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 698.5 Tm (Implemented in PgpMessageEngine.kt and MessagesScreen.kt:) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 681.0 Tm (1. Armored PQC PGP Envelopes: Plaintext CharArray converts to UTF-8 \(intermediate bytes zeroed) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 669.8 Tm (immediately\), signs DTRA-PGP-MSG-V1|... with ML-DSA-65, wraps in -----BEGIN DTRA PGP PRIVATE) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 658.6 Tm (MESSAGE-----, and seals with the recipient's ML-KEM-768 public key + AES-256-GCM.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 646.2 Tm (2. Volatile RAM-Only Buffers: Zero chat, message, or pgp_msg tables exist in Room SQLite v6) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 635.0 Tm (\(verified by EphemeralPgpChatTest\), and zero plaintext hits disk or SharedPreferences.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 622.6 Tm (3. Deterministic Destruction & OS Protection: TTL presets \(10s, 30s, 1m, 5m, 15m\), Burn on View) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 611.4 Tm (\(5s\), Erase Now, Wipe Thread, Panic Wipe All, remote P2P ChatWipeSignal, active \\u0000) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 600.2 Tm (CharArray zeroing on teardown, and WindowManager.LayoutParams.FLAG_SECURE on MessagesRoute.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 583.3 m 564.0 583.3 l S Q
-q 0.060 0.650 0.560 rg 48.0 561.8 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 564.8 Tm (8. DTRA Smart Contract Suite v2.1.0, One-Click Launch & 3-of-4 PQ) Tj ET
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 550.3 Tm (Threshold Reset) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 538.8 m 564.0 538.8 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 527.3 Tm (All five portable manifests in /contracts/ and executable Kotlin contracts in) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 515.8 Tm (app/src/main/java/com/example/dlt/contracts/ are synchronized at v2.1.0:) Tj ET
-q 0.950 0.980 0.980 rg 48.0 494.6 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 498.3 Tm (Contract  |  Address  |  Category  |  Verified v2.1.0 Capabilities) Tj ET
-q 0.950 0.980 0.980 rg 48.0 462.2 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 486.3 Tm (DtraProductMarketV1  |  0.0.1464649-MKT  |  Marketplace  |  Default-ON anonymous listings, per-) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 476.3 Tm (trade ephemeral listing keys, dynamic custom categories, FLAG_SECURE Product Image NFTs,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 466.3 Tm (canonical ML-LSAG v2 attestation proofs) Tj ET
-q 0.950 0.980 0.980 rg 48.0 430.2 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 454.3 Tm (DtraEscrowTrackFeedbackV1  |  0.0.1464649-ESC  |  Escrow  |  2-of-3 SHA3-256 HTLC lock, salted) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 444.3 Tm (SHA3-256 tracking commitments \(zero plaintext tracking\), *automatic tracking deletion on) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 434.3 Tm (positive feedback \(>= 4\)*, dispute hold \(< 4\), wipeEphemeralChat RAM signal, and timelock refund) Tj ET
-q 0.950 0.980 0.980 rg 48.0 398.2 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 422.3 Tm (DtraCsvSafethSwapV1  |  0.0.1464649-CSV  |  Data Swap  |  Real exported CSV only \(rejects) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 412.3 Tm (synthetic SAMPLE_ digests\), SHA3-256 PII redaction, anti-replay digest cache \(cleared on reset\),) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 402.3 Tm (SAFETH Cash minting) Tj ET
-q 0.950 0.980 0.980 rg 48.0 366.2 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 390.3 Tm (DtraWalletVaultV1  |  0.0.1464649-WLT  |  Treasury  |  Multi-token treasury \(SAFETH unlimited) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 380.3 Tm (mintable / $0.10, SFT 21M cap / $1.00, DTRA 10M cap / $10+ Oracle\), denomination bucket) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 370.3 Tm (metadata, Keystore-wrapped vault, view-key OFF, one-click genesis launch) Tj ET
-q 0.950 0.980 0.980 rg 48.0 334.2 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 358.3 Tm (DtraConfidentialPrivacyV1  |  0.0.1464649-ZKP  |  Privacy  |  verifyDagRingTransfer \(canonical) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 348.3 Tm (nullifier + RingType + SHA3 hash fallback + spent key-image cache\), verifyBucketConservation,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 338.3 Tm (verifyEphemeralPgpSession, verifyAnonymousSaleProof, executeHomomorphicBlindTransition) Tj ET
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 318.8 Tm (Admin One-Click Launch & 3-of-4 PQC Threshold Reset \(Item b\)) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 301.8 Tm (Inside Wallet -> Admin Control Wallet \(AdminTreasuryControlCard.kt, locked to) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 290.3 Tm (JoeTattooski@gmail.com\):) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 277.3 Tm (* One-Click Launch All 3 Tokens & 5 Smart Contracts \(admin_one_click_launch_all_button\)) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 266.1 Tm (launches SAFETH, SFT, and DTRA genesis supplies plus all 5 contracts onto the P2P DAG.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 253.7 Tm (* Individual Deploy Buttons launch tokens or deploy the 5 contracts independently.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 241.3 Tm (* Threshold Reset & Redeploy 5 SC \(3/4 PQ\) \(admin_reset_redeploy_contracts_button\) calls) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 230.1 Tm (DtraSmartContractEngine.resetAndRedeployAllContracts\(..., isMainnetMode = true\):) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 217.7 Tm (* Canonical message: DTRA-THRESHOLD-RESET-V1|round=<roundNumber>|reason=<reason>.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 205.3 Tm (* Verifies at least THRESHOLD_RESET_QUORUM = 3 distinct PQC validator signatures \(ML-DSA-65/87) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 194.1 Tm (/ SLH-DSA-128f\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 181.7 Tm (* Throws SecurityException on single-admin or < 3 signatures when isMainnetMode = true) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 170.5 Tm (\(single-admin bypass isMainnetMode = false is tagged DEV_ONLY_UNPROTECTED_RESET\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 158.1 Tm (* Upon verified quorum, clears spentKeyImages, seenDatasetDigests, committed tracking hashes,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 146.9 Tm (quarantined patterns, and threat counters \(threatScore = 5, currentNonce = 1\) and redeploys) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 135.7 Tm (all 5 v2.1.0 contracts on a fresh consensus round.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 118.8 m 564.0 118.8 l S Q
-q 0.060 0.650 0.560 rg 48.0 97.3 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 100.3 Tm (9. Tokenomics, Live Price Oracle, Admin Control Wallet & Default-ON) Tj ET
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 85.8 Tm (Privacy) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 74.3 m 564.0 74.3 l S Q
-q 0.950 0.980 0.980 rg 48.0 59.1 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 62.8 Tm (Asset  |  Identifier  |  Genesis Supply  |  Cap Policy  |  Oracle Valuation) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 740.0 Tm (address leakage.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 727.6 Tm (* DtraP2pMeshEngine.probeAndBindLocalOnionProxy\(\) probes 127.0.0.1:9050 \(Orbot/Tor\) and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 716.4 Tm (127.0.0.1:4447 \(I2P\) on startup; openOutboundSocket\(...\) routes .onion/.b32.i2p sockets via) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 705.2 Tm (java.net.Proxy\(Proxy.Type.SOCKS, ...\) using unresolved remote DNS when bound.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 692.8 Tm (* Hybrid-network graceful degradation: When no local proxy is reachable \(PENDING_TRANSPORT /) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 681.6 Tm (NO PROXY\), .onion/.b32.i2p dials fail cleanly per-call and are skipped while LAN and clear-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 670.4 Tm (net TCP peers continue syncing DAG consensus uninterrupted \(verified by unit test\). No) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 659.2 Tm (embedded Tor/I2P daemon is bundled inside the APK.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 642.3 m 564.0 642.3 l S Q
+q 0.060 0.650 0.560 rg 48.0 620.8 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 623.8 Tm (7. RAM-Only Ephemeral PGP-Encrypted P2P Messaging \(FLAG_SECURE\)) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 612.3 m 564.0 612.3 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 600.8 Tm (Implemented in PgpMessageEngine.kt and MessagesScreen.kt:) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 583.3 Tm (1. Armored PQC PGP Envelopes: Plaintext CharArray converts to UTF-8 \(intermediate bytes zeroed) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 572.1 Tm (immediately\), signs DTRA-PGP-MSG-V1|... with ML-DSA-65, wraps in -----BEGIN DTRA PGP PRIVATE) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 560.9 Tm (MESSAGE-----, and seals with the recipient's ML-KEM-768 public key + AES-256-GCM.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 548.5 Tm (2. Volatile RAM-Only Buffers: Zero chat, message, or pgp_msg tables exist in Room SQLite v6) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 537.3 Tm (\(verified by EphemeralPgpChatTest\), and zero plaintext hits disk or SharedPreferences.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 524.9 Tm (3. Deterministic Destruction & OS Protection: TTL presets \(10s, 30s, 1m, 5m, 15m\), Burn on View) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 513.7 Tm (\(5s\), Erase Now, Wipe Thread, Panic Wipe All, remote P2P ChatWipeSignal, active \\u0000) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 502.5 Tm (CharArray zeroing on teardown, and WindowManager.LayoutParams.FLAG_SECURE on MessagesRoute.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 485.6 m 564.0 485.6 l S Q
+q 0.060 0.650 0.560 rg 48.0 464.1 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 467.1 Tm (8. DTRA Smart Contract Suite v2.1.0, One-Click Launch & 3-of-4 PQ) Tj ET
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 452.6 Tm (Threshold Reset) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 441.1 m 564.0 441.1 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 429.6 Tm (All five portable manifests in /contracts/ and executable Kotlin contracts in) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 418.1 Tm (app/src/main/java/com/example/dlt/contracts/ are synchronized at v2.1.0:) Tj ET
+q 0.950 0.980 0.980 rg 48.0 396.9 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 400.6 Tm (Contract  |  Address  |  Category  |  Verified v2.1.0 Capabilities) Tj ET
+q 0.950 0.980 0.980 rg 48.0 364.5 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 388.6 Tm (DtraProductMarketV1  |  0.0.1464649-MKT  |  Marketplace  |  Default-ON anonymous listings, per-) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 378.6 Tm (trade ephemeral listing keys, dynamic custom categories, FLAG_SECURE Product Image NFTs,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 368.6 Tm (canonical ML-LSAG v2 attestation proofs) Tj ET
+q 0.950 0.980 0.980 rg 48.0 332.5 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 356.6 Tm (DtraEscrowTrackFeedbackV1  |  0.0.1464649-ESC  |  Escrow  |  2-of-3 SHA3-256 HTLC lock, salted) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 346.6 Tm (SHA3-256 tracking commitments \(zero plaintext tracking\), *automatic tracking deletion on) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 336.6 Tm (positive feedback \(>= 4\)*, dispute hold \(< 4\), wipeEphemeralChat RAM signal, and timelock refund) Tj ET
+q 0.950 0.980 0.980 rg 48.0 300.5 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 324.6 Tm (DtraCsvSafethSwapV1  |  0.0.1464649-CSV  |  Data Swap  |  Real exported CSV only \(rejects) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 314.6 Tm (synthetic SAMPLE_ digests\), SHA3-256 PII redaction, anti-replay digest cache \(cleared on reset\),) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 304.6 Tm (SAFETH Cash minting) Tj ET
+q 0.950 0.980 0.980 rg 48.0 268.5 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 292.6 Tm (DtraWalletVaultV1  |  0.0.1464649-WLT  |  Treasury  |  Multi-token treasury \(SAFETH unlimited) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 282.6 Tm (mintable / $0.10, SFT 21M cap / $1.00, DTRA 10M cap / $10+ Oracle\), denomination bucket) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 272.6 Tm (metadata, Keystore-wrapped vault, view-key OFF, one-click genesis launch) Tj ET
+q 0.950 0.980 0.980 rg 48.0 236.5 516.0 32.6 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 260.6 Tm (DtraConfidentialPrivacyV1  |  0.0.1464649-ZKP  |  Privacy  |  verifyDagRingTransfer \(canonical) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 250.6 Tm (nullifier + RingType + SHA3 hash fallback + spent key-image cache\), verifyBucketConservation,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 240.6 Tm (verifyEphemeralPgpSession, verifyAnonymousSaleProof, executeHomomorphicBlindTransition) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 221.1 Tm (Admin One-Click Launch & 3-of-4 PQC Threshold Reset \(Item b\)) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 204.1 Tm (Inside Wallet -> Admin Control Wallet \(AdminTreasuryControlCard.kt, locked to) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 192.6 Tm (JoeTattooski@gmail.com\):) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 179.6 Tm (* One-Click Launch All 3 Tokens & 5 Smart Contracts \(admin_one_click_launch_all_button\)) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 168.4 Tm (launches SAFETH, SFT, and DTRA genesis supplies plus all 5 contracts onto the P2P DAG.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 156.0 Tm (* Individual Deploy Buttons launch tokens or deploy the 5 contracts independently.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 143.6 Tm (* Threshold Reset & Redeploy 5 SC \(3/4 Devices\) \(admin_reset_redeploy_contracts_button\) calls) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 132.4 Tm (DtraSmartContractEngine.resetAndRedeployAllContracts\(..., isMainnetMode = true\):) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 120.0 Tm (* Canonical message: DTRA-THRESHOLD-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 108.8 Tm (RESET-V2|round=<roundNumber>|reason=<reason>|peer=<devicePeerId>.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 96.4 Tm (* Cross-device identity deduplication: Every phone runs four local validators \(alpha, beta,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 85.2 Tm (gamma, delta\). resolveDevicePeerId\(node\) binds each vote to its ownerUid / "local-device" so) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 74.0 Tm (four local validators on one phone count as ONE device vote.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 61.6 Tm (* Throws SecurityException on mainnet for single-admin \(0 sigs\), 2-of-4 distinct devices,) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 6 of 11) Tj ET
 endstream
 endobj
@@ -494,83 +496,78 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 16 0 R >>
 endobj
 18 0 obj
-<< /Length 8545 >>
+<< /Length 7981 >>
 stream
-q 0.950 0.980 0.980 rg 48.0 726.1 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 740.0 Tm (Safeth Cash \(SAFETH\)  |  0.0.1464649  |  3,140,000,000  |  Admin Mintable) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 730.0 Tm (\(JoeTattooski@gmail.com\)  |  $0.10 USD \(Pegged\)) Tj ET
-q 0.950 0.980 0.980 rg 48.0 704.1 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 718.0 Tm (Safeth Token \(SFT\)  |  DtraWalletVaultV1  |  21,000,000  |  Hard Cap \(Non-Mintable\)  |  $1.00) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 708.0 Tm (USD \(Fixed\)) Tj ET
-q 0.950 0.980 0.980 rg 48.0 682.1 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 696.0 Tm (DTRA Token \(DTRA\)  |  DtraWalletVaultV1  |  10,000,000  |  Hard Cap \(Non-Mintable\)  |  $10.00) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 686.0 Tm (USD Base \($1.00-$100.00 Dynamic\)) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 669.5 Tm (* Every fee-eligible record routes 0.0005 SAFETH to TEAM_RESERVE_ADDRESS \(dtra-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 658.3 Tm (pq1safeth0005team\) using integer arithmetic \(BigInteger / Long\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 645.9 Tm (* DtraPriceOracle deterministically computes dynamic DTRA pricing from TREASURY_SEND,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 634.7 Tm (TOKEN_TRANSFER, and marketplace/escrow velocity across identical peer ledger states.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 622.3 Tm (* isPrivacyDefaultOn = true persists locally, attaching ML-LSAG v2 ring proofs, stealth) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 611.1 Tm (envelopes, and rotating dtra-pq1... outgoing tags unless explicitly toggled off.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 598.7 Tm (* Incoming transfers trigger deposit banners \(DepositNotificationHelper\) and cash-register) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 587.5 Tm (audio alerts \(CashRegisterSoundPlayer\).) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 570.6 m 564.0 570.6 l S Q
-q 0.060 0.650 0.560 rg 48.0 549.1 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 552.1 Tm (10. Real CSV-to-SAFETH Data Contribution & Direct Token Purchase Rails) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 540.6 m 564.0 540.6 l S Q
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 529.1 Tm (* Real CSV Only \(UploadScreen.kt, CsvDataProcessor.kt\): Sample-data shortcuts are removed.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 517.9 Tm (Users pick genuine exported CSVs \(Amazon, eBay, Temu, Facebook\) via Android's zero-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 506.7 Tm (permission document picker. PII columns are hashed on device to sha3:<10-hex-chars>,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 495.5 Tm (awarding \(rowCount  1,250\) + \(max\(1, dataBytes / 128\)  10\) micro-SAFETH.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 483.1 Tm (* Purchase Rails \(BuyTokensCard.kt, TokenPurchaseManager.kt\): Live oracle quotes across Cash) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 471.9 Tm (App \(Safeth\), BTC, HBAR, ETH, and MoonPay card checkout.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 455.0 m 564.0 455.0 l S Q
-q 0.060 0.650 0.560 rg 48.0 433.5 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 436.5 Tm (11. Anonymous Marketplace, Ephemeral Trade Keys & Protected Image NFTs) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 425.0 m 564.0 425.0 l S Q
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 413.5 Tm (* Dropdown Category Filter & Custom Categories \(MarketEscrowScreen.kt\): Compact Material 3) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 402.3 Tm (dropdowns allow filtering or adding custom categories on the fly across peers.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 389.9 Tm (* Per-Trade Ephemeral Listing Identities \(P2-9\): When isAnonymous = true \(default ON\),) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 378.7 Tm (DltRepository generates a fresh ephemeral PGP keypair per listing and masks the seller with) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 367.5 Tm (anonymousZkSellerAddress\(itemId\) plus an ephemeralListingKeyId.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 355.1 Tm (* Protected Image NFTs \(ImageNftVault.kt, ProtectedImageNftDialog.kt\): Stored in app-private) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 343.9 Tm (filesDir/nft_images/, blurred \(14px pixelation shield\) on cards, and displayed full) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 332.7 Tm (resolution only under WindowManager.LayoutParams.FLAG_SECURE.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 315.8 m 564.0 315.8 l S Q
-q 0.060 0.650 0.560 rg 48.0 294.3 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 297.3 Tm (12. Tracking-Shielded PGP + HTLC Escrow with Auto-Delete on Positive) Tj ET
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 282.8 Tm (Feedback) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 271.3 m 564.0 271.3 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 259.8 Tm (Every trade runs a 2-of-3 Hash Time-Locked Contract \(HTLC\) governed by PgpEscrowEngine.kt,) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 248.3 Tm (DtraEscrowFeedbackContract.kt, and DltRepository.kt:) Tj ET
-q 0.940 0.960 0.970 rg 48.0 224.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 226.8 Tm ([AVAILABLE] --\(Buyer locks SAFETH + SHA3-256 hashLock\)--> [FUNDED_LOCKED]) Tj ET
-q 0.940 0.960 0.970 rg 48.0 214.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 216.8 Tm (     ^                                                          |    \\) Tj ET
-q 0.940 0.960 0.970 rg 48.0 204.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 206.8 Tm (     +---\(Timelock Refund -> [REFUNDED]\)------------------------+     \\ \(Seller commits salted) Tj ET
-q 0.940 0.960 0.970 rg 48.0 194.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 196.8 Tm (                                                                |      SHA3-256 tracking_hash;) Tj ET
-q 0.940 0.960 0.970 rg 48.0 184.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 186.8 Tm ([RELEASED_SETTLED] <--\(Buyer 4-5* + Armored ML-DSA-65 PGP       v      no plaintext on chain/P2) Tj ET
-q 0.940 0.960 0.970 rg 48.0 174.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 176.8 Tm (  * Listing -> SOLD    + HTLC Preimage reveal\)         [DELIVERED_AWAITING_PGP]) Tj ET
-q 0.940 0.960 0.970 rg 48.0 164.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 166.8 Tm (  * NFT -> Buyer                                                |) Tj ET
-q 0.940 0.960 0.970 rg 48.0 154.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 156.8 Tm (   ALL TRACKING AUTO-DELETED                          \(Buyer 1-3 negative\)) Tj ET
-q 0.940 0.960 0.970 rg 48.0 144.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 146.8 Tm (    \(Room + Contract + P2P + Ledger\)                            v) Tj ET
-q 0.940 0.960 0.970 rg 48.0 134.3 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 136.8 Tm (                                                           [DISPUTED] \(Tracking & funds held\)) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 118.3 Tm (Upon positive feedback \(isPositive = true, 4-5* + verified ML-DSA-65 PGP approval\):) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 105.3 Tm (1. Local Room Escrow Row: trackingCarrier = "", trackingNumber = "", trackingStatus =) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 94.1 Tm ("DELETED_ON_POSITIVE_FEEDBACK", deliveredAtMillis = 0L.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 81.7 Tm (2. Smart Contract Runtime Cache: DtraEscrowFeedbackContract removes escrowId from) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 70.5 Tm (committedTrackingHashes and returns TRACKING_DELETED \(disputes retain tracking\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 740.0 Tm (4-of-4 from a single device, or spoofed devicePeerId values mismatched against the validator) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 728.8 Tm (registry. Single-device bypass \(isMainnetMode = false\) is tagged DEV_ONLY_UNPROTECTED_RESET.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 716.4 Tm (* Upon verified 3-of-4 distinct-device quorum, clears spentKeyImages, seenDatasetDigests,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 705.2 Tm (committed tracking hashes, quarantined patterns, and threat counters \(threatScore = 5,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 694.0 Tm (currentNonce = 1\) and redeploys all 5 v2.1.0 contracts on a fresh consensus round.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 677.1 m 564.0 677.1 l S Q
+q 0.060 0.650 0.560 rg 48.0 655.6 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 658.6 Tm (9. Tokenomics, Live Price Oracle, Admin Control Wallet & Default-ON) Tj ET
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 644.1 Tm (Privacy) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 632.6 m 564.0 632.6 l S Q
+q 0.950 0.980 0.980 rg 48.0 617.4 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 621.1 Tm (Asset  |  Identifier  |  Genesis Supply  |  Cap Policy  |  Oracle Valuation) Tj ET
+q 0.950 0.980 0.980 rg 48.0 595.2 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 609.1 Tm (Safeth Cash \(SAFETH\)  |  0.0.1464649  |  3,140,000,000  |  Admin Mintable) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 599.1 Tm (\(JoeTattooski@gmail.com\)  |  $0.10 USD \(Pegged\)) Tj ET
+q 0.950 0.980 0.980 rg 48.0 573.2 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 587.1 Tm (Safeth Token \(SFT\)  |  DtraWalletVaultV1  |  21,000,000  |  Hard Cap \(Non-Mintable\)  |  $1.00) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 577.1 Tm (USD \(Fixed\)) Tj ET
+q 0.950 0.980 0.980 rg 48.0 551.2 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 565.1 Tm (DTRA Token \(DTRA\)  |  DtraWalletVaultV1  |  10,000,000  |  Hard Cap \(Non-Mintable\)  |  $10.00) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 555.1 Tm (USD Base \($1.00-$100.00 Dynamic\)) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 538.6 Tm (* Every fee-eligible record routes 0.0005 SAFETH to TEAM_RESERVE_ADDRESS \(dtra-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 527.4 Tm (pq1safeth0005team\) using integer arithmetic \(BigInteger / Long\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 515.0 Tm (* DtraPriceOracle deterministically computes dynamic DTRA pricing from TREASURY_SEND,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 503.8 Tm (TOKEN_TRANSFER, and marketplace/escrow velocity across identical peer ledger states.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 491.4 Tm (* isPrivacyDefaultOn = true persists locally, attaching ML-LSAG v2 ring proofs, stealth) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 480.2 Tm (envelopes, and rotating dtra-pq1... outgoing tags unless explicitly toggled off.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 467.8 Tm (* Incoming transfers trigger deposit banners \(DepositNotificationHelper\) and cash-register) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 456.6 Tm (audio alerts \(CashRegisterSoundPlayer\).) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 439.7 m 564.0 439.7 l S Q
+q 0.060 0.650 0.560 rg 48.0 418.2 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 421.2 Tm (10. Real CSV-to-SAFETH Data Contribution & Direct Token Purchase Rails) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 409.7 m 564.0 409.7 l S Q
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 398.2 Tm (* Real CSV Only \(UploadScreen.kt, CsvDataProcessor.kt\): Sample-data shortcuts are removed.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 387.0 Tm (Users pick genuine exported CSVs \(Amazon, eBay, Temu, Facebook\) via Android's zero-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 375.8 Tm (permission document picker. PII columns are hashed on device to sha3:<10-hex-chars>,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 364.6 Tm (awarding \(rowCount  1,250\) + \(max\(1, dataBytes / 128\)  10\) micro-SAFETH.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 352.2 Tm (* Purchase Rails \(BuyTokensCard.kt, TokenPurchaseManager.kt\): Live oracle quotes across Cash) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 341.0 Tm (App \(Safeth\), BTC, HBAR, ETH, and MoonPay card checkout.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 324.1 m 564.0 324.1 l S Q
+q 0.060 0.650 0.560 rg 48.0 302.6 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 305.6 Tm (11. Anonymous Marketplace, Ephemeral Trade Keys & Protected Image NFTs) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 294.1 m 564.0 294.1 l S Q
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 282.6 Tm (* Dropdown Category Filter & Custom Categories \(MarketEscrowScreen.kt\): Compact Material 3) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 271.4 Tm (dropdowns allow filtering or adding custom categories on the fly across peers.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 259.0 Tm (* Per-Trade Ephemeral Listing Identities \(P2-9\): When isAnonymous = true \(default ON\),) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 247.8 Tm (DltRepository generates a fresh ephemeral PGP keypair per listing and masks the seller with) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 236.6 Tm (anonymousZkSellerAddress\(itemId\) plus an ephemeralListingKeyId.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 224.2 Tm (* Protected Image NFTs \(ImageNftVault.kt, ProtectedImageNftDialog.kt\): Stored in app-private) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 213.0 Tm (filesDir/nft_images/, blurred \(14px pixelation shield\) on cards, and displayed full) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 201.8 Tm (resolution only under WindowManager.LayoutParams.FLAG_SECURE.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 184.9 m 564.0 184.9 l S Q
+q 0.060 0.650 0.560 rg 48.0 163.4 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 166.4 Tm (12. Tracking-Shielded PGP + HTLC Escrow with Auto-Delete on Positive) Tj ET
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 151.9 Tm (Feedback) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 140.4 m 564.0 140.4 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 128.9 Tm (Every trade runs a 2-of-3 Hash Time-Locked Contract \(HTLC\) governed by PgpEscrowEngine.kt,) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 117.4 Tm (DtraEscrowFeedbackContract.kt, and DltRepository.kt:) Tj ET
+q 0.940 0.960 0.970 rg 48.0 93.4 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 95.9 Tm ([AVAILABLE] --\(Buyer locks SAFETH + SHA3-256 hashLock\)--> [FUNDED_LOCKED]) Tj ET
+q 0.940 0.960 0.970 rg 48.0 83.4 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 85.9 Tm (     ^                                                          |    \\) Tj ET
+q 0.940 0.960 0.970 rg 48.0 73.4 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 75.9 Tm (     +---\(Timelock Refund -> [REFUNDED]\)------------------------+     \\ \(Seller commits salted) Tj ET
+q 0.940 0.960 0.970 rg 48.0 63.4 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 65.9 Tm (                                                                |      SHA3-256 tracking_hash;) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 7 of 11) Tj ET
 endstream
 endobj
@@ -578,88 +575,94 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 18 0 R >>
 endobj
 20 0 obj
-<< /Length 8888 >>
+<< /Length 9514 >>
 stream
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 740.0 Tm (3. Ledger Tracking Records: Pending unsealed ESCROW_TRACKING records \(blockIndex = -1\) are) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 728.8 Tm (deleted directly; sealed ESCROW_TRACKING records \(blockIndex >= 0\) are purged) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 717.6 Tm (\(carrier=;tracking_hash=;status=DELETED_ON_POSITIVE_FEEDBACK, sanitizedColumns = "",) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 706.4 Tm (encryptedPayload = null\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 694.0 Tm (4. Authorized Audit Integrity: DltConsensusEngine.auditChain\(...\) validates purged tracking) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 682.8 Tm (records only when backed by a signed ESCROW_RELEASE record containing) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 671.6 Tm (tracking=DELETED_ON_POSITIVE_FEEDBACK.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 659.2 Tm (5. P2P Wire Propagation: P2pEscrowDto.fromDomain\(...\) strips all tracking fields on) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 648.0 Tm (RELEASED_SETTLED escrows, and receiving peers call purgeEscrowTrackingRecords\(escDto.id\) on) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 636.8 Tm (snapshot merge.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 619.9 m 564.0 619.9 l S Q
-q 0.060 0.650 0.560 rg 48.0 598.4 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 601.4 Tm (13. Live 10-Point Monero Parity Gate & Honest Comparative Analysis) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 589.9 m 564.0 589.9 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 578.4 Tm (Exact runtime mapping from MoneroParityGate.evaluate\(...\) in DagPrivacyPrimitives.kt:) Tj ET
-q 0.950 0.980 0.980 rg 48.0 557.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 560.9 Tm (#  |  Gate Criterion  |  Status on Fresh Genesis Node  |  Upgrade Condition / Notes) Tj ET
-q 0.950 0.980 0.980 rg 48.0 535.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 548.9 Tm (1  |  Canonical per-coin nullifier  |  PASS  |  Recomputed & globally deduplicated; user nonce) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 538.9 Tm (cannot evade double-spend) Tj ET
-q 0.950 0.980 0.980 rg 48.0 513.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 526.9 Tm (2  |  Separated spend vs attestation rings  |  TESTNET_SPEC  |  Spend rings use ledger outputs) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 516.9 Tm (only \(16 min / 32 target\); becomes PASS once gammaSampleCount >= 500 via GammaCalibrationTool) Tj ET
-q 0.950 0.980 0.980 rg 48.0 491.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 504.9 Tm (3  |  Amount privacy \(buckets -> lattice RP\)  |  TESTNET_SPEC  |  Discrete bucket conservation) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 494.9 Tm (LIVE; ML-LWE commitment + range proof in testnet spec) Tj ET
-q 0.950 0.980 0.980 rg 48.0 469.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 482.9 Tm (4  |  Live anonymity pool threshold  |  PENDING_POOL  |  Amber bootstrapping banner until >=) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 472.9 Tm (2,000 eligible ledger outputs exist) Tj ET
-q 0.950 0.980 0.980 rg 48.0 447.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 460.9 Tm (5  |  Derived adversary bound & eclipse guard  |  PENDING_POOL  |  Exact epsilon <= 1 - \(1 -) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 450.9 Tm (k/N\)^h \(p1 = k/N\); PASS when >= 4 /24 subnets connected) Tj ET
-q 0.950 0.980 0.980 rg 48.0 425.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 438.9 Tm (6  |  Tor/I2P SOCKS5 transport binding  |  PENDING_TRANSPORT \(NO PROXY\)  |  Zero-IP .onion) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 428.9 Tm (invites LIVE; PASS when local Orbot :9050 or I2P :4447 SOCKS5 proxy is bound) Tj ET
-q 0.950 0.980 0.980 rg 48.0 403.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 416.9 Tm (7  |  Salted tracking + auto-delete on positive feedback  |  PASS  |  Plaintext tracking never) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 406.9 Tm (enters ledger/P2P; auto-deleted upon positive feedback) Tj ET
-q 0.950 0.980 0.980 rg 48.0 381.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 394.9 Tm (8  |  Per-trade ephemeral marketplace keys  |  PASS  |  Fresh ephemeral keypair per anonymous) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 384.9 Tm (listing; long-term peer IDs stripped) Tj ET
-q 0.950 0.980 0.980 rg 48.0 348.8 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 372.9 Tm (9  |  External cryptanalysis & audit packet  |  EXTERNAL_AUDIT \(AUDIT NEEDED\)  |  DTRA-HASH-) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 362.9 Tm (RING-FALLBACK-SHA3-V1 active; submission packet in docs/EXTERNAL_AUDIT_PACKET.md awaits third-) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 352.9 Tm (party reviewer) Tj ET
-q 0.950 0.980 0.980 rg 48.0 316.8 516.0 32.6 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 340.9 Tm (10  |  Keystore vault, 3/4 reset quorum & view-key OFF  |  PASS \(when Keystore/TEE & OFF\)  |) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 330.9 Tm (AES-256-GCM vault \(confirmed TEE Keystore on hardware\), 3/4 PQ reset quorum on mainnet, view-key) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 320.9 Tm (OFF) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 304.4 m 564.0 304.4 l S Q
-q 0.060 0.650 0.560 rg 48.0 282.9 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 285.9 Tm (14. Mobile Performance, Cross-Platform Builds & Verified Test Results) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 274.4 m 564.0 274.4 l S Q
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 259.9 Tm (14.1 PQC Algorithm Benchmarks \(BouncyCastle 1.80, Robolectric SDK 36\)) Tj ET
-q 0.950 0.980 0.980 rg 48.0 229.0 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 242.9 Tm (Algorithm  |  Standard  |  PQ Safe  |  Public Key  |  Sig / CT  |  KeyGen \(ms\)  |  Sign / Encap) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 232.9 Tm (\(ms\)  |  Verify / Decap \(ms\)) Tj ET
-q 0.950 0.980 0.980 rg 48.0 217.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 220.9 Tm (ECDSA P-256 \(Baseline only\)  |  FIPS 186-4  |  No  |  91 B  |  71 B  |  6.61  |  2.45  |  0.12) Tj ET
-q 0.950 0.980 0.980 rg 48.0 205.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 208.9 Tm (ML-DSA-44  |  FIPS 204  |  Yes  |  1,312 B  |  2,420 B  |  0.22  |  3.55  |  0.75) Tj ET
-q 0.950 0.980 0.980 rg 48.0 193.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 196.9 Tm (ML-DSA-65 \(Primary\)  |  FIPS 204  |  Yes  |  1,952 B  |  3,309 B  |  0.34  |  1.47  |  0.96) Tj ET
-q 0.950 0.980 0.980 rg 48.0 181.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 184.9 Tm (ML-DSA-87 \(Arbitrator\)  |  FIPS 204  |  Yes  |  2,592 B  |  4,627 B  |  0.61  |  3.15  |  1.23) Tj ET
-q 0.950 0.980 0.980 rg 48.0 169.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 172.9 Tm (ML-KEM-768 \(KEM\)  |  FIPS 203  |  Yes  |  1,184 B  |  1,088 B  |  0.24  |  0.21  |  0.38) Tj ET
-q 0.950 0.980 0.980 rg 48.0 157.2 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 160.9 Tm (SLH-DSA-128f \(Backup\)  |  FIPS 205  |  Yes  |  32 B  |  17,088 B  |  3.37  |  93.59  |  4.25) Tj ET
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 141.4 Tm (14.2 Cross-Platform Reproducible Builds & CI) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 124.4 Tm (* Android / Linux / macOS \(./build-android.sh\): Restores debug.keystore, runs) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 113.2 Tm (:app:testDebugUnitTest :app:assembleDebug --no-daemon, outputs .build-outputs/app-debug.apk.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 100.8 Tm (* Windows \(build-windows.bat\): PowerShell keystore restoration + gradlew.bat) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 89.6 Tm (:app:testDebugUnitTest :app:assembleDebug --no-daemon.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 77.2 Tm (* GitHub Actions \(.github/workflows/build.yml\): Dual-runner CI \(ubuntu-latest + windows-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 66.0 Tm (latest\).) Tj ET
+q 0.940 0.960 0.970 rg 48.0 737.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 740.0 Tm ([RELEASED_SETTLED] <--\(Buyer 4-5* + Armored ML-DSA-65 PGP       v      no plaintext on chain/P2) Tj ET
+q 0.940 0.960 0.970 rg 48.0 727.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 730.0 Tm (  * Listing -> SOLD    + HTLC Preimage reveal\)         [DELIVERED_AWAITING_PGP]) Tj ET
+q 0.940 0.960 0.970 rg 48.0 717.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 720.0 Tm (  * NFT -> Buyer                                                |) Tj ET
+q 0.940 0.960 0.970 rg 48.0 707.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 710.0 Tm (   ALL TRACKING AUTO-DELETED                          \(Buyer 1-3 negative\)) Tj ET
+q 0.940 0.960 0.970 rg 48.0 697.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 700.0 Tm (    \(Room + Contract + P2P + Ledger\)                            v) Tj ET
+q 0.940 0.960 0.970 rg 48.0 687.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 690.0 Tm (                                                           [DISPUTED] \(Tracking & funds held\)) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 671.5 Tm (Upon positive feedback \(isPositive = true, 4-5* + verified ML-DSA-65 PGP approval\):) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 658.5 Tm (1. Local Room Escrow Row: trackingCarrier = "", trackingNumber = "", trackingStatus =) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 647.3 Tm ("DELETED_ON_POSITIVE_FEEDBACK", deliveredAtMillis = 0L.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 634.9 Tm (2. Smart Contract Runtime Cache: DtraEscrowFeedbackContract removes escrowId from) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 623.7 Tm (committedTrackingHashes and returns TRACKING_DELETED \(disputes retain tracking\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 611.3 Tm (3. Ledger Tracking Records: Pending unsealed ESCROW_TRACKING records \(blockIndex = -1\) are) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 600.1 Tm (deleted directly; sealed ESCROW_TRACKING records \(blockIndex >= 0\) are purged) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 588.9 Tm (\(carrier=;tracking_hash=;status=DELETED_ON_POSITIVE_FEEDBACK, sanitizedColumns = "",) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 577.7 Tm (encryptedPayload = null\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 565.3 Tm (4. Authorized Audit Integrity: DltConsensusEngine.auditChain\(...\) validates purged tracking) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 554.1 Tm (records only when backed by a signed ESCROW_RELEASE record containing) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 542.9 Tm (tracking=DELETED_ON_POSITIVE_FEEDBACK.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 530.5 Tm (5. P2P Wire Propagation: P2pEscrowDto.fromDomain\(...\) strips all tracking fields on) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 519.3 Tm (RELEASED_SETTLED escrows, and receiving peers call purgeEscrowTrackingRecords\(escDto.id\) on) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 508.1 Tm (snapshot merge.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 491.2 m 564.0 491.2 l S Q
+q 0.060 0.650 0.560 rg 48.0 469.7 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 472.7 Tm (13. Live 10-Point Monero Parity Gate & Honest Comparative Analysis) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 461.2 m 564.0 461.2 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 449.7 Tm (Exact runtime mapping from MoneroParityGate.evaluate\(...\) in DagPrivacyPrimitives.kt:) Tj ET
+q 0.950 0.980 0.980 rg 48.0 428.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 432.2 Tm (#  |  Gate Criterion  |  Status on Fresh Genesis Node  |  Upgrade Condition / Notes) Tj ET
+q 0.950 0.980 0.980 rg 48.0 406.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 420.2 Tm (1  |  Canonical per-coin nullifier  |  PASS  |  Recomputed & globally deduplicated; user nonce) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 410.2 Tm (cannot evade double-spend) Tj ET
+q 0.950 0.980 0.980 rg 48.0 384.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 398.2 Tm (2  |  Separated spend vs attestation rings  |  TESTNET_SPEC  |  Ledger outputs only \(16 min / 32) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 388.2 Tm (target\); 500 global / 200 per-bucket calibration gates in GammaCalibrationTool) Tj ET
+q 0.950 0.980 0.980 rg 48.0 362.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 376.2 Tm (3  |  Amount privacy \(buckets -> lattice RP\)  |  TESTNET_SPEC  |  Discrete bucket conservation) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 366.2 Tm (LIVE \(pools are per-bucket\); ML-LWE commitment + range proof in testnet spec) Tj ET
+q 0.950 0.980 0.980 rg 48.0 340.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 354.2 Tm (4  |  Live anonymity pool threshold  |  PENDING_POOL  |  Amber bootstrapping banner until >=) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 344.2 Tm (2,000 eligible outputs per asset/bucket) Tj ET
+q 0.950 0.980 0.980 rg 48.0 318.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 332.2 Tm (5  |  Conservative adversary UPPER_BOUND & eclipse guard  |  PENDING_POOL  |  UPPER_BOUND <= 1 -) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 322.2 Tm (\(1 - k/N\)^h \(p1 = k/N\); PASS when >= 4 /24 subnets connected) Tj ET
+q 0.950 0.980 0.980 rg 48.0 296.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 310.2 Tm (6  |  Tor/I2P SOCKS5 transport binding  |  PENDING_TRANSPORT \(NO PROXY\)  |  Zero-IP .onion) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 300.2 Tm (invites LIVE; hybrid LAN/clear-net continues when proxy unbound) Tj ET
+q 0.950 0.980 0.980 rg 48.0 274.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 288.2 Tm (7  |  Salted tracking + auto-delete on positive feedback  |  PASS  |  Plaintext tracking never) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 278.2 Tm (enters ledger/P2P; auto-deleted upon positive feedback) Tj ET
+q 0.950 0.980 0.980 rg 48.0 252.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 266.2 Tm (8  |  Per-trade ephemeral marketplace keys  |  PASS  |  Fresh ephemeral keypair per anonymous) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 256.2 Tm (listing; long-term peer IDs stripped) Tj ET
+q 0.950 0.980 0.980 rg 48.0 230.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 244.2 Tm (9  |  External cryptanalysis & audit submission  |  EXTERNAL_AUDIT \(AUDIT NEEDED\)  |) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 234.2 Tm (docs/EXTERNAL_AUDIT_PACKET.md PREPARED -- NOT YET SUBMITTED \(receipt required for IN_AUDIT\)) Tj ET
+q 0.950 0.980 0.980 rg 48.0 208.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 222.2 Tm (10  |  Keystore vault, cross-device 3/4 quorum & view-key OFF  |  PASS \(when Keystore/TEE & OFF\)) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 212.2 Tm (|  AES-256-GCM vault, cross-device 3/4 reset quorum \(local 4 = 1 device\), view-key OFF) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 195.7 m 564.0 195.7 l S Q
+q 0.060 0.650 0.560 rg 48.0 174.2 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 177.2 Tm (14. Mobile Performance, Cross-Platform Builds & Verified Test Results) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 165.7 m 564.0 165.7 l S Q
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 151.2 Tm (14.1 PQC Algorithm Benchmarks \(BouncyCastle 1.80, Robolectric SDK 36\)) Tj ET
+q 0.950 0.980 0.980 rg 48.0 120.3 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 134.2 Tm (Algorithm  |  Standard  |  PQ Safe  |  Public Key  |  Sig / CT  |  KeyGen \(ms\)  |  Sign / Encap) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 124.2 Tm (\(ms\)  |  Verify / Decap \(ms\)) Tj ET
+q 0.950 0.980 0.980 rg 48.0 108.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 112.2 Tm (ECDSA P-256 \(Baseline only\)  |  FIPS 186-4  |  No  |  91 B  |  71 B  |  6.61  |  2.45  |  0.12) Tj ET
+q 0.950 0.980 0.980 rg 48.0 96.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 100.2 Tm (ML-DSA-44  |  FIPS 204  |  Yes  |  1,312 B  |  2,420 B  |  0.22  |  3.55  |  0.75) Tj ET
+q 0.950 0.980 0.980 rg 48.0 84.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 88.2 Tm (ML-DSA-65 \(Primary\)  |  FIPS 204  |  Yes  |  1,952 B  |  3,309 B  |  0.34  |  1.47  |  0.96) Tj ET
+q 0.950 0.980 0.980 rg 48.0 72.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 76.2 Tm (ML-DSA-87 \(Arbitrator\)  |  FIPS 204  |  Yes  |  2,592 B  |  4,627 B  |  0.61  |  3.15  |  1.23) Tj ET
+q 0.950 0.980 0.980 rg 48.0 60.5 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 64.2 Tm (ML-KEM-768 \(KEM\)  |  FIPS 203  |  Yes  |  1,184 B  |  1,088 B  |  0.24  |  0.21  |  0.38) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 8 of 11) Tj ET
 endstream
 endobj
@@ -667,116 +670,101 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 20 0 R >>
 endobj
 22 0 obj
-<< /Length 10795 >>
+<< /Length 9594 >>
 stream
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 737.0 Tm (14.3 Verified Automated Test Suite Breakdown \(60 / 60 Passed, 0 Failed, 0) Tj ET
-BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 724.5 Tm (Errors, 0 Skipped\)) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 707.5 Tm (Verified directly from app/build/test-results/testDebugUnitTest/TEST-*.xml on December 19,) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 696.0 Tm (2026:) Tj ET
-q 0.950 0.980 0.980 rg 48.0 674.8 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 678.5 Tm (Test Suite  |  Tests  |  Passed  |  Runtime  |  Coverage Summary) Tj ET
-q 0.950 0.980 0.980 rg 48.0 652.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 666.5 Tm (DagRingSignatureTest  |  1  |  1  |  5.513 s  |  >= 16 decoy ring, canonical nullifier) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 656.5 Tm (invariance, ML-LSAG v2 sign/verify, Key Image double-spend check, ML-KEM-768 stealth scan) Tj ET
-q 0.950 0.980 0.980 rg 48.0 600.0 516.0 53.0 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 644.5 Tm (PrivacyHardeningP0ToP3Test  |  8  |  8  |  0.549 s  |  Spoofed nonce & hash fallback rejection,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 634.5 Tm (gamma replay determinism, bucket conservation, exact derived epsilon bound, onion invites,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 624.5 Tm (tracking commitment & auto-delete on positive feedback, GammaCalibrationTool \(<500 vs >=500\),) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 614.5 Tm (PENDING_TRANSPORT vs PASS, 3/4 PQ threshold reset quorum \(rejects 1/4 & 2/4; allows 3/4; tags) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 604.5 Tm (dev-only\)) Tj ET
-q 0.950 0.980 0.980 rg 48.0 578.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 592.5 Tm (SmartContractV2AndOneClickLaunchTest  |  6  |  6  |  0.749 s  |  All 5 v2.1.0 contracts, one-) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 582.5 Tm (click launch, anonymous market listings, optional ring proof rejection) Tj ET
-q 0.950 0.980 0.980 rg 48.0 556.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 570.5 Tm (EphemeralPgpChatTest  |  3  |  3  |  0.230 s  |  ML-KEM-768 + ML-DSA-65 PGP seal/open, TTL) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 560.5 Tm (expiry, CharArray zero-fill, zero Room chat tables, live TCP chat + ChatWipeSignal) Tj ET
-q 0.950 0.980 0.980 rg 48.0 534.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 548.5 Tm (P2pMeshTest  |  1  |  1  |  1.562 s  |  .onion invite URI \(no raw IP leak\), LAN rendezvous,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 538.5 Tm (dual-peer loopback TCP handshake & Dandelion++ Room sync) Tj ET
-q 0.950 0.980 0.980 rg 48.0 512.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 526.5 Tm (PlatformStressTest  |  5  |  5  |  15.478 s  |  16-node cluster, 24 KEM handshakes, 70 burst) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 516.5 Tm (calls, 20 exploit waves, 20-round/100-record audit, E2E ZK listing & escrow) Tj ET
-q 0.950 0.980 0.980 rg 48.0 490.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 504.5 Tm (DltQuantumTest  |  7  |  7  |  2.880 s  |  ML-DSA, SLH-DSA, ML-KEM-768, CSV PII redaction,) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 494.5 Tm (contract registry, PGP/HTLC verification, Image NFT vault) Tj ET
-q 0.950 0.980 0.980 rg 48.0 468.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 482.5 Tm (DtraTokenRegistryTest  |  10  |  10  |  0.829 s  |  SAFETH, SFT \(21M\), DTRA \(10M\) caps, minter) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 472.5 Tm (authorization, treasury sends & conservation) Tj ET
-q 0.950 0.980 0.980 rg 48.0 446.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 460.5 Tm (DtraPriceOracleTest  |  3  |  3  |  0.010 s  |  $0.10 / $1.00 pegs, dynamic DTRA upward demand &) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 450.5 Tm (surplus valuation) Tj ET
-q 0.950 0.980 0.980 rg 48.0 424.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 438.5 Tm (DtraTransactionPolicyTest  |  5  |  5  |  0.218 s  |  CSPRNG dtra-pq1... rotation, 0.0005 SAFETH) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 428.5 Tm (BigInteger reserve math) Tj ET
-q 0.950 0.980 0.980 rg 48.0 402.6 516.0 22.4 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 416.5 Tm (TokenPurchaseManagerTest  |  9  |  9  |  0.119 s  |  Cash App Safeth, BTC/HBAR/ETH public chain) Tj ET
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 406.5 Tm (matching, MoonPay rails) Tj ET
-q 0.950 0.980 0.980 rg 48.0 390.8 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 394.5 Tm (ExampleRobolectricTest  |  1  |  1  |  0.028 s  |  Android app context & string resources) Tj ET
-q 0.950 0.980 0.980 rg 48.0 378.8 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 382.5 Tm (ExampleUnitTest  |  1  |  1  |  0.001 s  |  JVM baseline smoke check) Tj ET
-q 0.950 0.980 0.980 rg 48.0 366.8 516.0 12.2 re f Q
-BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 370.5 Tm (Total  |  60  |  60  |  100% Pass  |  Full Android APK compilation verified via compile_applet) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 354.0 m 564.0 354.0 l S Q
-q 0.060 0.650 0.560 rg 48.0 332.5 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 335.5 Tm (15. Application Modules & Source Code Map) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 324.0 m 564.0 324.0 l S Q
-q 0.940 0.960 0.970 rg 48.0 306.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 308.5 Tm (/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 296.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 298.5 Tm (|---- WHITEPAPER.md                              # Technical White Paper v16.0 \(App v31.0\)) Tj ET
-q 0.940 0.960 0.970 rg 48.0 286.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 288.5 Tm (|---- WHITEPAPER.pdf                             # Synchronized PDF White Paper) Tj ET
-q 0.940 0.960 0.970 rg 48.0 276.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 278.5 Tm (|---- DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article \(App v31.0\)) Tj ET
-q 0.940 0.960 0.970 rg 48.0 266.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 268.5 Tm (|---- DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article) Tj ET
-q 0.940 0.960 0.970 rg 48.0 256.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 258.5 Tm (|---- docs/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 246.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 248.5 Tm (|   ---- EXTERNAL_AUDIT_PACKET.md               # Independent cryptanalysis submission packet) Tj ET
-q 0.940 0.960 0.970 rg 48.0 236.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 238.5 Tm (|---- build-android.sh / build-windows.bat       # Reproducible Android & Windows builds) Tj ET
-q 0.940 0.960 0.970 rg 48.0 226.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 228.5 Tm (|---- .github/workflows/build.yml                # Dual-OS GitHub Actions CI) Tj ET
-q 0.940 0.960 0.970 rg 48.0 216.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 218.5 Tm (|---- contracts/                                 # v2.1.0 smart contract JSON specs & README) Tj ET
-q 0.940 0.960 0.970 rg 48.0 206.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 208.5 Tm (|   |---- README.md) Tj ET
-q 0.940 0.960 0.970 rg 48.0 196.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 198.5 Tm (|   |---- DtraProductMarketV1.json               # 0.0.1464649-MKT) Tj ET
-q 0.940 0.960 0.970 rg 48.0 186.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 188.5 Tm (|   |---- DtraEscrowTrackFeedbackV1.json         # 0.0.1464649-ESC \(auto-delete tracking\)) Tj ET
-q 0.940 0.960 0.970 rg 48.0 176.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 178.5 Tm (|   |---- DtraCsvSafethSwapV1.json               # 0.0.1464649-CSV) Tj ET
-q 0.940 0.960 0.970 rg 48.0 166.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 168.5 Tm (|   |---- DtraWalletVaultV1.json                 # 0.0.1464649-WLT) Tj ET
-q 0.940 0.960 0.970 rg 48.0 156.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 158.5 Tm (|   ---- DtraConfidentialPrivacyV1.json         # 0.0.1464649-ZKP) Tj ET
-q 0.940 0.960 0.970 rg 48.0 146.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 148.5 Tm (---- app/src/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 136.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 138.5 Tm (    |---- main/java/com/example/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 126.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 128.5 Tm (    |   |---- MainActivity.kt                    # Adaptive nav, inset safety, FLAG_SECURE, res) Tj ET
-q 0.940 0.960 0.970 rg 48.0 116.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 118.5 Tm (    |   |---- p2p/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 106.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 108.5 Tm (    |   |   |---- DtraP2pMeshEngine.kt           # TCP, NSD, SOCKS5 Tor/I2P probe, hardened Dan) Tj ET
-q 0.940 0.960 0.970 rg 48.0 96.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 98.5 Tm (    |   |   |---- P2pIdentityManager.kt          # Keystore AES-GCM vault, PBKDF2 backup, view-) Tj ET
-q 0.940 0.960 0.970 rg 48.0 86.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 88.5 Tm (    |   |   ---- P2pProtocol.kt                 # Onion invites, tracking-stripped escrow DTOs) Tj ET
-q 0.940 0.960 0.970 rg 48.0 76.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 78.5 Tm (    |   |---- crypto/) Tj ET
-q 0.940 0.960 0.970 rg 48.0 66.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 68.5 Tm (    |   |   |---- QuantumCryptoEngine.kt         # ML-KEM-768, ML-DSA-65/87, SLH-DSA-128f, SHA3) Tj ET
-q 0.940 0.960 0.970 rg 48.0 56.0 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 58.5 Tm (    |   |   |---- DagRingSignatureEngine.kt      # Canonical nullifiers, SPEND/ATTESTATION, GAM) Tj ET
+q 0.950 0.980 0.980 rg 48.0 736.3 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 740.0 Tm (SLH-DSA-128f \(Backup\)  |  FIPS 205  |  Yes  |  32 B  |  17,088 B  |  3.37  |  93.59  |  4.25) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 720.5 Tm (14.2 Cross-Platform Reproducible Builds & CI) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 703.5 Tm (* Android / Linux / macOS \(./build-android.sh\): Restores debug.keystore, runs) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 692.3 Tm (:app:testDebugUnitTest :app:assembleDebug --no-daemon, outputs .build-outputs/app-debug.apk.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 679.9 Tm (* Windows \(build-windows.bat\): PowerShell keystore restoration + gradlew.bat) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 668.7 Tm (:app:testDebugUnitTest :app:assembleDebug --no-daemon.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 656.3 Tm (* GitHub Actions \(.github/workflows/build.yml\): Dual-runner CI \(ubuntu-latest + windows-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 645.1 Tm (latest\).) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 625.2 Tm (14.3 Verified Automated Test Suite Breakdown \(61 / 61 Passed, 0 Failed, 0) Tj ET
+BT /F2 9.8 Tf 0.070 0.350 0.380 rg 1 0 0 1 48.0 612.7 Tm (Errors, 0 Skipped\)) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 595.7 Tm (Verified directly from app/build/test-results/testDebugUnitTest/TEST-*.xml on December 19,) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 584.2 Tm (2026:) Tj ET
+q 0.950 0.980 0.980 rg 48.0 563.0 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 566.7 Tm (Test Suite  |  Tests  |  Passed  |  Coverage Summary) Tj ET
+q 0.950 0.980 0.980 rg 48.0 540.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 554.7 Tm (DagRingSignatureTest  |  1  |  1  |  >= 16 decoy ring, canonical nullifier invariance, ML-LSAG) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 544.7 Tm (v2 sign/verify, Key Image double-spend check, ML-KEM-768 stealth scan) Tj ET
+q 0.950 0.980 0.980 rg 48.0 488.2 516.0 53.0 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 532.7 Tm (PrivacyHardeningP0ToP3Test  |  9  |  9  |  Spoofed nonce & samplerVersion mismatch rejection,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 522.7 Tm (gamma replay determinism, bucket conservation, conservative UPPER_BOUND, per-bucket) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 512.7 Tm (GammaCalibrationTool gate \(200/bucket\), PENDING_TRANSPORT vs PASS, cross-device 3/4 PQ quorum) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 502.7 Tm (\(rejects 1/4, 2/4, 4/4 intra-device, spoofed devicePeerId\), hybrid-network LAN sync with) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 492.7 Tm (Orbot/I2P down, tracking auto-delete on positive feedback) Tj ET
+q 0.950 0.980 0.980 rg 48.0 466.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 480.7 Tm (SmartContractV2AndOneClickLaunchTest  |  6  |  6  |  All 5 v2.1.0 contracts, one-click launch,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 470.7 Tm (anonymous market listings, optional ring proof rejection) Tj ET
+q 0.950 0.980 0.980 rg 48.0 444.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 458.7 Tm (EphemeralPgpChatTest  |  3  |  3  |  ML-KEM-768 + ML-DSA-65 PGP seal/open, TTL expiry, CharArray) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 448.7 Tm (zero-fill, zero Room chat tables, live TCP chat + ChatWipeSignal) Tj ET
+q 0.950 0.980 0.980 rg 48.0 422.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 436.7 Tm (P2pMeshTest  |  1  |  1  |  .onion invite URI \(no raw IP leak\), LAN rendezvous, dual-peer) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 426.7 Tm (loopback TCP handshake & Dandelion++ Room sync) Tj ET
+q 0.950 0.980 0.980 rg 48.0 400.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 414.7 Tm (PlatformStressTest  |  5  |  5  |  16-node cluster, 24 KEM handshakes, 70 burst calls, 20) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 404.7 Tm (exploit waves, 20-round/100-record audit, E2E ZK listing & escrow) Tj ET
+q 0.950 0.980 0.980 rg 48.0 378.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 392.7 Tm (DltQuantumTest  |  7  |  7  |  ML-DSA, SLH-DSA, ML-KEM-768, CSV PII redaction, contract) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 382.7 Tm (registry, PGP/HTLC verification, Image NFT vault) Tj ET
+q 0.950 0.980 0.980 rg 48.0 356.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 370.7 Tm (DtraTokenRegistryTest  |  10  |  10  |  SAFETH, SFT \(21M\), DTRA \(10M\) caps, minter) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 360.7 Tm (authorization, treasury sends & conservation) Tj ET
+q 0.950 0.980 0.980 rg 48.0 334.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 348.7 Tm (DtraPriceOracleTest  |  3  |  3  |  $0.10 / $1.00 pegs, dynamic DTRA upward demand & surplus) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 338.7 Tm (valuation) Tj ET
+q 0.950 0.980 0.980 rg 48.0 312.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 326.7 Tm (DtraTransactionPolicyTest  |  5  |  5  |  CSPRNG dtra-pq1... rotation, 0.0005 SAFETH BigInteger) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 316.7 Tm (reserve math) Tj ET
+q 0.950 0.980 0.980 rg 48.0 290.8 516.0 22.4 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 304.7 Tm (TokenPurchaseManagerTest  |  9  |  9  |  Cash App Safeth, BTC/HBAR/ETH public chain matching,) Tj ET
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 294.7 Tm (MoonPay rails) Tj ET
+q 0.950 0.980 0.980 rg 48.0 279.0 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 282.7 Tm (ExampleRobolectricTest  |  1  |  1  |  Android app context & string resources) Tj ET
+q 0.950 0.980 0.980 rg 48.0 267.0 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 270.7 Tm (ExampleUnitTest  |  1  |  1  |  JVM baseline smoke check) Tj ET
+q 0.950 0.980 0.980 rg 48.0 255.0 516.0 12.2 re f Q
+BT /F3 7.1 Tf 0.120 0.200 0.240 rg 1 0 0 1 52.0 258.7 Tm (Total  |  61  |  61  |  100% Pass -- full Android APK compilation verified via compile_applet) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 242.2 m 564.0 242.2 l S Q
+q 0.060 0.650 0.560 rg 48.0 220.7 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 223.7 Tm (15. Application Modules & Source Code Map) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 212.2 m 564.0 212.2 l S Q
+q 0.940 0.960 0.970 rg 48.0 194.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 196.7 Tm (/) Tj ET
+q 0.940 0.960 0.970 rg 48.0 184.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 186.7 Tm (|---- WHITEPAPER.md                              # Technical White Paper v16.1 \(App v32.0\)) Tj ET
+q 0.940 0.960 0.970 rg 48.0 174.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 176.7 Tm (|---- WHITEPAPER.pdf                             # Synchronized PDF White Paper) Tj ET
+q 0.940 0.960 0.970 rg 48.0 164.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 166.7 Tm (|---- DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article \(App v32.0\)) Tj ET
+q 0.940 0.960 0.970 rg 48.0 154.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 156.7 Tm (|---- DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article) Tj ET
+q 0.940 0.960 0.970 rg 48.0 144.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 146.7 Tm (|---- docs/) Tj ET
+q 0.940 0.960 0.970 rg 48.0 134.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 136.7 Tm (|   ---- EXTERNAL_AUDIT_PACKET.md               # Audit packet \(PREPARED -- NOT YET SUBMITTED\)) Tj ET
+q 0.940 0.960 0.970 rg 48.0 124.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 126.7 Tm (|---- build-android.sh / build-windows.bat       # Reproducible Android & Windows builds) Tj ET
+q 0.940 0.960 0.970 rg 48.0 114.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 116.7 Tm (|---- .github/workflows/build.yml                # Dual-OS GitHub Actions CI) Tj ET
+q 0.940 0.960 0.970 rg 48.0 104.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 106.7 Tm (|---- contracts/                                 # v2.1.0 smart contract JSON specs & README) Tj ET
+q 0.940 0.960 0.970 rg 48.0 94.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 96.7 Tm (|   |---- README.md) Tj ET
+q 0.940 0.960 0.970 rg 48.0 84.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 86.7 Tm (|   |---- DtraProductMarketV1.json               # 0.0.1464649-MKT) Tj ET
+q 0.940 0.960 0.970 rg 48.0 74.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 76.7 Tm (|   |---- DtraEscrowTrackFeedbackV1.json         # 0.0.1464649-ESC \(auto-delete tracking\)) Tj ET
+q 0.940 0.960 0.970 rg 48.0 64.2 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 66.7 Tm (|   |---- DtraCsvSafethSwapV1.json               # 0.0.1464649-CSV) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 9 of 11) Tj ET
 endstream
 endobj
@@ -784,91 +772,105 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 22 0 R >>
 endobj
 24 0 obj
-<< /Length 9277 >>
+<< /Length 10124 >>
 stream
 q 0.940 0.960 0.970 rg 48.0 737.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 740.0 Tm (    |   |   |---- DagPrivacyPrimitives.kt        # Buckets, derived epsilon, GammaCalibrationTo) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 740.0 Tm (|   |---- DtraWalletVaultV1.json                 # 0.0.1464649-WLT) Tj ET
 q 0.940 0.960 0.970 rg 48.0 727.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 730.0 Tm (    |   |   |---- PgpMessageEngine.kt            # Armored ML-DSA-65 + ML-KEM-768 RAM-only chat) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 730.0 Tm (|   ---- DtraConfidentialPrivacyV1.json         # 0.0.1464649-ZKP) Tj ET
 q 0.940 0.960 0.970 rg 48.0 717.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 720.0 Tm (    |   |   |---- PgpEscrowEngine.kt             # Armored PGP + HTLC verification) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 720.0 Tm (---- app/src/) Tj ET
 q 0.940 0.960 0.970 rg 48.0 707.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 710.0 Tm (    |   |   |---- MerkleTree.kt                  # Domain-separated SHA3-256 Merkle trees) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 710.0 Tm (    |---- main/java/com/example/) Tj ET
 q 0.940 0.960 0.970 rg 48.0 697.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 700.0 Tm (    |   |   ---- ImageNftVault.kt               # Private vault & pixelation shield) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 700.0 Tm (    |   |---- MainActivity.kt                    # Adaptive nav, inset safety, FLAG_SECURE, res) Tj ET
 q 0.940 0.960 0.970 rg 48.0 687.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 690.0 Tm (    |   |---- dlt/) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 690.0 Tm (    |   |---- p2p/) Tj ET
 q 0.940 0.960 0.970 rg 48.0 677.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 680.0 Tm (    |   |   |---- DltModels.kt                   # Core models incl. EscrowTransaction.isTracki) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 680.0 Tm (    |   |   |---- DtraP2pMeshEngine.kt           # TCP, NSD, SOCKS5 Tor/I2P probe, hardened Dan) Tj ET
 q 0.940 0.960 0.970 rg 48.0 667.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 670.0 Tm (    |   |   |---- DltConsensusEngine.kt          # DAG consensus, audit, authorized purged-trac) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 670.0 Tm (    |   |   |---- P2pIdentityManager.kt          # Keystore AES-GCM vault, PBKDF2 backup, view-) Tj ET
 q 0.940 0.960 0.970 rg 48.0 657.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 660.0 Tm (    |   |   |---- DtraSmartContractEngine.kt     # v2.1.0 runtime, 3/4 PQ threshold reset quoru) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 660.0 Tm (    |   |   ---- P2pProtocol.kt                 # Onion invites, tracking-stripped escrow DTOs) Tj ET
 q 0.940 0.960 0.970 rg 48.0 647.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 650.0 Tm (    |   |   ---- contracts/                     # 5 v2.1.0 contracts + DtraContractRegistry) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 650.0 Tm (    |   |---- crypto/) Tj ET
 q 0.940 0.960 0.970 rg 48.0 637.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 640.0 Tm (    |   |---- data/) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 640.0 Tm (    |   |   |---- QuantumCryptoEngine.kt         # ML-KEM-768, ML-DSA-65/87, SLH-DSA-128f, SHA3) Tj ET
 q 0.940 0.960 0.970 rg 48.0 627.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 630.0 Tm (    |   |   |---- DltDatabase.kt / DltDao.kt     # Room v6 + pending/sealed tracking purge quer) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 630.0 Tm (    |   |   |---- DagRingSignatureEngine.kt      # Canonical nullifiers, SPEND/ATTESTATION, GAM) Tj ET
 q 0.940 0.960 0.970 rg 48.0 617.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 620.0 Tm (    |   |   ---- DltRepository.kt               # P2P merge, auto-delete tracking on positive f) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 620.0 Tm (    |   |   |---- DagPrivacyPrimitives.kt        # Buckets, derived epsilon, GammaCalibrationTo) Tj ET
 q 0.940 0.960 0.970 rg 48.0 607.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 610.0 Tm (    |   ---- ui/) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 610.0 Tm (    |   |   |---- PgpMessageEngine.kt            # Armored ML-DSA-65 + ML-KEM-768 RAM-only chat) Tj ET
 q 0.940 0.960 0.970 rg 48.0 597.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 600.0 Tm (    |       |---- DltViewModel.kt                # StateFlow orchestration & 3/4 PQ reset flow) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 600.0 Tm (    |   |   |---- PgpEscrowEngine.kt             # Armored PGP + HTLC verification) Tj ET
 q 0.940 0.960 0.970 rg 48.0 587.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 590.0 Tm (    |       |---- screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit,) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 590.0 Tm (    |   |   |---- MerkleTree.kt                  # Domain-separated SHA3-256 Merkle trees) Tj ET
 q 0.940 0.960 0.970 rg 48.0 577.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 580.0 Tm (    |       ---- components/                    # AdminTreasuryControlCard \(1-Click + 3/4 PQ Re) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 580.0 Tm (    |   |   ---- ImageNftVault.kt               # Private vault & pixelation shield) Tj ET
 q 0.940 0.960 0.970 rg 48.0 567.5 516.0 10.5 re f Q
-BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 570.0 Tm (    ---- test/java/com/example/                 # 13 test suites \(60/60 passing\)) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 551.5 m 564.0 551.5 l S Q
-q 0.060 0.650 0.560 rg 48.0 530.0 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 533.0 Tm (16. Honest Architectural Disclosures & Threat Model Scope) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 521.5 m 564.0 521.5 l S Q
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 510.0 Tm (1. Custom ML-LSAG v2 Lattice Parameters: Built for mobile efficiency over R_q \(N = 64, q =) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 498.8 Tm (8{,}380{,}417\). Paired with canonical nullifiers and DTRA-HASH-RING-FALLBACK-SHA3-V1, it) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 487.6 Tm (remains marked EXTERNAL_AUDIT until independent cryptanalysis reviews) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 476.4 Tm (docs/EXTERNAL_AUDIT_PACKET.md.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 464.0 Tm (2. No Embedded Tor/I2P Daemon: The APK probes external local SOCKS5 proxies \(127.0.0.1:9050 /) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 452.8 Tm (:4447\). Without a running local proxy, traffic uses direct TCP and Parity Gate Item #6) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 441.6 Tm (honestly reports PENDING_TRANSPORT \(NO PROXY\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 429.2 Tm (3. Unvalidated Gamma Prior: GAMMA-AGE-V1 constants \(19.28 / 1.61\) are inherited from Monero and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 418.0 Tm (remain labeled INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA until re-fitted on >= 500 real) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 406.8 Tm (DTRA testnet spends.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 394.4 Tm (4. Derived Bound Assumptions: The union bound epsilon_{upper} = 1 - \(1 - k/N\)^h assumes) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 383.2 Tm (independent uniform stem selection and does not bound timing correlation or non-uniform) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 372.0 Tm (graph topologies.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 359.6 Tm (5. Real-World Pool & Network Diversity: Fresh genesis nodes accurately display PENDING_POOL \(<) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 348.4 Tm (2,000 spend outputs; < 4 /24 subnets\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 336.0 Tm (6. Hardware Keystore vs. JVM CI: Physical Android devices use StrongBox/TEE-backed Android) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 324.8 Tm (Keystore AES-256-GCM; non-Keystore JVM test hosts fall back gracefully to software) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 313.6 Tm (AES-256-GCM.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 301.2 Tm (7. Interim Bucket Conservation vs. Full Lattice Range Proofs: Arbitrary hidden amounts via ML-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 290.0 Tm (LWE / LaBRADOR range proofs remain staged in TESTNET_SPEC.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 277.6 Tm (8. Least-Privilege Permissions: Only INTERNET, ACCESS_NETWORK_STATE, VIBRATE, and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 266.4 Tm (POST_NOTIFICATIONS are requested; broad storage permissions are omitted in favor of zero-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 255.2 Tm (permission Android pickers.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 238.3 m 564.0 238.3 l S Q
-q 0.060 0.650 0.560 rg 48.0 216.8 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 219.8 Tm (17. Roadmap & Independent Verification Plan) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 208.3 m 564.0 208.3 l S Q
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 196.8 Tm (1. Independent Academic Cryptanalysis: External review of docs/EXTERNAL_AUDIT_PACKET.md) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 185.6 Tm (\(DagRingSignatureEngine, DtraP2pMeshEngine, PgpMessageEngine, and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 174.4 Tm (canonicalThresholdResetMessage\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 162.0 Tm (2. DTRA-Native Gamma Calibration: Collect >= 500 real testnet inter-spend round ages and) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 150.8 Tm (publish re-fitted parameters from GammaCalibrationTool.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 138.4 Tm (3. Lattice Range Proofs: Ship ML-LWE commitments + LaBRADOR-style / Lattice Bulletproofs range) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 127.2 Tm (proofs with public parameter sets and replay test vectors.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 114.8 Tm (4. Bundled / Persistent Overlay Routing & Mixnet: Integrate embedded Tor/I2P or Loopix/Nym-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 103.6 Tm (style stratified Poisson-delay mix routing so Item #6 transitions reliably to PASS without) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 92.4 Tm (requiring external Orbot/I2P setup.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 80.0 Tm (5. Signed Carrier Oracles: Pair salted SHA3-256 tracking commitments with signed carrier) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 68.8 Tm (delivery attestations \(zero tracking numbers exposed\).) Tj ET
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 570.0 Tm (    |   |---- dlt/) Tj ET
+q 0.940 0.960 0.970 rg 48.0 557.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 560.0 Tm (    |   |   |---- DltModels.kt                   # Core models incl. EscrowTransaction.isTracki) Tj ET
+q 0.940 0.960 0.970 rg 48.0 547.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 550.0 Tm (    |   |   |---- DltConsensusEngine.kt          # DAG consensus, audit, authorized purged-trac) Tj ET
+q 0.940 0.960 0.970 rg 48.0 537.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 540.0 Tm (    |   |   |---- DtraSmartContractEngine.kt     # v2.1.0 runtime, 3/4 PQ threshold reset quoru) Tj ET
+q 0.940 0.960 0.970 rg 48.0 527.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 530.0 Tm (    |   |   ---- contracts/                     # 5 v2.1.0 contracts + DtraContractRegistry) Tj ET
+q 0.940 0.960 0.970 rg 48.0 517.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 520.0 Tm (    |   |---- data/) Tj ET
+q 0.940 0.960 0.970 rg 48.0 507.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 510.0 Tm (    |   |   |---- DltDatabase.kt / DltDao.kt     # Room v6 + pending/sealed tracking purge quer) Tj ET
+q 0.940 0.960 0.970 rg 48.0 497.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 500.0 Tm (    |   |   ---- DltRepository.kt               # P2P merge, auto-delete tracking on positive f) Tj ET
+q 0.940 0.960 0.970 rg 48.0 487.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 490.0 Tm (    |   ---- ui/) Tj ET
+q 0.940 0.960 0.970 rg 48.0 477.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 480.0 Tm (    |       |---- DltViewModel.kt                # StateFlow orchestration & 3/4 PQ reset flow) Tj ET
+q 0.940 0.960 0.970 rg 48.0 467.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 470.0 Tm (    |       |---- screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit,) Tj ET
+q 0.940 0.960 0.970 rg 48.0 457.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 460.0 Tm (    |       ---- components/                    # AdminTreasuryControlCard \(1-Click + 3/4 PQ Re) Tj ET
+q 0.940 0.960 0.970 rg 48.0 447.5 516.0 10.5 re f Q
+BT /F3 7.2 Tf 0.100 0.200 0.250 rg 1 0 0 1 53.0 450.0 Tm (    ---- test/java/com/example/                 # 13 test suites \(60/60 passing\)) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 431.5 m 564.0 431.5 l S Q
+q 0.060 0.650 0.560 rg 48.0 410.0 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 413.0 Tm (16. Honest Architectural Disclosures & Threat Model Scope) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 401.5 m 564.0 401.5 l S Q
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 390.0 Tm (1. Custom ML-LSAG v2 Lattice Parameters: Built for mobile efficiency over R_q \(N = 64, q =) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 378.8 Tm (8{,}380{,}417\). Paired with canonical nullifiers and DTRA-HASH-RING-FALLBACK-SHA3-V1, it) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 367.6 Tm (remains marked EXTERNAL_AUDIT until independent cryptanalysis reviews) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 356.4 Tm (docs/EXTERNAL_AUDIT_PACKET.md.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 344.0 Tm (2. No Embedded Tor/I2P Daemon: The APK probes external local SOCKS5 proxies \(127.0.0.1:9050 /) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 332.8 Tm (:4447\). Without a running local proxy, traffic uses direct TCP and Parity Gate Item #6) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 321.6 Tm (honestly reports PENDING_TRANSPORT \(NO PROXY\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 309.2 Tm (3. Unvalidated Gamma Prior: GAMMA-AGE-V1 constants \(19.28 / 1.61\) are inherited from Monero and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 298.0 Tm (remain labeled INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA until re-fitted on >= 500 real) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 286.8 Tm (DTRA testnet spends.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 274.4 Tm (4. Derived Bound Assumptions: The union bound epsilon_{upper} = 1 - \(1 - k/N\)^h assumes) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 263.2 Tm (independent uniform stem selection and does not bound timing correlation or non-uniform) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 252.0 Tm (graph topologies.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 239.6 Tm (5. Real-World Pool & Network Diversity: Fresh genesis nodes accurately display PENDING_POOL \(<) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 228.4 Tm (2,000 spend outputs; < 4 /24 subnets\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 216.0 Tm (6. Hardware Keystore vs. JVM CI: Physical Android devices use StrongBox/TEE-backed Android) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 204.8 Tm (Keystore AES-256-GCM; non-Keystore JVM test hosts fall back gracefully to software) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 193.6 Tm (AES-256-GCM.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 181.2 Tm (7. Interim Bucket Conservation vs. Full Lattice Range Proofs: Arbitrary hidden amounts via ML-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 170.0 Tm (LWE / LaBRADOR range proofs remain staged in TESTNET_SPEC.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 157.6 Tm (8. Least-Privilege Permissions: Only INTERNET, ACCESS_NETWORK_STATE, VIBRATE, and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 146.4 Tm (POST_NOTIFICATIONS are requested; broad storage permissions are omitted in favor of zero-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 135.2 Tm (permission Android pickers.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 118.3 m 564.0 118.3 l S Q
+q 0.060 0.650 0.560 rg 48.0 96.8 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 99.8 Tm (17. Roadmap & Independent Verification Plan) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 88.3 m 564.0 88.3 l S Q
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 76.8 Tm (1. Independent Academic Cryptanalysis: External review of docs/EXTERNAL_AUDIT_PACKET.md) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 65.6 Tm (\(DagRingSignatureEngine, DtraP2pMeshEngine, PgpMessageEngine, and) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 10 of 11) Tj ET
 endstream
 endobj
@@ -876,34 +878,44 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 24 0 R >>
 endobj
 26 0 obj
-<< /Length 2840 >>
+<< /Length 4186 >>
 stream
-q 0.800 0.850 0.880 RG 0.70 w 48.0 740.0 m 564.0 740.0 l S Q
-q 0.060 0.650 0.560 rg 48.0 718.5 3.5 13.5 re f Q
-BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 721.5 Tm (18. Standards, References & Attribution) Tj ET
-q 0.820 0.880 0.900 RG 0.50 w 48.0 710.0 m 564.0 710.0 l S Q
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 698.5 Tm (* NIST FIPS 202: SHA-3 Standard \(SHA3-256, SHAKE-256\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 686.1 Tm (* NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard \(ML-KEM-768\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 673.7 Tm (* NIST FIPS 204: Module-Lattice-Based Digital Signature Standard \(ML-DSA-44, ML-DSA-65, ML-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 662.5 Tm (DSA-87\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 650.1 Tm (* NIST FIPS 205: Stateless Hash-Based Digital Signature Standard \(SLH-DSA-128f\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 637.7 Tm (* NIST SP 800-38D: Galois/Counter Mode \(AES-256-GCM\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 625.3 Tm (* BouncyCastle Crypto API \(1.80\): Java/Kotlin NIST PQC provider \(bcprov-jdk18on, bcpkix-) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 614.1 Tm (jdk18on\).) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 601.7 Tm (* Dandelion++: Bojja Venkatakrishnan et al., Lightweight Anonymity for Cryptocurrency P2P) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 590.5 Tm (Networks.) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 578.1 Tm (* Android Platform Security: Android Keystore / StrongBox,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 566.9 Tm (WindowManager.LayoutParams.FLAG_SECURE, NsdManager, zero-permission Photo/Document Pickers,) Tj ET
-BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 555.7 Tm (and FileProvider.) Tj ET
-q 0.800 0.850 0.880 RG 0.70 w 48.0 538.8 m 564.0 538.8 l S Q
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 526.3 Tm (Authorship & Copyright Notice) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 513.3 Tm (Prepared for repository publication and technical review by Rev. Joseph W. Lathus) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 501.8 Tm (\(JoeTattooski@gmail.com\), Safeth Ministries.) Tj ET
-BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 488.8 Tm (\(c\) 2026 Safeth Ministries. All Rights Reserved.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 740.0 Tm (canonicalThresholdResetMessage\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 727.6 Tm (2. DTRA-Native Gamma Calibration: Collect >= 500 real testnet inter-spend round ages and) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 716.4 Tm (publish re-fitted parameters from GammaCalibrationTool.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 704.0 Tm (3. Lattice Range Proofs: Ship ML-LWE commitments + LaBRADOR-style / Lattice Bulletproofs range) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 692.8 Tm (proofs with public parameter sets and replay test vectors.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 680.4 Tm (4. Bundled / Persistent Overlay Routing & Mixnet: Integrate embedded Tor/I2P or Loopix/Nym-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 669.2 Tm (style stratified Poisson-delay mix routing so Item #6 transitions reliably to PASS without) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 658.0 Tm (requiring external Orbot/I2P setup.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 645.6 Tm (5. Signed Carrier Oracles: Pair salted SHA3-256 tracking commitments with signed carrier) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 634.4 Tm (delivery attestations \(zero tracking numbers exposed\).) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 617.5 m 564.0 617.5 l S Q
+q 0.060 0.650 0.560 rg 48.0 596.0 3.5 13.5 re f Q
+BT /F2 11.5 Tf 0.040 0.220 0.280 rg 1 0 0 1 57.0 599.0 Tm (18. Standards, References & Attribution) Tj ET
+q 0.820 0.880 0.900 RG 0.50 w 48.0 587.5 m 564.0 587.5 l S Q
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 576.0 Tm (* NIST FIPS 202: SHA-3 Standard \(SHA3-256, SHAKE-256\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 563.6 Tm (* NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard \(ML-KEM-768\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 551.2 Tm (* NIST FIPS 204: Module-Lattice-Based Digital Signature Standard \(ML-DSA-44, ML-DSA-65, ML-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 540.0 Tm (DSA-87\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 527.6 Tm (* NIST FIPS 205: Stateless Hash-Based Digital Signature Standard \(SLH-DSA-128f\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 515.2 Tm (* NIST SP 800-38D: Galois/Counter Mode \(AES-256-GCM\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 502.8 Tm (* BouncyCastle Crypto API \(1.80\): Java/Kotlin NIST PQC provider \(bcprov-jdk18on, bcpkix-) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 491.6 Tm (jdk18on\).) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 479.2 Tm (* Dandelion++: Bojja Venkatakrishnan et al., Lightweight Anonymity for Cryptocurrency P2P) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 468.0 Tm (Networks.) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 54.0 455.6 Tm (* Android Platform Security: Android Keystore / StrongBox,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 444.4 Tm (WindowManager.LayoutParams.FLAG_SECURE, NsdManager, zero-permission Photo/Document Pickers,) Tj ET
+BT /F1 8.8 Tf 0.130 0.170 0.210 rg 1 0 0 1 63.0 433.2 Tm (and FileProvider.) Tj ET
+q 0.800 0.850 0.880 RG 0.70 w 48.0 416.3 m 564.0 416.3 l S Q
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 403.8 Tm (Authorship & Copyright Notice) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 390.8 Tm (Prepared for repository publication and technical review by Rev. Joseph W. Lathus) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 379.3 Tm (\(JoeTattooski@gmail.com\), Safeth Ministries.) Tj ET
+BT /F1 8.9 Tf 0.130 0.170 0.210 rg 1 0 0 1 48.0 366.3 Tm (\(c\) 2026 Safeth Ministries. All Rights Reserved.) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 758.0 m 564.0 758.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 763.0 Tm (DTRA Quantum Technical White Paper v16.1) Tj ET
 q 0.80 0.85 0.88 RG 0.5 w 48.0 32.0 m 564.0 32.0 l S Q
-BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm (\(c\) 2026 Safeth Ministries  |  DTRA Quantum v31.0  |  Contracts v2.1.0) Tj ET
+BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 48.0 20.0 Tm ((c) 2026 Safeth Ministries  |  DTRA Quantum v32.0  |  Contracts v2.1.0) Tj ET
 BT /F1 7.5 Tf 0.40 0.48 0.52 rg 1 0 0 1 510.0 20.0 Tm (Page 11 of 11) Tj ET
 endstream
 endobj
@@ -919,29 +931,29 @@ xref
 0000000263 00000 n 
 0000000338 00000 n 
 0000000406 00000 n 
-0000006955 00000 n 
-0000007101 00000 n 
-0000015387 00000 n 
-0000015533 00000 n 
-0000026451 00000 n 
-0000026599 00000 n 
-0000034771 00000 n 
-0000034919 00000 n 
-0000042827 00000 n 
-0000042975 00000 n 
-0000051292 00000 n 
-0000051440 00000 n 
-0000060038 00000 n 
-0000060186 00000 n 
-0000069127 00000 n 
-0000069275 00000 n 
-0000080124 00000 n 
-0000080272 00000 n 
-0000089602 00000 n 
-0000089750 00000 n 
-0000092643 00000 n 
+0000007015 00000 n 
+0000007161 00000 n 
+0000015848 00000 n 
+0000015994 00000 n 
+0000026910 00000 n 
+0000027058 00000 n 
+0000035228 00000 n 
+0000035376 00000 n 
+0000043499 00000 n 
+0000043647 00000 n 
+0000052237 00000 n 
+0000052385 00000 n 
+0000060419 00000 n 
+0000060567 00000 n 
+0000070134 00000 n 
+0000070282 00000 n 
+0000079929 00000 n 
+0000080077 00000 n 
+0000090255 00000 n 
+0000090403 00000 n 
+0000094642 00000 n 
 trailer
 << /Size 28 /Root 1 0 R >>
 startxref
-92791
+94790
 %%EOF

@@ -1,13 +1,13 @@
 # DTRA Quantum: Sovereign P2P Post-Quantum DAG Ledger, Hardened ML-LSAG v2 Ring Signatures, Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce
 
-**Technical White Paper — Version 16.0 (Protocol v3 • Contracts v2.1.0 • App v31.0)**  
+**Technical White Paper — Version 16.1 (Protocol v3 • Contracts v2.1.0 • App v32.0)**  
 **Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
 **Organization:** Safeth Ministries  
 **Copyright:** © 2026 Safeth Ministries. All Rights Reserved.  
 **Date:** December 19, 2026  
 **Repository Identifier:** `com.aistudio.dtraquantum.vqxkzm` (`dtra-pqc-p2p-mainnet-v1`)  
 **Platform Anchor:** `SAFETH Cash (0.0.1464649)` • `SAFETH Token (SFT)` • `DTRA Token (DTRA)`  
-**Audit Submission Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(Pending Independent Review)*
+**Audit Submission Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`PREPARED — NOT YET SUBMITTED`)*
 
 ---
 
@@ -36,19 +36,19 @@
 
 ## 1. Executive Summary
 
-**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 31`, `versionName = "31.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build pipelines and dual-OS GitHub Actions CI.
+**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 32`, `versionName = "32.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build pipelines and dual-OS GitHub Actions CI.
 
-**Version 16.0** supersedes prior drafts for repository publication and completes the **last-mile rigor pass (a)–(e)** across cryptography, network math, transport honesty, contract governance, and independent auditability—without hiding unverified assumptions:
+**Version 16.1** resolves the reviewer follow-up checks on **cross-device reset quorum**, **per-bucket gamma calibration & `samplerVersion` digest binding**, **conservative `UPPER_BOUND` labeling**, **hybrid-network LAN degradation**, and **audit submission receipt discipline**:
 
-- **(a) Derived Passive Adversary Bound (`NetworkAdversaryModel`):** Removed the unproved heuristic multiplier from Dandelion++ bounds. Under independent uniform stem selection across $N$ nodes with $k$ colluding relays ($p = k/N$) and stem length $h$, the code reports exact first-hop capture probability **$p_1 = k/N$** and conservative union upper bound **$\varepsilon_{\text{upper}} = 1 - (1 - k/N)^h$**.
-- **(b) 3-of-4 PQC Validator Threshold Reset (`DtraSmartContractEngine`):** On mainnet (`isMainnetMode = true`), contract cache reset & redeploy **rejects single-admin and 2-of-4 attempts** with `SecurityException`, requiring **3 verified PQC validator signatures** (`THRESHOLD_RESET_QUORUM = 3`). Single-admin bypass (`isMainnetMode = false`) is explicitly labeled `DEV_ONLY_UNPROTECTED_RESET`.
-- **(c) Tor/I2P SOCKS5 Transport Binding & Honest Status (`DtraP2pMeshEngine`):** Auto-probes local Orbot/Tor (`127.0.0.1:9050`) and I2P (`127.0.0.1:4447`) SOCKS5 proxies and routes `.onion`/`.b32.i2p` outbound sockets through `Proxy.Type.SOCKS` when reachable. When unbound, Parity Gate Item #6 honestly reports **`PENDING_TRANSPORT` (`NO PROXY`)** rather than claiming overlay transport is active.
-- **(d) Inherited Gamma Prior Disclosure & Calibration Tool (`GammaCalibrationTool`):** Explicitly marks `GAMMA-AGE-V1` (`shape = 19.28`, `rate = 1.61`) as `INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA` and provides a method-of-moments estimator ($\hat{\alpha} = \bar{x}^2/s^2$, $\hat{\beta} = \bar{x}/s^2$). Parity Gate Item #2 reports **`TESTNET_SPEC`** until at least **`500`** real DTRA testnet spend ages are observed.
-- **(e) External Cryptanalysis Submission Packet (`docs/EXTERNAL_AUDIT_PACKET.md`):** Publishes exact ML-LSAG v2 algebraic parameters, canonical nullifier definitions, open reviewer questions, and reproducible test commands so `EXTERNAL_AUDIT` becomes independently verifiable once a third party signs off.
+- **(a) Conservative `UPPER_BOUND` Label (`NetworkAdversaryModel`):** Under independent uniform stem selection across $N$ nodes with $k$ colluding relays ($p = k/N$) and stem length $h$, the exact first-hop capture probability is **$p_1 = k/N$** and the union upper bound is **$\text{UPPER\_BOUND} = 1 - (1 - k/N)^h$**. Because a single mid-stem relay cannot necessarily isolate origin alone, `AuditScreen` explicitly labels this **`UPPER_BOUND`** (conservative), not an exact probability.
+- **(b) Cross-Device 3-of-4 PQC Reset Quorum (`DtraSmartContractEngine`):** Every phone runs four local validators (`alpha`, `beta`, `gamma`, `delta`). **Four local validators on one device count as ONE vote**, not four. On mainnet (`isMainnetMode = true`), `DTRA-THRESHOLD-RESET-V2` binds `devicePeerId` and deduplicates verified PQC signatures by **distinct peer identity**—rejecting single-admin, 2-of-4, **4-of-4 intra-device**, and spoofed-`devicePeerId` resets with `SecurityException`. Single-device bypass (`isMainnetMode = false`) is labeled `DEV_ONLY_UNPROTECTED_RESET`.
+- **(c) Tor/I2P SOCKS5 Auto-Probe & Hybrid LAN Degradation (`DtraP2pMeshEngine`):** Probes local Orbot/Tor (`127.0.0.1:9050`) and I2P (`127.0.0.1:4447`). When unbound, Parity Gate Item #6 honestly reports **`PENDING_TRANSPORT` (`NO PROXY`)**, `.onion`/`.b32.i2p` dials fail cleanly per-call, and **LAN / clear-net TCP peers continue syncing DAG consensus uninterrupted**.
+- **(d) Global (500) + Per-Bucket (200) Gamma Gates & `samplerVersion` Binding (`GammaCalibrationTool`):** Explicitly marks `GAMMA-AGE-V1` (`19.28` / `1.61`) as `INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA`. Enforces **`MIN_CALIBRATION_SPENDS_GLOBAL = 500`** globally and **`MIN_CALIBRATION_SPENDS_PER_BUCKET = 200`** independently per bucket via `fitPerBucket(...)`. `HashRingFallback` binds `samplerVersion` into the canonical digest so old and new rings cannot cross-verify ambiguously.
+- **(e) Audit Packet & Submission Receipt Ledger (`docs/EXTERNAL_AUDIT_PACKET.md`):** Explicitly marked **`PREPARED — NOT YET SUBMITTED`**. The packet is a prerequisite, **not** gate closure; `EXTERNAL_AUDIT` advances to `IN_AUDIT` only with a verifiable submission receipt (ePrint ID / NIST record / cryptographer response) and to `PASS` only with a published independent report.
 
 Every centralized cloud backend—including Firebase, Cloud Firestore, and Google Sign-In—remains completely removed in favor of a **zero-server Sovereign P2P TCP + LAN NSD + hardened Dandelion++ mesh**. Every participating device operates **four active post-quantum validator nodes** (`ML-DSA-65`, `ML-DSA-65`, `ML-DSA-87`, and `SLH-DSA-128f`, each paired with `ML-KEM-768`) over `dtra-pqc-p2p-mainnet-v1`.
 
-Verified build health (**December 19, 2026**): **60 / 60 automated unit & Robolectric tests passing (`0` failed, `0` errors, `0` skipped)** across **13 suites**, plus clean `compile_applet` Android APK build.
+Verified build health (**December 19, 2026**): **61 / 61 automated unit & Robolectric tests passing (`0` failed, `0` errors, `0` skipped)** across **13 suites**, plus clean `compile_applet` Android APK build.
 
 ---
 
@@ -176,8 +176,9 @@ I          := H_p(oneTimeOutputPubKey || assetId) · s_signer   (mod q)
 
 - **Ring Size:** **`DEFAULT_MIN_RING_SIZE = 16`** minimum, **`TARGET_RING_SIZE = 32`** target.
 - **Deterministic Sampler (`GAMMA-AGE-V1`):** Defaults `GAMMA_SHAPE = 19.28` and `GAMMA_RATE = 1.61` are explicitly flagged **`INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA`**—inherited from Monero's reference age distribution and **not yet empirically validated on DTRA-native traffic**.
-- **DTRA-Native Calibration (`GammaCalibrationTool`):** Implements a method-of-moments estimator ($\hat{\alpha} = \bar{x}^2/s^2$, $\hat{\beta} = \bar{x}/s^2$) over observed inter-spend round ages. Below **`MIN_CALIBRATION_SPENDS = 500`**, it honestly reports `INHERITED_MONERO_PRIOR` and Parity Gate Item #2 remains **`TESTNET_SPEC`**.
-- **Honest Pool Gate:** `MIN_SPEND_POOL_THRESHOLD = 2,000` eligible outputs per asset/bucket. Until reached, `AuditScreen` displays an amber bootstrapping banner.
+- **DTRA-Native Calibration (`GammaCalibrationTool`):** Implements a method-of-moments estimator ($\hat{\alpha} = \bar{x}^2/s^2$, $\hat{\beta} = \bar{x}/s^2$) with **both a global gate (`MIN_CALIBRATION_SPENDS_GLOBAL = 500`) and a per-bucket gate (`MIN_CALIBRATION_SPENDS_PER_BUCKET = 200` via `fitPerBucket(...)`)**. Five hundred samples spread across 5–6 buckets (~80–100/bucket) keep every sparse bucket at `INHERITED_MONERO_PRIOR` until each clears 200 samples independently.
+- **Sampler-Version Digest Binding:** `HashRingFallback` hashes `schemeId | samplerVersion | canonicalNullifier | dagAnchor | keyImage | sortedMemberPubKeyDigests`, preventing old and new sampler-version rings from cross-verifying ambiguously.
+- **Honest Per-Bucket Pool Gate:** `MIN_SPEND_POOL_THRESHOLD = 2,000` eligible outputs is a **per-asset/bucket floor** (total outputs divided across discrete buckets shrinks each anonymity pool until lattice range proofs ship). Until reached, `AuditScreen` displays an amber bootstrapping banner.
 
 ### 5.4 Denomination Bucket Value Conservation (P0-4)
 
@@ -194,14 +195,14 @@ Implemented across `DtraP2pMeshEngine.kt`, `P2pProtocol.kt`, and `NetworkAdversa
 - **Hardened Dandelion++ Stem Relay & Exact Derived Bound (P1-6 & Item a):**
   - Removed `originPeerId` entirely from `P2pWireEnvelope.DandelionStemRelay`.
   - Uses per-hop rotating `rendezvousTag`, randomized stem length (`2..4` hops), randomized per-hop delay (`120..650 ms`), and fixed-bucket packet padding (`1,024..262,144 B`, trimmed on receipt).
-  - **Zero heuristic multipliers.** Under independent uniform stem selection across $N$ nodes with $k$ passively colluding relays ($p = k/N$) and stem length $h$:
+  - **Conservative union bound (no heuristic multipliers).** Under independent uniform stem selection across $N$ nodes with $k$ passively colluding relays ($p = k/N$) and stem length $h$:
     - **Exact first-hop capture probability:** $p_1 = k/N$
-    - **Conservative union upper bound:** $\varepsilon_{\text{upper}} = 1 - (1 - k/N)^h$
-    - Model tag: `DERIVED_UNION_UPPER_BOUND: 1-(1-k/N)^h (first-hop p=k/N)`.
-- **Zero-IP Invites & Real Tor/I2P SOCKS5 Transport Binding (P1-7 & Item c):**
+    - **Conservative upper bound (labeled `UPPER_BOUND` in `AuditScreen`):** $\text{UPPER\_BOUND} = 1 - (1 - k/N)^h$
+    - Model tag: `CONSERVATIVE_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p₁=k/N; mid-stem relay cannot isolate origin alone)`.
+- **Zero-IP Invites, Tor/I2P SOCKS5 & Hybrid-Network Degradation (P1-7 & Item c):**
   - `P2pInviteCodec.encode(...)` emits **`dtra-peer://<v3onion>.onion:<port>?rdv=...`** with zero raw IP address leakage.
   - `DtraP2pMeshEngine.probeAndBindLocalOnionProxy()` probes `127.0.0.1:9050` (Orbot/Tor) and `127.0.0.1:4447` (I2P) on startup; `openOutboundSocket(...)` routes `.onion`/`.b32.i2p` sockets via `java.net.Proxy(Proxy.Type.SOCKS, ...)` using unresolved remote DNS when bound.
-  - **No embedded Tor/I2P daemon is bundled inside the APK.** When no local proxy is reachable, `AuditScreen` displays `Unbound (Direct TCP)` and marks Parity Gate Item #6 **`PENDING_TRANSPORT` (`NO PROXY`)**.
+  - **Hybrid-network graceful degradation:** When no local proxy is reachable (`PENDING_TRANSPORT` / `NO PROXY`), `.onion`/`.b32.i2p` dials fail cleanly per-call and are skipped while **LAN and clear-net TCP peers continue syncing DAG consensus uninterrupted** (verified by unit test). No embedded Tor/I2P daemon is bundled inside the APK.
 
 ---
 
@@ -232,11 +233,11 @@ All five portable manifests in `/contracts/` and executable Kotlin contracts in 
 Inside **Wallet → Admin Control Wallet** (`AdminTreasuryControlCard.kt`, locked to `JoeTattooski@gmail.com`):
 - **One-Click Launch All 3 Tokens & 5 Smart Contracts** (`admin_one_click_launch_all_button`) launches `SAFETH`, `SFT`, and `DTRA` genesis supplies plus all 5 contracts onto the P2P DAG.
 - **Individual Deploy Buttons** launch tokens or deploy the 5 contracts independently.
-- **Threshold Reset & Redeploy 5 SC (3/4 PQ)** (`admin_reset_redeploy_contracts_button`) calls `DtraSmartContractEngine.resetAndRedeployAllContracts(..., isMainnetMode = true)`:
-  - Canonical message: `DTRA-THRESHOLD-RESET-V1|round=<roundNumber>|reason=<reason>`.
-  - Verifies at least **`THRESHOLD_RESET_QUORUM = 3`** distinct PQC validator signatures (`ML-DSA-65/87` / `SLH-DSA-128f`).
-  - Throws `SecurityException` on single-admin or `< 3` signatures when `isMainnetMode = true` (single-admin bypass `isMainnetMode = false` is tagged `DEV_ONLY_UNPROTECTED_RESET`).
-  - Upon verified quorum, clears `spentKeyImages`, `seenDatasetDigests`, committed tracking hashes, quarantined patterns, and threat counters (`threatScore = 5`, `currentNonce = 1`) and redeploys all 5 v2.1.0 contracts on a fresh consensus round.
+- **Threshold Reset & Redeploy 5 SC (3/4 Devices)** (`admin_reset_redeploy_contracts_button`) calls `DtraSmartContractEngine.resetAndRedeployAllContracts(..., isMainnetMode = true)`:
+  - Canonical message: `DTRA-THRESHOLD-RESET-V2|round=<roundNumber>|reason=<reason>|peer=<devicePeerId>`.
+  - **Cross-device identity deduplication:** Every phone runs four local validators (`alpha`, `beta`, `gamma`, `delta`). `resolveDevicePeerId(node)` binds each vote to its `ownerUid` / `"local-device"` so **four local validators on one phone count as ONE device vote**.
+  - Throws `SecurityException` on mainnet for single-admin (0 sigs), 2-of-4 distinct devices, **4-of-4 from a single device**, or spoofed `devicePeerId` values mismatched against the validator registry. Single-device bypass (`isMainnetMode = false`) is tagged `DEV_ONLY_UNPROTECTED_RESET`.
+  - Upon verified 3-of-4 distinct-device quorum, clears `spentKeyImages`, `seenDatasetDigests`, committed tracking hashes, quarantined patterns, and threat counters (`threatScore = 5`, `currentNonce = 1`) and redeploys all 5 v2.1.0 contracts on a fresh consensus round.
 
 ---
 
@@ -303,15 +304,15 @@ Exact runtime mapping from `MoneroParityGate.evaluate(...)` in `DagPrivacyPrimit
 | # | Gate Criterion | Status on Fresh Genesis Node | Upgrade Condition / Notes |
 |---|---|---|---|
 | 1 | Canonical per-coin nullifier | **`PASS`** | Recomputed & globally deduplicated; user nonce cannot evade double-spend |
-| 2 | Separated spend vs attestation rings | **`TESTNET_SPEC`** | Spend rings use ledger outputs only (`16 min / 32 target`); becomes `PASS` once `gammaSampleCount >= 500` via `GammaCalibrationTool` |
-| 3 | Amount privacy (buckets → lattice RP) | **`TESTNET_SPEC`** | Discrete bucket conservation LIVE; ML-LWE commitment + range proof in testnet spec |
-| 4 | Live anonymity pool threshold | **`PENDING_POOL`** | Amber bootstrapping banner until `>= 2,000` eligible ledger outputs exist |
-| 5 | Derived adversary bound & eclipse guard | **`PENDING_POOL`** | Exact `ε ≤ 1 - (1 - k/N)^h` (`p₁ = k/N`); `PASS` when `>= 4` `/24` subnets connected |
-| 6 | Tor/I2P SOCKS5 transport binding | **`PENDING_TRANSPORT`** (`NO PROXY`) | Zero-IP `.onion` invites LIVE; `PASS` when local Orbot `:9050` or I2P `:4447` SOCKS5 proxy is bound |
+| 2 | Separated spend vs attestation rings | **`TESTNET_SPEC`** | Ledger outputs only (`16 min / 32 target`); `500` global / `200` per-bucket calibration gates in `GammaCalibrationTool` |
+| 3 | Amount privacy (buckets → lattice RP) | **`TESTNET_SPEC`** | Discrete bucket conservation LIVE (pools are per-bucket); ML-LWE commitment + range proof in testnet spec |
+| 4 | Live anonymity pool threshold | **`PENDING_POOL`** | Amber bootstrapping banner until `>= 2,000` eligible outputs per asset/bucket |
+| 5 | Conservative adversary `UPPER_BOUND` & eclipse guard | **`PENDING_POOL`** | `UPPER_BOUND ≤ 1 - (1 - k/N)^h` (`p₁ = k/N`); `PASS` when `>= 4` `/24` subnets connected |
+| 6 | Tor/I2P SOCKS5 transport binding | **`PENDING_TRANSPORT`** (`NO PROXY`) | Zero-IP `.onion` invites LIVE; hybrid LAN/clear-net continues when proxy unbound |
 | 7 | Salted tracking + auto-delete on positive feedback | **`PASS`** | Plaintext tracking never enters ledger/P2P; auto-deleted upon positive feedback |
 | 8 | Per-trade ephemeral marketplace keys | **`PASS`** | Fresh ephemeral keypair per anonymous listing; long-term peer IDs stripped |
-| 9 | External cryptanalysis & audit packet | **`EXTERNAL_AUDIT`** (`AUDIT NEEDED`) | `DTRA-HASH-RING-FALLBACK-SHA3-V1` active; submission packet in `docs/EXTERNAL_AUDIT_PACKET.md` awaits third-party reviewer |
-| 10 | Keystore vault, 3/4 reset quorum & view-key OFF | **`PASS`** *(when Keystore/TEE & OFF)* | AES-256-GCM vault (confirmed TEE Keystore on hardware), `3/4 PQ` reset quorum on mainnet, view-key OFF |
+| 9 | External cryptanalysis & audit submission | **`EXTERNAL_AUDIT`** (`AUDIT NEEDED`) | `docs/EXTERNAL_AUDIT_PACKET.md` **`PREPARED — NOT YET SUBMITTED`** (receipt required for `IN_AUDIT`) |
+| 10 | Keystore vault, cross-device 3/4 quorum & view-key OFF | **`PASS`** *(when Keystore/TEE & OFF)* | AES-256-GCM vault, cross-device 3/4 reset quorum (`local 4 = 1 device`), view-key OFF |
 
 ---
 
@@ -334,26 +335,26 @@ Exact runtime mapping from `MoneroParityGate.evaluate(...)` in `DagPrivacyPrimit
 - **Windows (`build-windows.bat`):** PowerShell keystore restoration + `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`.
 - **GitHub Actions (`.github/workflows/build.yml`):** Dual-runner CI (`ubuntu-latest` + `windows-latest`).
 
-### 14.3 Verified Automated Test Suite Breakdown (**60 / 60 Passed**, `0` Failed, `0` Errors, `0` Skipped)
+### 14.3 Verified Automated Test Suite Breakdown (**61 / 61 Passed**, `0` Failed, `0` Errors, `0` Skipped)
 
 Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on **December 19, 2026**:
 
-| Test Suite | Tests | Passed | Runtime | Coverage Summary |
-|---|---|---|---|---|
-| `DagRingSignatureTest` | `1` | `1` | `5.513 s` | `>= 16` decoy ring, canonical nullifier invariance, `ML-LSAG v2` sign/verify, Key Image double-spend check, `ML-KEM-768` stealth scan |
-| `PrivacyHardeningP0ToP3Test` | `8` | `8` | `0.549 s` | Spoofed nonce & hash fallback rejection, gamma replay determinism, bucket conservation, **exact derived epsilon bound**, onion invites, tracking commitment & **auto-delete on positive feedback**, **`GammaCalibrationTool` (<500 vs >=500)**, `PENDING_TRANSPORT` vs `PASS`, **3/4 PQ threshold reset quorum (rejects 1/4 & 2/4; allows 3/4; tags dev-only)** |
-| `SmartContractV2AndOneClickLaunchTest` | `6` | `6` | `0.749 s` | All 5 v2.1.0 contracts, one-click launch, anonymous market listings, optional ring proof rejection |
-| `EphemeralPgpChatTest` | `3` | `3` | `0.230 s` | `ML-KEM-768 + ML-DSA-65` PGP seal/open, TTL expiry, `CharArray` zero-fill, zero Room chat tables, live TCP chat + `ChatWipeSignal` |
-| `P2pMeshTest` | `1` | `1` | `1.562 s` | `.onion` invite URI (no raw IP leak), LAN rendezvous, dual-peer loopback TCP handshake & Dandelion++ Room sync |
-| `PlatformStressTest` | `5` | `5` | `15.478 s` | 16-node cluster, 24 KEM handshakes, 70 burst calls, 20 exploit waves, 20-round/100-record audit, E2E ZK listing & escrow |
-| `DltQuantumTest` | `7` | `7` | `2.880 s` | `ML-DSA`, `SLH-DSA`, `ML-KEM-768`, CSV PII redaction, contract registry, PGP/HTLC verification, Image NFT vault |
-| `DtraTokenRegistryTest` | `10` | `10` | `0.829 s` | `SAFETH`, `SFT` (`21M`), `DTRA` (`10M`) caps, minter authorization, treasury sends & conservation |
-| `DtraPriceOracleTest` | `3` | `3` | `0.010 s` | `$0.10` / `$1.00` pegs, dynamic DTRA upward demand & surplus valuation |
-| `DtraTransactionPolicyTest` | `5` | `5` | `0.218 s` | CSPRNG `dtra-pq1...` rotation, `0.0005 SAFETH` BigInteger reserve math |
-| `TokenPurchaseManagerTest` | `9` | `9` | `0.119 s` | Cash App `$Safeth`, BTC/HBAR/ETH public chain matching, MoonPay rails |
-| `ExampleRobolectricTest` | `1` | `1` | `0.028 s` | Android app context & string resources |
-| `ExampleUnitTest` | `1` | `1` | `0.001 s` | JVM baseline smoke check |
-| **Total** | **`60`** | **`60`** | **100% Pass** | Full Android APK compilation verified via `compile_applet` |
+| Test Suite | Tests | Passed | Coverage Summary |
+|---|---|---|---|
+| `DagRingSignatureTest` | `1` | `1` | `>= 16` decoy ring, canonical nullifier invariance, `ML-LSAG v2` sign/verify, Key Image double-spend check, `ML-KEM-768` stealth scan |
+| `PrivacyHardeningP0ToP3Test` | `9` | `9` | Spoofed nonce & `samplerVersion` mismatch rejection, gamma replay determinism, bucket conservation, conservative `UPPER_BOUND`, **per-bucket `GammaCalibrationTool` gate (200/bucket)**, `PENDING_TRANSPORT` vs `PASS`, **cross-device 3/4 PQ quorum (rejects 1/4, 2/4, 4/4 intra-device, spoofed `devicePeerId`)**, **hybrid-network LAN sync with Orbot/I2P down**, tracking auto-delete on positive feedback |
+| `SmartContractV2AndOneClickLaunchTest` | `6` | `6` | All 5 v2.1.0 contracts, one-click launch, anonymous market listings, optional ring proof rejection |
+| `EphemeralPgpChatTest` | `3` | `3` | `ML-KEM-768 + ML-DSA-65` PGP seal/open, TTL expiry, `CharArray` zero-fill, zero Room chat tables, live TCP chat + `ChatWipeSignal` |
+| `P2pMeshTest` | `1` | `1` | `.onion` invite URI (no raw IP leak), LAN rendezvous, dual-peer loopback TCP handshake & Dandelion++ Room sync |
+| `PlatformStressTest` | `5` | `5` | 16-node cluster, 24 KEM handshakes, 70 burst calls, 20 exploit waves, 20-round/100-record audit, E2E ZK listing & escrow |
+| `DltQuantumTest` | `7` | `7` | `ML-DSA`, `SLH-DSA`, `ML-KEM-768`, CSV PII redaction, contract registry, PGP/HTLC verification, Image NFT vault |
+| `DtraTokenRegistryTest` | `10` | `10` | `SAFETH`, `SFT` (`21M`), `DTRA` (`10M`) caps, minter authorization, treasury sends & conservation |
+| `DtraPriceOracleTest` | `3` | `3` | `$0.10` / `$1.00` pegs, dynamic DTRA upward demand & surplus valuation |
+| `DtraTransactionPolicyTest` | `5` | `5` | CSPRNG `dtra-pq1...` rotation, `0.0005 SAFETH` BigInteger reserve math |
+| `TokenPurchaseManagerTest` | `9` | `9` | Cash App `$Safeth`, BTC/HBAR/ETH public chain matching, MoonPay rails |
+| `ExampleRobolectricTest` | `1` | `1` | Android app context & string resources |
+| `ExampleUnitTest` | `1` | `1` | JVM baseline smoke check |
+| **Total** | **`61`** | **`61`** | **100% Pass** — full Android APK compilation verified via `compile_applet` |
 
 ---
 
@@ -361,12 +362,12 @@ Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on 
 
 ```text
 /
-├── WHITEPAPER.md                              # Technical White Paper v16.0 (App v31.0)
+├── WHITEPAPER.md                              # Technical White Paper v16.1 (App v32.0)
 ├── WHITEPAPER.pdf                             # Synchronized PDF White Paper
-├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article (App v31.0)
+├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article (App v32.0)
 ├── DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article
 ├── docs/
-│   └── EXTERNAL_AUDIT_PACKET.md               # Independent cryptanalysis submission packet
+│   └── EXTERNAL_AUDIT_PACKET.md               # Audit packet (PREPARED — NOT YET SUBMITTED)
 ├── build-android.sh / build-windows.bat       # Reproducible Android & Windows builds
 ├── .github/workflows/build.yml                # Dual-OS GitHub Actions CI
 ├── contracts/                                 # v2.1.0 smart contract JSON specs & README

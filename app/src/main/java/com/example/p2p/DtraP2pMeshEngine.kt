@@ -149,11 +149,24 @@ class DtraP2pMeshEngine(
         return null
     }
 
+    /**
+     * Hybrid-network socket factory:
+     *  - When a local SOCKS5 proxy (Orbot :9050 / I2P :4447) is bound, `.onion`/`.b32.i2p` hosts
+     *    and non-loopback peers route through SOCKS5 with unresolved DNS.
+     *  - When no proxy is bound, LAN / clear-net TCP peers continue syncing normally without
+     *    stalling; `.onion`/`.b32.i2p` peers fail cleanly per-call and are skipped until proxy comes up.
+     */
+    internal fun isOverlayHost(host: String): Boolean =
+        host.endsWith(".onion", ignoreCase = true) ||
+            host.endsWith(".b32.i2p", ignoreCase = true)
+
     internal fun openOutboundSocket(host: String, port: Int, timeoutMs: Int = 7_000): Socket {
         val proxyCfg = onionProxyConfig
-        val isOverlayHost = host.endsWith(".onion", ignoreCase = true) ||
-            host.endsWith(".b32.i2p", ignoreCase = true)
-        return if (proxyCfg != null && isOverlayHost) {
+        val overlay = isOverlayHost(host)
+        if (overlay && proxyCfg == null) {
+            throw java.io.IOException("Overlay host $host unreachable without bound Tor/I2P SOCKS5 proxy; LAN/clear-net peers continue syncing.")
+        }
+        return if (proxyCfg != null && overlay) {
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
             Socket(proxy).apply {
                 soTimeout = timeoutMs

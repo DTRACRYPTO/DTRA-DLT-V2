@@ -867,35 +867,53 @@ class DtraSmartContractEngine {
     data class ThresholdResetApproval(
         val validatorId: String,
         val validatorName: String,
+        val devicePeerId: String,
         val algorithm: com.example.crypto.PqcSignatureAlgorithm,
         val signatureBase64: String
     )
 
     companion object {
-        const val THRESHOLD_RESET_QUORUM = 3 // 3-of-4 BFT PQ validator quorum required on mainnet
+        /** 3-of-4 distinct peer devices required on mainnet (4 local validators on 1 phone = 1 device). */
+        const val THRESHOLD_RESET_QUORUM = 3
 
-        fun canonicalThresholdResetMessage(roundNumber: Long, reason: String): ByteArray =
-            "DTRA-THRESHOLD-RESET-V1|round=$roundNumber|reason=${reason.trim()}".toByteArray(Charsets.UTF_8)
+        fun resolveDevicePeerId(node: ValidatorNode): String =
+            node.ownerUid.trim().ifBlank {
+                if (node.isLocalDeviceNode) "local-device" else "peer-${node.id}"
+            }
+
+        fun canonicalThresholdResetMessage(
+            roundNumber: Long,
+            reason: String,
+            devicePeerId: String
+        ): ByteArray =
+            "DTRA-THRESHOLD-RESET-V2|round=$roundNumber|reason=${reason.trim()}|peer=${devicePeerId.trim()}"
+                .toByteArray(Charsets.UTF_8)
 
         fun signThresholdResetApprovals(
             validators: List<ValidatorNode>,
             roundNumber: Long,
             reason: String
-        ): List<ThresholdResetApproval> {
-            val msg = canonicalThresholdResetMessage(roundNumber, reason)
-            return validators
+        ): List<ThresholdResetApproval> =
+            validators
                 .filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
                 .distinctBy { it.id }
                 .map { node ->
+                    val peerId = resolveDevicePeerId(node)
+                    val msg = canonicalThresholdResetMessage(roundNumber, reason, peerId)
                     ThresholdResetApproval(
                         validatorId = node.id,
                         validatorName = node.name,
+                        devicePeerId = peerId,
                         algorithm = node.sigAlgorithm,
                         signatureBase64 = QuantumCryptoEngine.sign(node.sigAlgorithm, node.sigPrivateKeyBase64, msg)
                     )
                 }
-        }
 
+        /**
+         * Verifies that at least [requiredQuorum] DISTINCT device peer identities signed the reset.
+         * Multiple local validators belonging to the same device (same `ownerUid` / `local-device`)
+         * collapse to a SINGLE vote so one device owner cannot unilaterally satisfy 3-of-4.
+         */
         fun verifyThresholdResetQuorum(
             approvals: List<ThresholdResetApproval>,
             validators: List<ValidatorNode>,
@@ -903,21 +921,28 @@ class DtraSmartContractEngine {
             reason: String,
             requiredQuorum: Int = THRESHOLD_RESET_QUORUM
         ): Pair<Boolean, Int> {
-            val msg = canonicalThresholdResetMessage(roundNumber, reason)
             val byId = validators.associateBy { it.id }
-            val verifiedIds = approvals
+            val verifiedPeerIds = mutableSetOf<String>()
+            approvals
                 .distinctBy { it.validatorId }
-                .count { approval ->
-                    val node = byId[approval.validatorId] ?: return@count false
-                    node.sigPublicKeyBase64.isNotBlank() &&
-                        QuantumCryptoEngine.verify(
-                            algorithm = approval.algorithm,
-                            publicKeyBase64 = node.sigPublicKeyBase64,
-                            message = msg,
-                            signatureBase64 = approval.signatureBase64
-                        )
+                .forEach { approval ->
+                    val node = byId[approval.validatorId] ?: return@forEach
+                    val boundPeerId = resolveDevicePeerId(node)
+                    // Reject any signer attempting to spoof a different devicePeerId than the registry binding
+                    if (approval.devicePeerId.trim() != boundPeerId) return@forEach
+                    if (node.sigPublicKeyBase64.isBlank()) return@forEach
+                    val msg = canonicalThresholdResetMessage(roundNumber, reason, boundPeerId)
+                    val ok = QuantumCryptoEngine.verify(
+                        algorithm = approval.algorithm,
+                        publicKeyBase64 = node.sigPublicKeyBase64,
+                        message = msg,
+                        signatureBase64 = approval.signatureBase64
+                    )
+                    if (ok) {
+                        verifiedPeerIds.add(boundPeerId)
+                    }
                 }
-            return (verifiedIds >= requiredQuorum) to verifiedIds
+            return (verifiedPeerIds.size >= requiredQuorum) to verifiedPeerIds.size
         }
     }
 
@@ -925,9 +950,9 @@ class DtraSmartContractEngine {
      * Clears all contract runtime caches (spentKeyImages, anti-replay digests, tracking commitments,
      * threat score/limits) and redeploys all 5 v2.1.0 smart contracts on the specified consensus round.
      *
-     * On mainnet (`isMainnetMode = true`), single-admin reset is DISALLOWED: callers MUST supply
-     * >= 3 verified PQC validator signatures (`THRESHOLD_RESET_QUORUM`). Single-admin bypass is
-     * strictly dev/test-only (`isMainnetMode = false`).
+     * On mainnet (`isMainnetMode = true`), single-device reset is DISALLOWED: callers MUST supply
+     * >= 3 verified PQC signatures from DISTINCT device peer identities (`THRESHOLD_RESET_QUORUM`).
+     * Single-device bypass is strictly dev/test-only (`isMainnetMode = false`).
      */
     fun resetAndRedeployAllContracts(
         caller: ValidatorNode,
@@ -937,9 +962,9 @@ class DtraSmartContractEngine {
         reason: String = "v2.1.0 runtime cache reset & redeploy",
         isMainnetMode: Boolean = true
     ): AdaptiveContractState {
-        val verifiedCount: Int
+        val verifiedDeviceCount: Int
         if (isMainnetMode) {
-            val (quorumMet, count) = verifyThresholdResetQuorum(
+            val (quorumMet, distinctDevices) = verifyThresholdResetQuorum(
                 approvals = approvals,
                 validators = validators,
                 roundNumber = roundNumber,
@@ -947,12 +972,14 @@ class DtraSmartContractEngine {
             )
             if (!quorumMet) {
                 throw SecurityException(
-                    "Mainnet contract reset requires $THRESHOLD_RESET_QUORUM verified PQC validator signatures (got $count). Single-admin reset is dev-only."
+                    "Mainnet contract reset requires $THRESHOLD_RESET_QUORUM DISTINCT device peer PQC signatures " +
+                        "(verified distinct devices: $distinctDevices; local validators on one device count as 1). " +
+                        "Single-device reset is dev-only."
                 )
             }
-            verifiedCount = count
+            verifiedDeviceCount = distinctDevices
         } else {
-            verifiedCount = 0
+            verifiedDeviceCount = 0
         }
 
         DtraContractRegistry.resetAllRuntimeState()
@@ -965,7 +992,13 @@ class DtraSmartContractEngine {
                 encryptedExecutionsCount = 1
             )
         }
-        val authTag = if (isMainnetMode) "ThresholdQuorum $verifiedCount/${validators.size.coerceAtLeast(THRESHOLD_RESET_QUORUM)} PQ Verified" else "DEV_ONLY_UNPROTECTED_RESET"
+        val totalDistinctDevices = validators.map { resolveDevicePeerId(it) }.distinct().size
+            .coerceAtLeast(THRESHOLD_RESET_QUORUM)
+        val authTag = if (isMainnetMode) {
+            "CrossDeviceQuorum $verifiedDeviceCount/$totalDistinctDevices PQ Devices Verified"
+        } else {
+            "DEV_ONLY_UNPROTECTED_RESET"
+        }
         val event = ContractExecutionEvent(
             id = "evt_reset_redeploy_$now",
             contractAddress = state.contractAddress,
