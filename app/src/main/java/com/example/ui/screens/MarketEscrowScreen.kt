@@ -31,8 +31,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBusiness
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Lock
@@ -40,26 +46,34 @@ import androidx.compose.material.icons.filled.NoPhotography
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +87,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,11 +95,16 @@ import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.SealedNftImage
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
+import com.example.dlt.DtraDemandRegime
+import com.example.dlt.DtraPriceOracle
+import com.example.dlt.DtraPriceOracleState
+import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.ListingStatus
 import com.example.dlt.MarketplaceItem
 import com.example.dlt.ProductCategory
+import com.example.dlt.TokenOracleQuote
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
 import com.example.ui.components.MonospaceFieldRow
@@ -100,6 +120,7 @@ import com.example.ui.theme.LatticeCyanContainer
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.QuantumTeal
 import java.io.File
+import java.util.Locale
 
 private enum class MarketSubTab { BROWSE, ESCROWS, SELL }
 
@@ -108,7 +129,9 @@ fun MarketEscrowScreen(
     uiState: DltUiState,
     onCaptureItemPhoto: (File) -> Unit,
     onUploadItemPhoto: (Uri) -> Unit,
+    onGenerateProductArt: (title: String, category: String) -> Unit = { _, _ -> },
     onCreateListing: (title: String, description: String, category: String, priceText: String, isAnonymous: Boolean) -> Unit,
+    onRemoveListing: (itemId: String) -> Unit = {},
     onBuyWithEscrow: (MarketplaceItem) -> Unit,
     onUpdateTracking: (escrowId: String, carrier: String, trackingNumber: String, isDelivered: Boolean) -> Unit,
     onSubmitFeedback: (escrowId: String, isPositive: Boolean, stars: Int, comment: String) -> Unit,
@@ -120,6 +143,25 @@ fun MarketEscrowScreen(
     var activeTab by remember { mutableStateOf(MarketSubTab.BROWSE) }
     var selectedCategoryFilter by remember { mutableStateOf("All") }
     var showPgpKeyDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.marketListingCreatedCount) {
+        if (uiState.marketListingCreatedCount > 0) {
+            activeTab = MarketSubTab.BROWSE
+        }
+    }
+
+    LaunchedEffect(uiState.marketEscrowCreatedCount) {
+        if (uiState.marketEscrowCreatedCount > 0) {
+            activeTab = MarketSubTab.ESCROWS
+        }
+    }
+
+    val availableCategories = remember(uiState.marketplaceItems) {
+        (ProductCategory.entries.map { it.displayName } +
+            uiState.marketplaceItems.map { it.category.trim() })
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(Locale.US) }
+    }
 
     val filteredListings = remember(uiState.marketplaceItems, selectedCategoryFilter) {
         if (selectedCategoryFilter == "All") uiState.marketplaceItems
@@ -157,7 +199,7 @@ fun MarketEscrowScreen(
                             style = MaterialTheme.typography.headlineMedium
                         )
                         Text(
-                            text = "Held on hold until tracking DELIVERED & Positive Feedback • $COPYRIGHT_SAFETH_MINISTRIES",
+                            text = "Live shared listings across all peers • Held on hold until DELIVERED & Positive Feedback",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -178,6 +220,10 @@ fun MarketEscrowScreen(
             }
 
             item {
+                MarketPriceOracleCard(oracle = uiState.priceOracle)
+            }
+
+            item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.45f))
@@ -193,7 +239,7 @@ fun MarketEscrowScreen(
                         ) {
                             Text("Available SAFETH Cash", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = formatSafeth(uiState.availableSafethMicro),
+                                text = "${formatSafeth(uiState.availableSafethMicro)} (${uiState.priceOracle.formatSafethMicroAsUsd(uiState.availableSafethMicro)})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EmeraldVerified
                             )
@@ -205,13 +251,49 @@ fun MarketEscrowScreen(
                         ) {
                             Text("Escrow On Hold", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = formatSafeth(uiState.lockedInEscrowMicro),
+                                text = "${formatSafeth(uiState.lockedInEscrowMicro)} (${uiState.priceOracle.formatSafethMicroAsUsd(uiState.lockedInEscrowMicro)})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = AmberWarning
                             )
                         }
                         uiState.userPgpKey?.let { key ->
                             MonospaceFieldRow("Your PGP Approval Key", key.keyId)
+                        }
+                    }
+                }
+            }
+
+            item {
+                AnimatedVisibility(visible = !uiState.marketFeedbackMessage.isNullOrBlank()) {
+                    val feedback = uiState.marketFeedbackMessage.orEmpty()
+                    val isError = uiState.marketFeedbackIsError
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isError) CrimsonContainer else EmeraldContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            (if (isError) CrimsonTamper else EmeraldVerified).copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("market_feedback_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+                                contentDescription = if (isError) "Marketplace error" else "Marketplace success",
+                                tint = if (isError) CrimsonTamper else EmeraldVerified,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = feedback,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isError) CrimsonTamper else EmeraldVerified
+                            )
                         }
                     }
                 }
@@ -257,22 +339,12 @@ fun MarketEscrowScreen(
             when (activeTab) {
                 MarketSubTab.BROWSE -> {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val filterCats = listOf("All") + ProductCategory.entries.map { it.displayName }
-                            filterCats.forEach { cat ->
-                                FilterChip(
-                                    selected = selectedCategoryFilter == cat,
-                                    onClick = { selectedCategoryFilter = cat },
-                                    label = { Text(cat) },
-                                    modifier = Modifier.testTag("filter_cat_${cat.lowercase()}")
-                                )
-                            }
-                        }
+                        BrowseCategoryDropdown(
+                            selectedCategory = selectedCategoryFilter,
+                            categories = availableCategories,
+                            marketplaceItems = uiState.marketplaceItems,
+                            onSelectCategory = { selectedCategoryFilter = it }
+                        )
                     }
 
                     if (filteredListings.isEmpty()) {
@@ -290,14 +362,15 @@ fun MarketEscrowScreen(
                         }
                     } else {
                         items(filteredListings, key = { it.id }) { item ->
+                            val isOwnListing = item.sellerUid.isNotBlank() && item.sellerUid == uiState.currentUid
                             MarketplaceListingCard(
                                 item = item,
+                                isOwnListing = isOwnListing,
+                                priceOracle = uiState.priceOracle,
                                 isBusy = uiState.isBusy,
                                 onInspectNft = { onInspectNft(item.nftTokenId) },
-                                onBuyWithEscrow = {
-                                    onBuyWithEscrow(item)
-                                    activeTab = MarketSubTab.ESCROWS
-                                }
+                                onBuyWithEscrow = { onBuyWithEscrow(item) },
+                                onRemoveListing = { onRemoveListing(item.id) }
                             )
                         }
                     }
@@ -335,6 +408,8 @@ fun MarketEscrowScreen(
                         items(uiState.escrows, key = { it.id }) { escrow ->
                             EscrowContractCard(
                                 escrow = escrow,
+                                currentUid = uiState.currentUid,
+                                priceOracle = uiState.priceOracle,
                                 isBusy = uiState.isBusy,
                                 onInspectNft = { onInspectNft(escrow.nftTokenId) },
                                 onUpdateTracking = { carrier, trackingNum, delivered ->
@@ -353,13 +428,13 @@ fun MarketEscrowScreen(
                     item {
                         CreateListingCard(
                             isBusy = uiState.isBusy,
+                            priceOracle = uiState.priceOracle,
+                            availableCategories = availableCategories,
                             capturedItemImage = uiState.capturedItemImage,
                             onCaptureItemPhoto = onCaptureItemPhoto,
                             onUploadItemPhoto = onUploadItemPhoto,
-                            onCreateListing = { title, desc, cat, price, isAnon ->
-                                onCreateListing(title, desc, cat, price, isAnon)
-                                activeTab = MarketSubTab.BROWSE
-                            }
+                            onGenerateProductArt = onGenerateProductArt,
+                            onCreateListing = onCreateListing
                         )
                     }
                 }
@@ -369,11 +444,177 @@ fun MarketEscrowScreen(
 }
 
 @Composable
+private fun MarketPriceOracleCard(
+    oracle: DtraPriceOracleState
+) {
+    val regimeColors = when (oracle.demandRegime) {
+        DtraDemandRegime.HIGH_DEMAND, DtraDemandRegime.ACCUMULATION -> EmeraldContainer to EmeraldVerified
+        DtraDemandRegime.BALANCED -> LatticeCyanContainer to LatticeCyan
+        DtraDemandRegime.SUPPLY_SURPLUS -> AmberContainer to AmberWarning
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, LatticeCyan.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("market_price_oracle_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ShowChart,
+                        contentDescription = "Live DTRA Price Oracle",
+                        tint = LatticeCyan
+                    )
+                    Column {
+                        Text(
+                            text = "Live Token Price Oracle",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "DAG Supply & Demand Pricing • SAFETH $0.10 • SFT $1.00 • DTRA Starts $10.00",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                StatusPill(
+                    text = oracle.demandRegime.label,
+                    containerColor = regimeColors.first,
+                    contentColor = regimeColors.second
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                oracle.quotes.forEach { quote ->
+                    OracleQuoteChipCard(quote = quote)
+                }
+            }
+
+            Text(
+                text = "DTRA Circulating: ${DtraTokenRegistry.formatWholeUnits(oracle.dtraCirculatingSupply)} / ${DtraTokenRegistry.formatWholeUnits(oracle.dtraTotalSupply)} • Treasury Remaining: ${DtraTokenRegistry.formatWholeUnits(oracle.dtraTreasuryRemaining)} • Market Ops: ${oracle.activeUserMarketDemandCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun OracleQuoteChipCard(
+    quote: TokenOracleQuote
+) {
+    val isNegative = quote.isDynamic && quote.deltaPercent < -0.005
+    val isPositive = quote.isDynamic && quote.deltaPercent > 0.005
+    val accent = when {
+        !quote.isDynamic && quote.symbol == DtraTokenRegistry.SAFETH_CASH.symbol -> EmeraldVerified
+        !quote.isDynamic -> LatticeCyan
+        isNegative -> AmberWarning
+        else -> QuantumTeal
+    }
+    val badgeBg = when {
+        !quote.isDynamic -> MaterialTheme.colorScheme.surface
+        isNegative -> CrimsonContainer
+        else -> EmeraldContainer
+    }
+    val badgeFg = when {
+        !quote.isDynamic -> MaterialTheme.colorScheme.onSurfaceVariant
+        isNegative -> CrimsonTamper
+        else -> EmeraldVerified
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .widthIn(min = 148.dp)
+            .testTag("oracle_quote_${quote.symbol.lowercase(Locale.US)}")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = quote.symbol,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+                StatusPill(
+                    text = quote.formattedDeltaPercent,
+                    containerColor = badgeBg,
+                    contentColor = badgeFg
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = quote.formattedUsdPrice,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (isPositive) {
+                    Icon(
+                        imageVector = Icons.Filled.TrendingUp,
+                        contentDescription = "Price rising",
+                        tint = EmeraldVerified,
+                        modifier = Modifier.size(16.dp)
+                    )
+                } else if (isNegative) {
+                    Icon(
+                        imageVector = Icons.Filled.TrendingDown,
+                        contentDescription = "Price falling",
+                        tint = CrimsonTamper,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = quote.statusNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun MarketplaceListingCard(
     item: MarketplaceItem,
+    isOwnListing: Boolean,
+    priceOracle: DtraPriceOracleState,
     isBusy: Boolean,
     onInspectNft: () -> Unit,
-    onBuyWithEscrow: () -> Unit
+    onBuyWithEscrow: () -> Unit,
+    onRemoveListing: () -> Unit
 ) {
     val statusColors = when (item.status) {
         ListingStatus.AVAILABLE -> EmeraldContainer to EmeraldVerified
@@ -383,10 +624,14 @@ private fun MarketplaceListingCard(
     val shieldedBitmap = remember(item.nftImagePath) {
         ImageNftVault.loadShieldedPreviewBitmap(item.nftImagePath)
     }
+    val usdEquivalent = priceOracle.formatSafethMicroAsUsd(item.priceMicroSafeth)
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+        border = BorderStroke(
+            1.dp,
+            if (isOwnListing) QuantumTeal.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -397,7 +642,7 @@ private fun MarketplaceListingCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleLarge,
@@ -410,11 +655,23 @@ private fun MarketplaceListingCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                StatusPill(
-                    text = item.status.label,
-                    containerColor = statusColors.first,
-                    contentColor = statusColors.second
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isOwnListing) {
+                        StatusPill(
+                            text = "YOUR LISTING",
+                            containerColor = LatticeCyanContainer,
+                            contentColor = LatticeCyan
+                        )
+                    }
+                    StatusPill(
+                        text = item.status.label,
+                        containerColor = statusColors.first,
+                        contentColor = statusColors.second
+                    )
+                }
             }
 
             Box(
@@ -489,24 +746,43 @@ private fun MarketplaceListingCard(
             MonospaceFieldRow("Product Image NFT", item.nftTokenId)
             MonospaceFieldRow("Copyright", item.copyrightNotice)
             MonospaceFieldRow("Seller PGP Key", item.sellerPgpKeyId)
-            MonospaceFieldRow("Escrow Price", formatSafeth(item.priceMicroSafeth))
+            MonospaceFieldRow("Escrow Price", "${formatSafeth(item.priceMicroSafeth)} ($usdEquivalent USD)")
 
-            Button(
-                onClick = onBuyWithEscrow,
-                enabled = !isBusy && item.status == ListingStatus.AVAILABLE,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("buy_escrow_${item.id}")
-            ) {
-                Icon(Icons.Filled.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
+            if (isOwnListing && item.status == ListingStatus.AVAILABLE) {
                 Text(
-                    if (item.status == ListingStatus.AVAILABLE) {
-                        "Buy in Escrow (${formatSafeth(item.priceMicroSafeth)})"
-                    } else {
-                        item.status.label
-                    }
+                    text = "Visible to all peer accounts for purchase in escrow.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LatticeCyan
                 )
+                OutlinedButton(
+                    onClick = onRemoveListing,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remove_listing_${item.id}")
+                ) {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Remove Listing")
+                }
+            } else {
+                Button(
+                    onClick = onBuyWithEscrow,
+                    enabled = !isBusy && item.status == ListingStatus.AVAILABLE,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("buy_escrow_${item.id}")
+                ) {
+                    Icon(Icons.Filled.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        if (item.status == ListingStatus.AVAILABLE) {
+                            "Buy in Escrow (${formatSafeth(item.priceMicroSafeth)} • $usdEquivalent)"
+                        } else {
+                            item.status.label
+                        }
+                    )
+                }
             }
         }
     }
@@ -515,6 +791,8 @@ private fun MarketplaceListingCard(
 @Composable
 private fun EscrowContractCard(
     escrow: EscrowTransaction,
+    currentUid: String,
+    priceOracle: DtraPriceOracleState,
     isBusy: Boolean,
     onInspectNft: () -> Unit,
     onUpdateTracking: (carrier: String, trackingNumber: String, isDelivered: Boolean) -> Unit,
@@ -533,6 +811,15 @@ private fun EscrowContractCard(
         mutableStateOf("Product arrived as described in great condition.")
     }
 
+    val isBuyer = currentUid.isBlank() || escrow.buyerUid.isBlank() || escrow.buyerUid == currentUid
+    val isSeller = currentUid.isBlank() || escrow.sellerUid.isBlank() || escrow.sellerUid == currentUid
+    val roleLabel = when {
+        escrow.buyerUid == currentUid && escrow.sellerUid == currentUid -> "BUYER & SELLER"
+        escrow.buyerUid == currentUid -> "YOUR ROLE: BUYER"
+        escrow.sellerUid == currentUid -> "YOUR ROLE: SELLER"
+        else -> "NETWORK ESCROW"
+    }
+
     val carriers = listOf("UPS", "FedEx", "USPS", "DHL")
     val statusColor = when (escrow.status) {
         EscrowStatus.FUNDED_LOCKED -> AmberContainer to AmberWarning
@@ -540,6 +827,7 @@ private fun EscrowContractCard(
         EscrowStatus.RELEASED_SETTLED -> EmeraldContainer to EmeraldVerified
         EscrowStatus.DISPUTED, EscrowStatus.REFUNDED -> CrimsonContainer to CrimsonTamper
     }
+    val usdValue = priceOracle.formatSafethMicroAsUsd(escrow.amountMicroSafeth)
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -554,7 +842,7 @@ private fun EscrowContractCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = escrow.itemTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -562,16 +850,26 @@ private fun EscrowContractCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Escrow ${escrow.id} • ${formatSafeth(escrow.amountMicroSafeth)}",
+                        text = "Escrow ${escrow.id} • ${formatSafeth(escrow.amountMicroSafeth)} ($usdValue)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                StatusPill(
-                    text = escrow.status.label,
-                    containerColor = statusColor.first,
-                    contentColor = statusColor.second
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    StatusPill(
+                        text = escrow.status.label,
+                        containerColor = statusColor.first,
+                        contentColor = statusColor.second
+                    )
+                    StatusPill(
+                        text = roleLabel,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = QuantumTeal
+                    )
+                }
             }
 
             MonospaceFieldRow(
@@ -605,67 +903,82 @@ private fun EscrowContractCard(
             }
 
             if (escrow.status == EscrowStatus.FUNDED_LOCKED) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (isSeller) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Step 1 (Seller): Shipment Tracking (Escrow On Hold)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AmberWarning
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                carriers.forEach { c ->
+                                    FilterChip(
+                                        selected = carrierInput == c,
+                                        onClick = { carrierInput = c },
+                                        label = { Text(c) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = trackingNumInput,
+                                onValueChange = { trackingNumInput = it },
+                                label = { Text("Tracking Number") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("escrow_tracking_input_${escrow.id}")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onUpdateTracking(carrierInput, trackingNumInput, false) },
+                                    enabled = !isBusy && trackingNumInput.trim().length >= 4,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("escrow_in_transit_${escrow.id}")
+                                ) {
+                                    Text("Save In Transit", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Button(
+                                    onClick = { onUpdateTracking(carrierInput, trackingNumInput, true) },
+                                    enabled = !isBusy && trackingNumInput.trim().length >= 4,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("escrow_deliver_${escrow.id}")
+                                ) {
+                                    Icon(Icons.Filled.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Mark Delivered", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AmberContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f))
                     ) {
                         Text(
-                            text = "Step 1: Shipment Tracking (Escrow On Hold)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = AmberWarning
+                            text = "Step 1: Waiting for Seller to upload carrier tracking and mark package DELIVERED before Buyer feedback unlocks.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AmberWarning,
+                            modifier = Modifier.padding(12.dp)
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            carriers.forEach { c ->
-                                FilterChip(
-                                    selected = carrierInput == c,
-                                    onClick = { carrierInput = c },
-                                    label = { Text(c) }
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = trackingNumInput,
-                            onValueChange = { trackingNumInput = it },
-                            label = { Text("Tracking Number") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("escrow_tracking_input_${escrow.id}")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onUpdateTracking(carrierInput, trackingNumInput, false) },
-                                enabled = !isBusy && trackingNumInput.trim().length >= 4,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("escrow_in_transit_${escrow.id}")
-                            ) {
-                                Text("Save In Transit", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Button(
-                                onClick = { onUpdateTracking(carrierInput, trackingNumInput, true) },
-                                enabled = !isBusy && trackingNumInput.trim().length >= 4,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("escrow_deliver_${escrow.id}")
-                            ) {
-                                Icon(Icons.Filled.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Mark Delivered", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
                     }
                 }
             }
@@ -673,94 +986,109 @@ private fun EscrowContractCard(
             if (escrow.isTrackingDelivered &&
                 (escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP || escrow.status == EscrowStatus.DISPUTED)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = EmeraldContainer.copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (isBuyer) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = EmeraldContainer.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f))
                     ) {
-                        Text(
-                            text = "Step 2: Leave Feedback to Release Escrow",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = EmeraldVerified
-                        )
-                        Text(
-                            text = "Package tracking confirms DELIVERED. Leaving Positive Feedback (4–5★) + PGP signature releases escrow funds on hold and claims the Product Image NFT. Negative feedback (1–3★) keeps funds on hold.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            (1..5).forEach { star ->
-                                FilterChip(
-                                    selected = selectedStars == star,
-                                    onClick = { selectedStars = star },
-                                    label = { Text("$star★") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.Star,
-                                            contentDescription = null,
-                                            tint = if (star >= 4) EmeraldVerified else AmberWarning,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("escrow_star_${escrow.id}_$star")
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = feedbackComment,
-                            onValueChange = { feedbackComment = it },
-                            label = { Text("Buyer Feedback Comment") },
-                            minLines = 2,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("escrow_feedback_input_${escrow.id}")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    onSubmitFeedback(true, selectedStars.coerceAtLeast(4), feedbackComment)
-                                },
-                                enabled = !isBusy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldVerified,
-                                    contentColor = ObsidianBg
-                                ),
+                            Text(
+                                text = "Step 2 (Buyer): Leave Feedback to Release Escrow",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EmeraldVerified
+                            )
+                            Text(
+                                text = "Package tracking confirms DELIVERED. Leaving Positive Feedback (4–5★) + PGP signature releases escrow funds on hold and claims the Product Image NFT. Negative feedback (1–3★) keeps funds on hold.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
                                 modifier = Modifier
-                                    .weight(1.3f)
-                                    .testTag("escrow_pgp_approve_${escrow.id}")
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Filled.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Positive + Release (PGP)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                (1..5).forEach { star ->
+                                    FilterChip(
+                                        selected = selectedStars == star,
+                                        onClick = { selectedStars = star },
+                                        label = { Text("$star★") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.Star,
+                                                contentDescription = null,
+                                                tint = if (star >= 4) EmeraldVerified else AmberWarning,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("escrow_star_${escrow.id}_$star")
+                                    )
+                                }
                             }
-                            if (escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP) {
-                                OutlinedButton(
+                            OutlinedTextField(
+                                value = feedbackComment,
+                                onValueChange = { feedbackComment = it },
+                                label = { Text("Buyer Feedback Comment") },
+                                minLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("escrow_feedback_input_${escrow.id}")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
                                     onClick = {
-                                        onSubmitFeedback(false, selectedStars.coerceAtMost(3), feedbackComment)
+                                        onSubmitFeedback(true, selectedStars.coerceAtLeast(4), feedbackComment)
                                     },
                                     enabled = !isBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldVerified,
+                                        contentColor = ObsidianBg
+                                    ),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("escrow_negative_feedback_${escrow.id}")
+                                        .weight(1.3f)
+                                        .testTag("escrow_pgp_approve_${escrow.id}")
                                 ) {
-                                    Icon(Icons.Filled.ThumbDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Hold / Issue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(Icons.Filled.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Positive + Release (PGP)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (escrow.status == EscrowStatus.DELIVERED_AWAITING_PGP) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onSubmitFeedback(false, selectedStars.coerceAtMost(3), feedbackComment)
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("escrow_negative_feedback_${escrow.id}")
+                                    ) {
+                                        Icon(Icons.Filled.ThumbDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Hold / Issue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = LatticeCyanContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, LatticeCyan.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "Step 2: Tracking is DELIVERED. Waiting for Buyer to submit Positive Feedback + PGP Release to unlock ${formatSafeth(escrow.amountMicroSafeth)} ($usdValue).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LatticeCyan,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
@@ -772,7 +1100,7 @@ private fun EscrowContractCard(
                 )
             }
 
-            if (escrow.status == EscrowStatus.FUNDED_LOCKED || escrow.status == EscrowStatus.DISPUTED) {
+            if ((isBuyer || isSeller) && (escrow.status == EscrowStatus.FUNDED_LOCKED || escrow.status == EscrowStatus.DISPUTED)) {
                 OutlinedButton(
                     onClick = onRefund,
                     enabled = !isBusy,
@@ -811,21 +1139,105 @@ private fun EscrowContractCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowseCategoryDropdown(
+    selectedCategory: String,
+    categories: List<String>,
+    marketplaceItems: List<MarketplaceItem>,
+    onSelectCategory: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = remember(categories) { listOf("All") + categories }
+    val selectedCount = remember(selectedCategory, marketplaceItems) {
+        if (selectedCategory == "All") marketplaceItems.size
+        else marketplaceItems.count { it.category.equals(selectedCategory, ignoreCase = true) }
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = if (selectedCategory == "All") {
+                "All Categories ($selectedCount)"
+            } else {
+                "$selectedCategory ($selectedCount)"
+            },
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Category Filter") },
+            leadingIcon = {
+                Icon(Icons.Filled.Category, contentDescription = null, tint = LatticeCyan)
+            },
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .testTag("browse_category_dropdown")
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { cat ->
+                val count = if (cat == "All") {
+                    marketplaceItems.size
+                } else {
+                    marketplaceItems.count { it.category.equals(cat, ignoreCase = true) }
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (cat == "All") "All Categories ($count)" else "$cat ($count)"
+                        )
+                    },
+                    onClick = {
+                        onSelectCategory(cat)
+                        expanded = false
+                    },
+                    modifier = Modifier.testTag(
+                        "browse_category_option_${cat.lowercase(Locale.US).replace(" ", "_")}"
+                    )
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateListingCard(
     isBusy: Boolean,
+    priceOracle: DtraPriceOracleState,
+    availableCategories: List<String>,
     capturedItemImage: SealedNftImage?,
     onCaptureItemPhoto: (File) -> Unit,
     onUploadItemPhoto: (Uri) -> Unit,
+    onGenerateProductArt: (String, String) -> Unit,
     onCreateListing: (String, String, String, String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(ProductCategory.ELECTRONICS.displayName) }
+    var selectedCategory by remember {
+        mutableStateOf(availableCategories.firstOrNull() ?: ProductCategory.ELECTRONICS.displayName)
+    }
+    var isCustomCategory by remember { mutableStateOf(false) }
+    var customCategoryText by remember { mutableStateOf("") }
+    var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var priceText by remember { mutableStateOf("1.500") }
     var isAnonymousListing by remember { mutableStateOf(false) }
-    val categories = ProductCategory.entries.map { it.displayName }
+
+    val effectiveCategory = if (isCustomCategory) {
+        customCategoryText.trim().take(60)
+    } else {
+        selectedCategory
+    }
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -981,6 +1393,23 @@ private fun CreateListingCard(
                             Text("Take Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = {
+                            onGenerateProductArt(
+                                title,
+                                effectiveCategory.ifBlank { ProductCategory.ELECTRONICS.displayName }
+                            )
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("generate_product_art_button")
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Generate Product Card Image")
+                    }
                 }
             }
 
@@ -1002,25 +1431,102 @@ private fun CreateListingCard(
                     .fillMaxWidth()
                     .testTag("listing_description_input")
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ExposedDropdownMenuBox(
+                expanded = categoryDropdownExpanded,
+                onExpandedChange = { categoryDropdownExpanded = !categoryDropdownExpanded },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                categories.forEach { cat ->
-                    FilterChip(
-                        selected = category == cat,
-                        onClick = { category = cat },
-                        label = { Text(cat) },
-                        modifier = Modifier.testTag("category_chip_${cat.lowercase().replace(" ", "_")}")
+                OutlinedTextField(
+                    value = if (isCustomCategory) {
+                        if (customCategoryText.isBlank()) "Custom Category (Enter below)" else customCategoryText
+                    } else {
+                        selectedCategory
+                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Product Category") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Category, contentDescription = null, tint = QuantumTeal)
+                    },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded)
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .testTag("listing_category_dropdown")
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryDropdownExpanded,
+                    onDismissRequest = { categoryDropdownExpanded = false }
+                ) {
+                    availableCategories.forEach { cat ->
+                        DropdownMenuItem(
+                            text = { Text(cat) },
+                            onClick = {
+                                selectedCategory = cat
+                                isCustomCategory = false
+                                categoryDropdownExpanded = false
+                            },
+                            modifier = Modifier.testTag(
+                                "listing_category_option_${cat.lowercase(Locale.US).replace(" ", "_")}"
+                            )
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "+ Create Custom Category",
+                                color = QuantumTeal,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = QuantumTeal)
+                        },
+                        onClick = {
+                            isCustomCategory = true
+                            categoryDropdownExpanded = false
+                        },
+                        modifier = Modifier.testTag("listing_category_create_custom")
                     )
                 }
             }
+
+            if (isCustomCategory) {
+                OutlinedTextField(
+                    value = customCategoryText,
+                    onValueChange = { next ->
+                        if (next.length <= 60) {
+                            customCategoryText = next
+                        }
+                    },
+                    label = { Text("Custom Category Name") },
+                    supportingText = {
+                        Text("Added to Marketplace category dropdown automatically (${customCategoryText.trim().length}/60)")
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("listing_custom_category_input")
+                )
+            }
+            val parsedPrice = priceText.trim().replace(",", "").toDoubleOrNull()
             OutlinedTextField(
                 value = priceText,
                 onValueChange = { priceText = it },
                 label = { Text("Escrow Price (SAFETH Cash)") },
+                supportingText = {
+                    val estUsd = if (parsedPrice != null && parsedPrice.isFinite() && parsedPrice > 0.0) {
+                        DtraPriceOracle.formatUsdTotal(parsedPrice * priceOracle.safethCashUsd)
+                    } else {
+                        "$0.00"
+                    }
+                    Text(
+                        text = "≈ $estUsd USD (${DtraPriceOracle.formatTokenUsd(priceOracle.safethCashUsd)} / SAFETH Cash) • Max 1,000,000"
+                    )
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier
@@ -1061,8 +1567,10 @@ private fun CreateListingCard(
             }
 
             Button(
-                onClick = { onCreateListing(title, description, category, priceText, isAnonymousListing) },
-                enabled = !isBusy && title.isNotBlank() && capturedItemImage != null,
+                onClick = {
+                    onCreateListing(title, description, effectiveCategory, priceText, isAnonymousListing)
+                },
+                enabled = !isBusy && title.isNotBlank() && effectiveCategory.isNotBlank() && capturedItemImage != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("publish_listing_button")
@@ -1070,9 +1578,12 @@ private fun CreateListingCard(
                 Icon(Icons.Filled.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    if (capturedItemImage == null) "Upload or Take Product Photo First"
-                    else if (isAnonymousListing) "List Product Anonymously (ZK)"
-                    else "List Product & Mint Image NFT"
+                    when {
+                        capturedItemImage == null -> "Upload or Take Product Photo First"
+                        effectiveCategory.isBlank() -> "Enter Custom Category Name"
+                        isAnonymousListing -> "List Product Anonymously (ZK)"
+                        else -> "List Product & Mint Image NFT"
+                    }
                 )
             }
         }

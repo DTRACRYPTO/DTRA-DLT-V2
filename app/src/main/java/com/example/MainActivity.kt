@@ -416,7 +416,6 @@ fun DtraQuantumApp(
                                 onSelectPlatform = viewModel::selectPlatform,
                                 onSelectSigner = viewModel::selectSignerNode,
                                 onImportCsvUri = { uri -> viewModel.importCsvFromUri(context, uri) },
-                                onLoadSampleCsv = viewModel::loadSampleCsv,
                                 onSubmitPreview = viewModel::submitPreviewToMempool,
                                 onSealConsensusRound = viewModel::sealPendingRound
                             )
@@ -426,7 +425,9 @@ fun DtraQuantumApp(
                                 uiState = uiState,
                                 onCaptureItemPhoto = viewModel::sealCapturedItemPhoto,
                                 onUploadItemPhoto = { uri -> viewModel.sealUploadedProductPhoto(context, uri) },
+                                onGenerateProductArt = viewModel::generateProductArtworkForListing,
                                 onCreateListing = viewModel::createMarketplaceListing,
+                                onRemoveListing = viewModel::removeMarketplaceListing,
                                 onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
                                 onUpdateTracking = viewModel::updateEscrowTrackingDelivered,
                                 onSubmitFeedback = viewModel::submitEscrowFeedback,

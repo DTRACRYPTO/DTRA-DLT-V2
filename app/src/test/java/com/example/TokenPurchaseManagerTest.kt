@@ -115,7 +115,22 @@ class TokenPurchaseManagerTest {
         assertTrue(order.hostedCheckoutUrl!!.startsWith("https://onramp.example.com/guest?"))
         assertTrue(order.hostedCheckoutUrl.contains("token=DTRA"))
         assertTrue(order.hostedCheckoutUrl.contains("amountUsd=50.00"))
-        assertEquals(100.0, order.estimatedTokenAmount, 0.0001)
+        assertEquals(5.0, order.estimatedTokenAmount, 0.0001)
+        assertEquals(10.0, order.unitPriceUsd, 0.0001)
+
+        // Live dynamic DTRA oracle price override must scale estimatedTokenAmount accurately.
+        val oracleOrder = TokenPurchaseManager.buildOrder(
+            token = PurchasableToken.DTRA_TOKEN,
+            rail = PaymentRail.CARD,
+            usdAmount = 50.0,
+            buyerWalletAddress = "dtra-pq1testwallet1234",
+            config = TreasuryPurchaseConfig(fiatCheckoutUrl = "https://onramp.example.com/guest"),
+            quotes = LiveSpotQuotes(),
+            orderId = "DEAD9999",
+            unitPriceUsdOverride = 12.50
+        )
+        assertEquals(12.50, oracleOrder.unitPriceUsd, 0.0001)
+        assertEquals(4.0, oracleOrder.estimatedTokenAmount, 0.0001)
 
         // Reject insecure HTTP checkout URL.
         val insecureOrder = TokenPurchaseManager.buildOrder(
@@ -128,6 +143,7 @@ class TokenPurchaseManagerTest {
             orderId = "BEEF5678"
         )
         assertNull(insecureOrder.hostedCheckoutUrl)
+        assertEquals(250.0, insecureOrder.estimatedTokenAmount, 0.0001)
     }
 
     @Test
@@ -149,11 +165,11 @@ class TokenPurchaseManagerTest {
         )
         assertEquals("\$Safeth", order.recipientAddress)
         assertEquals("https://cash.app/\$Safeth/25.00", order.cashAppPayUrl)
-        assertNotNull(order.cashAppPaymentNote)
-        assertTrue(order.cashAppPaymentNote!!.contains(buyerWallet))
-        assertTrue(order.cashAppPaymentNote!!.contains("SFT"))
-        assertTrue(order.cashAppPaymentNote!!.contains("CAFE1234"))
-        assertEquals(100.0, order.estimatedTokenAmount, 0.0001)
+        val note = requireNotNull(order.cashAppPaymentNote)
+        assertTrue(note.contains(buyerWallet))
+        assertTrue(note.contains("SFT"))
+        assertTrue(note.contains("CAFE1234"))
+        assertEquals(25.0, order.estimatedTokenAmount, 0.0001)
     }
 
     @Test

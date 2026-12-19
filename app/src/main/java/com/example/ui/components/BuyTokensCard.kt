@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TokenPurchaseEntity
+import com.example.dlt.DtraPriceOracle
+import com.example.dlt.DtraPriceOracleState
 import com.example.dlt.LiveSpotQuotes
 import com.example.dlt.PaymentRail
 import com.example.dlt.PurchasableToken
@@ -89,6 +91,7 @@ fun BuyTokensCard(
     orderId: String,
     config: TreasuryPurchaseConfig,
     spotQuotes: LiveSpotQuotes,
+    priceOracle: DtraPriceOracleState = DtraPriceOracleState(),
     isRefreshingQuotes: Boolean,
     isVerifyingTx: Boolean,
     feedbackMessage: String?,
@@ -107,8 +110,9 @@ fun BuyTokensCard(
 
     val usdPresets = listOf("10", "25", "50", "100")
     val parsedUsd = usdAmountText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    val selectedOracleUnitUsd = priceOracle.usdPriceFor(selectedToken)
 
-    val order = remember(selectedToken, selectedRail, parsedUsd, walletAddress, config, spotQuotes, orderId) {
+    val order = remember(selectedToken, selectedRail, parsedUsd, walletAddress, config, spotQuotes, orderId, selectedOracleUnitUsd) {
         TokenPurchaseManager.buildOrder(
             token = selectedToken,
             rail = selectedRail,
@@ -116,7 +120,8 @@ fun BuyTokensCard(
             buyerWalletAddress = walletAddress,
             config = config,
             quotes = spotQuotes,
-            orderId = orderId
+            orderId = orderId,
+            unitPriceUsdOverride = selectedOracleUnitUsd
         )
     }
 
@@ -197,10 +202,13 @@ fun BuyTokensCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PurchasableToken.entries.forEach { token ->
+                    val tokenOracleUsd = priceOracle.usdPriceFor(token)
                     FilterChip(
                         selected = selectedToken == token,
                         onClick = { selectedToken = token },
-                        label = { Text(token.displayName) },
+                        label = {
+                            Text("${token.displayName} (${DtraPriceOracle.formatTokenUsd(tokenOracleUsd)})")
+                        },
                         modifier = Modifier.testTag("buy_token_chip_${token.symbol.lowercase(Locale.US)}")
                     )
                 }
@@ -231,11 +239,17 @@ fun BuyTokensCard(
                 },
                 label = { Text("Purchase Amount (USD reference)") },
                 supportingText = {
+                    val unitLabel = DtraPriceOracle.formatTokenUsd(selectedOracleUnitUsd)
+                    val modeTag = if (selectedToken == PurchasableToken.DTRA_TOKEN) {
+                        "Live Supply/Demand Oracle"
+                    } else {
+                        selectedToken.rateNote
+                    }
                     Text(
                         text = if (parsedUsd > 0.0) {
-                            "Est. ${String.format(Locale.US, "%.2f", order.estimatedTokenAmount)} ${selectedToken.symbol} (${selectedToken.rateNote})"
+                            "Est. ${String.format(Locale.US, "%.2f", order.estimatedTokenAmount)} ${selectedToken.symbol} ($unitLabel ea • $modeTag)"
                         } else {
-                            "Enter an amount greater than \$0"
+                            "Rate: $unitLabel / ${selectedToken.symbol} ($modeTag)"
                         }
                     )
                 },

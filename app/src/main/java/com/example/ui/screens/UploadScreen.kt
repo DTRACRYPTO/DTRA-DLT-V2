@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
@@ -43,7 +42,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +86,6 @@ fun UploadScreen(
     onSelectPlatform: (DataSourcePlatform) -> Unit,
     onSelectSigner: (String) -> Unit,
     onImportCsvUri: (Uri) -> Unit,
-    onLoadSampleCsv: (DataSourcePlatform) -> Unit,
     onSubmitPreview: () -> Unit,
     onSealConsensusRound: () -> Unit,
     modifier: Modifier = Modifier
@@ -213,47 +210,23 @@ fun UploadScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Button(
+                            onClick = {
+                                csvPickerLauncher.launch(
+                                    arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pick_csv_button")
                         ) {
-                            Button(
-                                onClick = {
-                                    csvPickerLauncher.launch(
-                                        arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pick_csv_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Description,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Pick CSV File", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-
-                            OutlinedButton(
-                                onClick = { onLoadSampleCsv(uiState.selectedPlatform) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("load_sample_csv_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Science,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    "Sample ${uiState.selectedPlatform.displayName}",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Description,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Pick Real CSV File (${uiState.selectedPlatform.displayName})", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
                         AnimatedVisibility(visible = uiState.csvPreview != null) {

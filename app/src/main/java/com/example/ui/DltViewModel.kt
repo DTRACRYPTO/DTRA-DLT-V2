@@ -39,6 +39,8 @@ import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraPriceOracle
+import com.example.dlt.DtraPriceOracleState
 import com.example.dlt.DtraSmartContractEngine
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
@@ -130,7 +132,12 @@ data class DltUiState(
     val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
     val peerWallets: List<PeerWalletSummary> = emptyList(),
     val activeDepositAlert: DepositAlert? = null,
-    val walletDagActivity: List<WalletDagActivityItem> = emptyList()
+    val walletDagActivity: List<WalletDagActivityItem> = emptyList(),
+    val priceOracle: DtraPriceOracleState = DtraPriceOracleState(),
+    val marketFeedbackMessage: String? = null,
+    val marketFeedbackIsError: Boolean = false,
+    val marketListingCreatedCount: Int = 0,
+    val marketEscrowCreatedCount: Int = 0
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -580,6 +587,15 @@ class DltViewModel(
                         isAdmin = isAdminUser
                     )
                 }
+                val liveOracle = withContext(Dispatchers.Default) {
+                    DtraPriceOracle.compute(
+                        tokenStates = tokenStates,
+                        blocks = blocks,
+                        marketplaceItems = items,
+                        escrows = escrows,
+                        adminWalletAddresses = adminWalletAddresses
+                    )
+                }
                 contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
@@ -618,6 +634,7 @@ class DltViewModel(
                         recentTreasurySends = treasurySends,
                         receivedTokenBalances = receivedBalances,
                         walletDagActivity = walletActivity,
+                        priceOracle = liveOracle,
                         activeDepositAlert = newlyArrivedAlert ?: curr.activeDepositAlert,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
@@ -982,12 +999,59 @@ class DltViewModel(
                     it.copy(
                         isBusy = false,
                         capturedItemImage = sealed,
+                        marketFeedbackMessage = "Uploaded product image sealed in FLAG_SECURE vault.",
+                        marketFeedbackIsError = false,
                         statusMessage = "Uploaded product image sealed in FLAG_SECURE vault (SHA3: ${sealed.sha3Digest.take(12)}...)."
                     )
                 }
             }.onFailure { err ->
+                val errMsg = err.message ?: "Failed to upload product image."
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = err.message ?: "Failed to upload product image.")
+                    it.copy(
+                        isBusy = false,
+                        marketFeedbackMessage = errMsg,
+                        marketFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateProductArtworkForListing(title: String, category: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
+            val cleanTitle = title.trim().ifBlank { "$category Verified Product" }
+            val cleanCategory = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
+            val keyHint = "prod_card_${UUID.randomUUID().toString().take(8)}"
+            val res = runCatching {
+                ImageNftVault.ensureSeededItemArtwork(
+                    context = getApplication(),
+                    fileKey = keyHint,
+                    title = cleanTitle,
+                    subtitle = "$cleanCategory • Verified Peer Listing",
+                    accentHex = 0xFF006D77.toInt()
+                )
+            }
+            res.onSuccess { sealed ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        capturedItemImage = sealed,
+                        marketFeedbackMessage = "Generated cryptographic Product Card image — ready to publish.",
+                        marketFeedbackIsError = false,
+                        statusMessage = "Generated sealed Product Card image (SHA3: ${sealed.sha3Digest.take(12)}...)."
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Unable to generate product card image."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        marketFeedbackMessage = errMsg,
+                        marketFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
                 }
             }
         }
@@ -1036,30 +1100,68 @@ class DltViewModel(
         _uiState.update { it.copy(activeProtectedNft = null) }
     }
 
+    private fun selectMarketSigner(localNodes: List<ValidatorNode>, preferredId: String): ValidatorNode? {
+        val online = localNodes.filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+        val pool = if (online.isNotEmpty()) online else localNodes.filter { it.sigPrivateKeyBase64.isNotBlank() }
+        val preferred = pool.find { it.id == preferredId }
+        return if (preferred != null && preferred.sigAlgorithm != com.example.crypto.PqcSignatureAlgorithm.SLH_DSA_128F) {
+            preferred
+        } else {
+            pool.firstOrNull { it.sigAlgorithm != com.example.crypto.PqcSignatureAlgorithm.SLH_DSA_128F } ?: preferred
+        }
+    }
+
     fun createMarketplaceListing(title: String, description: String, category: String, priceText: String, isAnonymous: Boolean) {
         val state = _uiState.value
         val sealedImg = state.capturedItemImage
         if (sealedImg == null) {
-            _uiState.update { it.copy(statusMessage = "Upload or capture a product image first to mint its NFT.") }
+            val msg = "Upload, take a photo, or generate a Product Card image first to mint its NFT."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
             return
         }
-        val priceDouble = priceText.toDoubleOrNull()
-        if (title.isBlank() || priceDouble == null || priceDouble <= 0.0) {
-            _uiState.update { it.copy(statusMessage = "Enter a valid product title and SAFETH price.") }
+        val cleanTitle = title.trim()
+        val priceDouble = priceText.trim().replace(",", "").toDoubleOrNull()
+        if (cleanTitle.isEmpty() || priceDouble == null || !priceDouble.isFinite() || priceDouble <= 0.0) {
+            val msg = "Enter a valid product title and positive SAFETH Cash price."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
+            return
+        }
+        if (priceDouble > 1_000_000.0) {
+            val msg = "Maximum listing price is 1,000,000 SAFETH Cash per item."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
             return
         }
         val cleanCategory = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
-        val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceAtLeast(1L)
+        val microPrice = kotlin.math.round(priceDouble * 1000.0).toLong().coerceIn(1L, 1_000_000_000L)
         val pgpKeyId = state.userPgpKey?.keyId ?: "0xDTRA000000000001"
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            val txAddr = state.activeRandomDtraAddress
-            val (updatedContract, mintedNft) = withContext(Dispatchers.Default) {
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
+            var currentState = _uiState.value
+            var localNodes = currentState.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+            if (localNodes.count { it.isOnline } < DltConsensusEngine.BFT_MIN_QUORUM) {
+                cloudRepository.ensureSharedNetworkInitialized()
+                currentState = _uiState.value
+                localNodes = currentState.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+            }
+            val signerNode = selectMarketSigner(localNodes, currentState.selectedSignerNodeId)
+            if (signerNode == null || localNodes.count { it.isOnline } < DltConsensusEngine.BFT_MIN_QUORUM) {
+                val errMsg = "Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online local validator nodes to seal a shared listing (check Audit tab)."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = errMsg,
+                        marketFeedbackMessage = errMsg,
+                        marketFeedbackIsError = true
+                    )
+                }
+                return@launch
+            }
+
+            val txAddr = currentState.activeRandomDtraAddress
+            val (_, mintedNft) = withContext(Dispatchers.Default) {
                 contractEngine.mintItemImageNft(
-                    itemTitle = title,
+                    itemTitle = cleanTitle,
                     category = cleanCategory,
                     ownerAddress = if (isAnonymous) "dtra-pq1zk0000000000" else txAddr,
                     imagePath = sealedImg.internalPath,
@@ -1068,10 +1170,15 @@ class DltViewModel(
                     issuer = signerNode
                 )
             }
-            val sellerAlias = if (isAnonymous) "Anonymous ZK Peer" else state.userDisplayName.ifBlank { "SafethMerchant (${txAddr.take(10)})" }
+            val sellerAlias = if (isAnonymous) {
+                "Anonymous ZK Peer"
+            } else {
+                currentState.userDisplayName.ifBlank { currentState.userEmail.substringBefore('@') }
+                    .ifBlank { "Merchant (${txAddr.take(10)})" }
+            }
             val res = cloudRepository.createMarketplaceListingWithImageNft(
-                title = title,
-                description = description.ifBlank { "Verified $cleanCategory product held in tracking+feedback HTLC escrow ($COPYRIGHT_SAFETH_MINISTRIES)." },
+                title = cleanTitle,
+                description = description.trim().ifBlank { "Verified $cleanCategory product held in tracking+feedback HTLC escrow ($COPYRIGHT_SAFETH_MINISTRIES)." },
                 category = cleanCategory,
                 priceMicroSafeth = microPrice,
                 sellerName = sellerAlias,
@@ -1091,6 +1198,11 @@ class DltViewModel(
                         samplePayloadSha3 = nft.merkleRootSha3
                     )
                 }
+                val okMsg = if (isAnonymous) {
+                    "Listed '${item.title}' anonymously on the shared Market (Round #${blk.consensusRound})."
+                } else {
+                    "Listed '${item.title}' on the shared Market with Product NFT ${nft.tokenId} (Round #${blk.consensusRound})."
+                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -1098,13 +1210,55 @@ class DltViewModel(
                         contractState = contractRouted,
                         activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
                         knownWalletAddresses = knownWalletAddressesFlow.value,
-                        statusMessage = if (isAnonymous) "Listed '${item.title}' anonymously via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
-                        else "Listed '${item.title}' via DtraProductMarketV1 & minted NFT ${nft.tokenId} (Round #${blk.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                        marketListingCreatedCount = it.marketListingCreatedCount + 1,
+                        marketFeedbackMessage = okMsg,
+                        marketFeedbackIsError = false,
+                        statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
+                val errMsg = "Listing failed: ${extractFriendlyFirestoreMessage(err)}"
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(
+                        isBusy = false,
+                        marketFeedbackMessage = errMsg,
+                        marketFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeMarketplaceListing(itemId: String) {
+        val item = _uiState.value.marketplaceItems.find { it.id == itemId } ?: return
+        if (item.sellerUid != _uiState.value.currentUid || item.status != com.example.dlt.ListingStatus.AVAILABLE) {
+            val msg = "Only available listings created by your account can be removed."
+            _uiState.update { it.copy(marketFeedbackMessage = msg, marketFeedbackIsError = true, statusMessage = msg) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
+            val res = cloudRepository.deleteMarketplaceListing(itemId)
+            res.onSuccess {
+                val okMsg = "Removed '${item.title}' from the marketplace."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        marketFeedbackMessage = okMsg,
+                        marketFeedbackIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = "Remove failed: ${extractFriendlyFirestoreMessage(err)}"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        marketFeedbackMessage = errMsg,
+                        marketFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
                 }
             }
         }
@@ -1112,20 +1266,48 @@ class DltViewModel(
 
     fun buyWithBitcoinStyleEscrow(item: MarketplaceItem) {
         val state = _uiState.value
+        if (item.sellerUid == state.currentUid) {
+            val msg = "You listed this item on your own account. Switch to another peer account to buy it, or tap Remove Listing."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
+            return
+        }
+        if (item.status != com.example.dlt.ListingStatus.AVAILABLE) {
+            val msg = "This item is already ${item.status.label}."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
+            return
+        }
         val requiredUnits = item.priceMicroSafeth * 10L + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
         if (requiredUnits > state.availableSafethTenThousandths) {
+            val msg = "Insufficient SAFETH Cash (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve)."
             _uiState.update {
-                it.copy(statusMessage = "Insufficient SAFETH (${state.availableSafethExactFormatted} available; includes ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve). Upload CSV data to earn more.")
+                it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true)
             }
             return
         }
-        val pgpKey = state.userPgpKey ?: return
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
-        val txAddr = state.activeRandomDtraAddress
+        val pgpKey = state.userPgpKey ?: run {
+            val msg = "PGP escrow approval key is still initializing. Please try again."
+            _uiState.update { it.copy(statusMessage = msg, marketFeedbackMessage = msg, marketFeedbackIsError = true) }
+            return
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
+            var currentState = _uiState.value
+            var localNodes = currentState.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+            if (localNodes.count { it.isOnline } < DltConsensusEngine.BFT_MIN_QUORUM) {
+                cloudRepository.ensureSharedNetworkInitialized()
+                currentState = _uiState.value
+                localNodes = currentState.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+            }
+            val signerNode = selectMarketSigner(localNodes, currentState.selectedSignerNodeId)
+            if (signerNode == null || localNodes.count { it.isOnline } < DltConsensusEngine.BFT_MIN_QUORUM) {
+                val errMsg = "Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online local validator nodes to lock escrow."
+                _uiState.update {
+                    it.copy(isBusy = false, statusMessage = errMsg, marketFeedbackMessage = errMsg, marketFeedbackIsError = true)
+                }
+                return@launch
+            }
+            val txAddr = currentState.activeRandomDtraAddress
             val t0 = System.nanoTime()
             val res = cloudRepository.buyItemWithEscrow(
                 item = item,
@@ -1144,18 +1326,23 @@ class DltViewModel(
                         samplePayloadSha3 = escrow.htlcHashLockSha3
                     )
                 }
+                val okMsg = "Escrow ${escrow.id} locked via DtraEscrowFeedbackV1 in ${"%.1f".format(elapsedMs)} ms."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         contractState = updatedContract,
                         activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
                         knownWalletAddresses = knownWalletAddressesFlow.value,
-                        statusMessage = "Escrow ${escrow.id} locked via DtraEscrowFeedbackV1 in ${"%.1f".format(elapsedMs)} ms • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                        marketEscrowCreatedCount = it.marketEscrowCreatedCount + 1,
+                        marketFeedbackMessage = okMsg,
+                        marketFeedbackIsError = false,
+                        statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
+                val errMsg = "Purchase failed: ${extractFriendlyFirestoreMessage(err)}"
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(isBusy = false, statusMessage = errMsg, marketFeedbackMessage = errMsg, marketFeedbackIsError = true)
                 }
             }
         }
@@ -1169,11 +1356,15 @@ class DltViewModel(
     ) {
         val state = _uiState.value
         val escrow = state.escrows.find { it.id == escrowId } ?: return
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+        val signerNode = selectMarketSigner(localNodes, state.selectedSignerNodeId) ?: run {
+            val errMsg = "Local validator nodes are still syncing. Please retry."
+            _uiState.update { it.copy(statusMessage = errMsg, marketFeedbackMessage = errMsg, marketFeedbackIsError = true) }
+            return
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
             val res = cloudRepository.updateEscrowTrackingDelivered(
                 escrow = escrow,
                 carrier = carrier,
@@ -1183,19 +1374,23 @@ class DltViewModel(
                 signerNodeId = signerNode.id
             )
             res.onSuccess { (updated, _) ->
+                val okMsg = if (isDelivered) {
+                    "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} DELIVERED — Buyer can now leave feedback to release escrow."
+                } else {
+                    "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} synced (In Transit — Escrow remains On Hold)."
+                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
-                        statusMessage = if (isDelivered) {
-                            "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} DELIVERED — Buyer can now leave feedback to release escrow."
-                        } else {
-                            "Tracking ${updated.trackingCarrier} #${updated.trackingNumber} synced (In Transit — Escrow remains On Hold)."
-                        }
+                        marketFeedbackMessage = okMsg,
+                        marketFeedbackIsError = false,
+                        statusMessage = okMsg
                     )
                 }
             }.onFailure { err ->
+                val errMsg = extractFriendlyFirestoreMessage(err)
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(isBusy = false, marketFeedbackMessage = errMsg, marketFeedbackIsError = true, statusMessage = errMsg)
                 }
             }
         }
@@ -1220,11 +1415,15 @@ class DltViewModel(
         val state = _uiState.value
         val escrow = state.escrows.find { it.id == escrowId } ?: return
         val pgpKey = state.userPgpKey ?: return
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+        val signerNode = selectMarketSigner(localNodes, state.selectedSignerNodeId) ?: run {
+            val errMsg = "Local validator nodes are still syncing. Please retry."
+            _uiState.update { it.copy(statusMessage = errMsg, marketFeedbackMessage = errMsg, marketFeedbackIsError = true) }
+            return
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
             val res = cloudRepository.submitFeedbackAndSettleEscrow(
                 escrow = escrow,
                 isPositive = isPositive,
@@ -1243,26 +1442,33 @@ class DltViewModel(
                             samplePayloadSha3 = settled.htlcHashLockSha3
                         )
                     }
+                    val okMsg = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId}!"
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             contractState = updatedContract,
                             activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
                             knownWalletAddresses = knownWalletAddressesFlow.value,
-                            statusMessage = "Positive feedback ($stars★) + PGP ${settled.buyerPgpKeyId} released ${formatSafeth(settled.amountMicroSafeth)} & claimed Product NFT ${settled.nftTokenId} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve!"
+                            marketFeedbackMessage = okMsg,
+                            marketFeedbackIsError = false,
+                            statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                         )
                     }
                 } else {
+                    val holdMsg = "Negative feedback ($stars★) recorded — Escrow kept ON HOLD in Disputed state."
                     _uiState.update {
                         it.copy(
                             isBusy = false,
-                            statusMessage = "Negative feedback ($stars★) recorded — Escrow kept ON HOLD in Disputed state."
+                            marketFeedbackMessage = holdMsg,
+                            marketFeedbackIsError = false,
+                            statusMessage = holdMsg
                         )
                     }
                 }
             }.onFailure { err ->
+                val errMsg = extractFriendlyFirestoreMessage(err)
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(isBusy = false, marketFeedbackMessage = errMsg, marketFeedbackIsError = true, statusMessage = errMsg)
                 }
             }
         }
@@ -1280,25 +1486,33 @@ class DltViewModel(
     fun refundEscrow(escrowId: String) {
         val state = _uiState.value
         val escrow = state.escrows.find { it.id == escrowId } ?: return
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val signerNode = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val localNodes = state.validators.filter { it.isLocalDeviceNode && it.sigPrivateKeyBase64.isNotBlank() }
+        val signerNode = selectMarketSigner(localNodes, state.selectedSignerNodeId) ?: run {
+            val errMsg = "Local validator nodes are still syncing. Please retry."
+            _uiState.update { it.copy(statusMessage = errMsg, marketFeedbackMessage = errMsg, marketFeedbackIsError = true) }
+            return
+        }
 
         val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, marketFeedbackMessage = null, marketFeedbackIsError = false) }
             val res = cloudRepository.refundEscrow(escrow, localNodes, signerNode.id, txAddr)
             res.onSuccess { (refunded, _) ->
+                val okMsg = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
                         knownWalletAddresses = knownWalletAddressesFlow.value,
-                        statusMessage = "Escrow ${refunded.id} refunded ${formatSafeth(refunded.amountMicroSafeth)} to Buyer • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
+                        marketFeedbackMessage = okMsg,
+                        marketFeedbackIsError = false,
+                        statusMessage = "$okMsg • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve."
                     )
                 }
             }.onFailure { err ->
+                val errMsg = extractFriendlyFirestoreMessage(err)
                 _uiState.update {
-                    it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
+                    it.copy(isBusy = false, marketFeedbackMessage = errMsg, marketFeedbackIsError = true, statusMessage = errMsg)
                 }
             }
         }

@@ -33,9 +33,9 @@ enum class PurchasableToken(
     val referenceUsdPrice: Double,
     val rateNote: String
 ) {
-    SAFETH_CASH("SAFETH Cash", "SAFETH", 1.00, "Ref. \$1.00 / unit"),
-    SAFETH_TOKEN("SAFETH Token", "SFT", 0.25, "Ref. \$0.25 / unit"),
-    DTRA_TOKEN("DTRA Token", "DTRA", 0.50, "Ref. \$0.50 / unit")
+    SAFETH_CASH("SAFETH Cash", "SAFETH", DtraPriceOracle.SAFETH_CASH_PEG_USD, "Oracle \$0.10 (10¢) / unit"),
+    SAFETH_TOKEN("SAFETH Token", "SFT", DtraPriceOracle.SAFETH_TOKEN_PEG_USD, "Oracle \$1.00 / unit"),
+    DTRA_TOKEN("DTRA Token", "DTRA", DtraPriceOracle.DTRA_BASE_USD, "Oracle \$10.00+ (Supply/Demand)")
 }
 
 enum class PaymentRail(
@@ -118,7 +118,8 @@ data class TokenPurchaseOrder(
     val paymentUri: String?,
     val hostedCheckoutUrl: String?,
     val cashAppPaymentNote: String? = null,
-    val cashAppPayUrl: String? = null
+    val cashAppPayUrl: String? = null,
+    val unitPriceUsd: Double = targetToken.referenceUsdPrice
 )
 
 sealed interface OnChainVerificationResult {
@@ -280,10 +281,14 @@ object TokenPurchaseManager {
         buyerWalletAddress: String,
         config: TreasuryPurchaseConfig,
         quotes: LiveSpotQuotes,
-        orderId: String = generateOrderId()
+        orderId: String = generateOrderId(),
+        unitPriceUsdOverride: Double? = null
     ): TokenPurchaseOrder {
         val safeUsd = usdAmount.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-        val estimatedTokens = if (token.referenceUsdPrice > 0.0) safeUsd / token.referenceUsdPrice else 0.0
+        val effectiveUnitPrice = unitPriceUsdOverride
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?: token.referenceUsdPrice
+        val estimatedTokens = if (effectiveUnitPrice > 0.0) safeUsd / effectiveUnitPrice else 0.0
         val memo = buildOrderMemo(orderId, buyerWalletAddress)
         val spotPrice = quotes.priceFor(rail)
         val nativeAmountText = if (rail.supportsDirectWallet && spotPrice != null && spotPrice > 0.0 && safeUsd > 0.0) {
@@ -317,7 +322,8 @@ object TokenPurchaseManager {
             paymentUri = paymentUri,
             hostedCheckoutUrl = null,
             cashAppPaymentNote = cashAppNote,
-            cashAppPayUrl = cashAppUrl
+            cashAppPayUrl = cashAppUrl,
+            unitPriceUsd = effectiveUnitPrice
         )
         val checkoutUrl = if (rail == PaymentRail.CARD && config.isRailConfigured(PaymentRail.CARD)) {
             buildHostedCardCheckoutUrl(config.fiatCheckoutUrl, order, buyerWalletAddress)
@@ -655,8 +661,9 @@ object TokenPurchaseManager {
         } else {
             order.usdAmount
         }
-        val computedTokens = if (order.targetToken.referenceUsdPrice > 0.0) {
-            usdPaid / order.targetToken.referenceUsdPrice
+        val effectiveUnitPrice = order.unitPriceUsd.takeIf { it > 0.0 } ?: order.targetToken.referenceUsdPrice
+        val computedTokens = if (effectiveUnitPrice > 0.0) {
+            usdPaid / effectiveUnitPrice
         } else {
             0.0
         }

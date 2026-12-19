@@ -38,6 +38,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -265,13 +266,15 @@ class FirestoreDltRepository(
                         close(error)
                         return@addSnapshotListener
                     }
-                    val items = (snap?.documents ?: emptyList())
-                        .mapNotNull { it.toMarketplaceItem(appContext) }
-                        .sortedByDescending { it.createdAtMillis }
-                    trySend(items)
+                    trySend(snap?.documents ?: emptyList())
                 }
         )
         awaitClose { untrackListener(reg) }
+    }.map { docs ->
+        withContext(Dispatchers.IO) {
+            docs.mapNotNull { it.toMarketplaceItem(appContext) }
+                .sortedByDescending { it.createdAtMillis }
+        }
     }
 
     private fun observeEscrowSecretSnapshots(): Flow<Map<String, String>> = callbackFlow {
@@ -338,13 +341,15 @@ class FirestoreDltRepository(
                         close(error)
                         return@addSnapshotListener
                     }
-                    val nfts = (snap?.documents ?: emptyList())
-                        .mapNotNull { it.toDtraNft(appContext) }
-                        .sortedByDescending { it.serialNumber }
-                    trySend(nfts)
+                    trySend(snap?.documents ?: emptyList())
                 }
         )
         awaitClose { untrackListener(reg) }
+    }.map { docs ->
+        withContext(Dispatchers.IO) {
+            docs.mapNotNull { it.toDtraNft(appContext) }
+                .sortedByDescending { it.serialNumber }
+        }
     }
 
     suspend fun ensureSharedNetworkInitialized(): Result<Unit> = withContext(Dispatchers.Default) {
@@ -1160,9 +1165,7 @@ class FirestoreDltRepository(
                 copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
                 isAnonymous = isAnonymous
             )
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer)
             val listingRec = DltConsensusEngine.createMarketListingRecord(item, signer)
 
@@ -1198,6 +1201,18 @@ class FirestoreDltRepository(
         }
     }
 
+    suspend fun deleteMarketplaceListing(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            db.collection("marketplace_items").document(itemId).delete().awaitTask()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "marketplace_items/$itemId")
+            Result.failure(e)
+        }
+    }
+
     suspend fun buyItemWithEscrow(
         item: MarketplaceItem,
         buyerAddress: String,
@@ -1207,9 +1222,7 @@ class FirestoreDltRepository(
         txAddress: String = buyerAddress.ifBlank { com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress() }
     ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val arbitrator = localValidators.firstOrNull { it.id.endsWith("gamma") } ?: localValidators.last()
             val (preimage, hashLock) = PgpEscrowEngine.generateHtlcSecretPair()
             val escrowId = "esc_${UUID.randomUUID().toString().take(8)}"
@@ -1325,9 +1338,7 @@ class FirestoreDltRepository(
             val newEscrowStatus = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP else EscrowStatus.FUNDED_LOCKED
             val deliveredAt = if (isDelivered) now else 0L
 
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
 
             val trackingRec = DltConsensusEngine.createEscrowTrackingRecord(
                 escrowId = escrow.id,
@@ -1416,9 +1427,7 @@ class FirestoreDltRepository(
                 )
             }
             val now = System.currentTimeMillis()
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val cleanComment = comment.trim().take(240)
 
             if (!isPositive) {
@@ -1908,9 +1917,7 @@ class FirestoreDltRepository(
         txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<EscrowTransaction, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: error("No local signer node")
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val refundRecord = DltConsensusEngine.createEscrowRefundRecord(
                 escrowId = escrow.id,
                 itemTitle = escrow.itemTitle,

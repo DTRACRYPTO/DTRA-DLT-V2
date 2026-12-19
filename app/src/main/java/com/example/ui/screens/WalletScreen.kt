@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
+import com.example.dlt.DtraPriceOracle
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.TokenPurchaseOrder
@@ -253,12 +254,16 @@ fun WalletScreen(
                             }
                         }
 
-                        val sftState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_TOKEN.symbol }
-                        val dtraState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.DTRA_TOKEN.symbol }
                         val cashState = uiState.nativeTokenStates.find { it.spec.symbol == DtraTokenRegistry.SAFETH_CASH.symbol }
                         val sftUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.SAFETH_TOKEN.symbol)
                         val dtraUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.DTRA_TOKEN.symbol)
                         val cashUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
+                        val oracle = uiState.priceOracle
+                        val peerSafethText = when {
+                            uiState.availableSafethTenThousandths >= 10_000L && (uiState.availableSafethTenThousandths % 10_000L) == 0L ->
+                                "SAFETH: ${DtraTokenRegistry.formatWholeUnits(java.math.BigInteger.valueOf(uiState.availableSafethTenThousandths / 10_000L))} BAL"
+                            else -> "SAFETH: ${uiState.availableSafethExactFormatted}"
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -268,30 +273,26 @@ fun WalletScreen(
                             StatusPill(
                                 text = when {
                                     uiState.isTokenAdmin && cashState?.isLaunched == true ->
-                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL"
-                                    cashUserBal > java.math.BigInteger.ZERO && (uiState.availableSafethTenThousandths % 10_000L) != 0L ->
-                                        "SAFETH: ${DtraTransactionPolicy.formatBigTenThousandths(java.math.BigInteger.valueOf(uiState.availableSafethTenThousandths))} BAL"
-                                    cashUserBal > java.math.BigInteger.ZERO ->
-                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} BAL"
-                                    else -> "SAFETH: ${uiState.availableSafethExactFormatted}"
+                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL (${DtraPriceOracle.formatTokenUsd(oracle.safethCashUsd)})"
+                                    else -> "$peerSafethText (${DtraPriceOracle.formatTokenUsd(oracle.safethCashUsd)})"
                                 },
                                 containerColor = EmeraldContainer,
                                 contentColor = EmeraldVerified
                             )
                             StatusPill(
                                 text = if (uiState.isTokenAdmin) {
-                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} AVAIL"
+                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} AVAIL (${DtraPriceOracle.formatTokenUsd(oracle.safethTokenUsd)})"
                                 } else {
-                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} BAL"
+                                    "SFT: ${DtraTokenRegistry.formatWholeUnits(sftUserBal)} BAL (${DtraPriceOracle.formatTokenUsd(oracle.safethTokenUsd)})"
                                 },
                                 containerColor = LatticeCyan,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                             StatusPill(
                                 text = if (uiState.isTokenAdmin) {
-                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} AVAIL"
+                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} AVAIL (${DtraPriceOracle.formatTokenUsd(oracle.dtraTokenUsd)})"
                                 } else {
-                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} BAL"
+                                    "DTRA: ${DtraTokenRegistry.formatWholeUnits(dtraUserBal)} BAL (${DtraPriceOracle.formatTokenUsd(oracle.dtraTokenUsd)})"
                                 },
                                 containerColor = QuantumTeal,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -600,6 +601,7 @@ fun WalletScreen(
                     orderId = uiState.purchaseOrderId,
                     config = uiState.treasuryConfig,
                     spotQuotes = uiState.purchaseSpotQuotes,
+                    priceOracle = uiState.priceOracle,
                     isRefreshingQuotes = uiState.isRefreshingPurchaseQuotes,
                     isVerifyingTx = uiState.isVerifyingPurchaseTx,
                     feedbackMessage = uiState.purchaseFeedbackMessage,
@@ -663,6 +665,19 @@ fun WalletScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldVerified,
                             modifier = Modifier.testTag("wallet_send_available_label")
+                        )
+                        val oracleUnitUsd = uiState.priceOracle.usdPriceForSymbol(selectedSymbol)
+                        val sendAmountNumeric = amountText.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                        val sendOracleSummary = if (selectedSymbol == DtraTokenRegistry.DTRA_TOKEN.symbol) {
+                            "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / DTRA (${uiState.priceOracle.demandRegime.label}) • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                        } else {
+                            "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / $selectedSymbol • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                        }
+                        Text(
+                            text = sendOracleSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LatticeCyan,
+                            modifier = Modifier.testTag("wallet_send_oracle_label")
                         )
 
                         Row(

@@ -3,6 +3,7 @@ package com.example.dlt
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.contracts.ContractCallInput
 import com.example.dlt.contracts.DtraContractRegistry
+import java.util.UUID
 
 enum class DtraContractModule(
     val contractName: String,
@@ -686,11 +687,12 @@ class DtraSmartContractEngine {
         val now = System.currentTimeMillis()
         val nextSerial = (updated.mintedNfts.maxOfOrNull { it.serialNumber } ?: 0L) + 1L
         val cleanCategory = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
-        val nftMsg = "DTRA-IMG-NFT|$nextSerial|$cleanCategory|$COPYRIGHT_SAFETH_MINISTRIES|$ownerAddress|$imageSha3|FLAG_SECURE|$now"
+        val uniqueSuffix = UUID.randomUUID().toString().replace("-", "").take(6).uppercase()
+        val nftMsg = "DTRA-IMG-NFT|$nextSerial|$uniqueSuffix|$cleanCategory|$COPYRIGHT_SAFETH_MINISTRIES|$ownerAddress|$imageSha3|FLAG_SECURE|$now"
             .toByteArray(Charsets.UTF_8)
         val sig = QuantumCryptoEngine.sign(issuer.sigAlgorithm, issuer.sigPrivateKeyBase64, nftMsg)
         val nft = DtraDataNft(
-            tokenId = "DTRA-IMG-${nextSerial.toString().padStart(4, '0')}",
+            tokenId = "DTRA-IMG-${nextSerial.toString().padStart(4, '0')}-$uniqueSuffix",
             serialNumber = nextSerial,
             dappOrigin = "dtra.market.safeth",
             platform = DataSourcePlatform.SYSTEM,
@@ -730,11 +732,12 @@ class DtraSmartContractEngine {
         val nextSerial = (updated.mintedNfts.maxOfOrNull { it.serialNumber } ?: 0L) + 1L
         val cleanCat = category.trim().ifBlank { ProductCategory.ELECTRONICS.displayName }
         val cleanTitle = productTitle.trim().ifBlank { "$cleanCat Verified Product #$nextSerial" }
-        val nftMsg = "DTRA-PROD-NFT|$nextSerial|$cleanCat|$COPYRIGHT_SAFETH_MINISTRIES|$ownerAddress|$merkleRootSha3|$now"
+        val uniqueSuffix = UUID.randomUUID().toString().replace("-", "").take(6).uppercase()
+        val nftMsg = "DTRA-PROD-NFT|$nextSerial|$uniqueSuffix|$cleanCat|$COPYRIGHT_SAFETH_MINISTRIES|$ownerAddress|$merkleRootSha3|$now"
             .toByteArray(Charsets.UTF_8)
         val sig = QuantumCryptoEngine.sign(issuer.sigAlgorithm, issuer.sigPrivateKeyBase64, nftMsg)
         val nft = DtraDataNft(
-            tokenId = "DTRA-PROD-${nextSerial.toString().padStart(4, '0')}",
+            tokenId = "DTRA-PROD-${nextSerial.toString().padStart(4, '0')}-$uniqueSuffix",
             serialNumber = nextSerial,
             dappOrigin = "dtra.market.safeth",
             platform = DataSourcePlatform.SYSTEM,
