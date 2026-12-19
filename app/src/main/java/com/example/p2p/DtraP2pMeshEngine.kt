@@ -27,7 +27,9 @@ import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
@@ -51,8 +53,21 @@ data class P2pMeshStatus(
     val dandelionMode: String = "Ready (Stem + Fluff)",
     val lastRelayNote: String = "Direct peer-to-peer mesh ready",
     val nsdActive: Boolean = false,
-    val totalPacketsRelayed: Int = 0
+    val totalPacketsRelayed: Int = 0,
+    val isOnionProxyBound: Boolean = false,
+    val onionProxyLabel: String = "Unbound (Direct TCP)"
 )
+
+data class OnionProxyConfig(
+    val host: String = "127.0.0.1",
+    val port: Int = DEFAULT_TOR_SOCKS_PORT,
+    val label: String = "Tor SOCKS5 (Orbot :9050)"
+) {
+    companion object {
+        const val DEFAULT_TOR_SOCKS_PORT = 9050
+        const val DEFAULT_I2P_SOCKS_PORT = 4447
+    }
+}
 
 /**
  * Sovereign P2P Mesh + Dandelion++ relay engine over direct TCP sockets + LAN NSD.
@@ -99,6 +114,62 @@ class DtraP2pMeshEngine(
     @Volatile
     private var isStarted = false
 
+    @Volatile
+    private var onionProxyConfig: OnionProxyConfig? = null
+
+    fun configureOnionProxy(config: OnionProxyConfig?) {
+        onionProxyConfig = config
+        _meshStatus.update {
+            it.copy(
+                isOnionProxyBound = config != null,
+                onionProxyLabel = config?.label ?: "Unbound (Direct TCP)"
+            )
+        }
+    }
+
+    /** Probes local Tor (Orbot :9050) or I2P (:4447) SOCKS5 proxy; binds only if actually reachable. */
+    fun probeAndBindLocalOnionProxy(timeoutMs: Int = 350): OnionProxyConfig? {
+        val candidates = listOf(
+            OnionProxyConfig("127.0.0.1", OnionProxyConfig.DEFAULT_TOR_SOCKS_PORT, "Tor SOCKS5 (:9050)"),
+            OnionProxyConfig("127.0.0.1", OnionProxyConfig.DEFAULT_I2P_SOCKS_PORT, "I2P SOCKS5 (:4447)")
+        )
+        for (cfg in candidates) {
+            val reachable = runCatching {
+                Socket().use { s ->
+                    s.connect(InetSocketAddress(cfg.host, cfg.port), timeoutMs)
+                }
+                true
+            }.getOrDefault(false)
+            if (reachable) {
+                configureOnionProxy(cfg)
+                return cfg
+            }
+        }
+        configureOnionProxy(null)
+        return null
+    }
+
+    internal fun openOutboundSocket(host: String, port: Int, timeoutMs: Int = 7_000): Socket {
+        val proxyCfg = onionProxyConfig
+        val isOverlayHost = host.endsWith(".onion", ignoreCase = true) ||
+            host.endsWith(".b32.i2p", ignoreCase = true)
+        return if (proxyCfg != null && isOverlayHost) {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
+            Socket(proxy).apply {
+                soTimeout = timeoutMs
+                connect(InetSocketAddress.createUnresolved(host, port), timeoutMs)
+            }
+        } else if (proxyCfg != null && !host.startsWith("127.") && host != "localhost") {
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
+            Socket(proxy).apply {
+                soTimeout = timeoutMs
+                connect(InetSocketAddress(host, port), timeoutMs)
+            }
+        } else {
+            Socket(host, port).apply { soTimeout = timeoutMs }
+        }
+    }
+
     private var nsdManager: NsdManager? = null
     private var regListener: NsdManager.RegistrationListener? = null
     private var discListener: NsdManager.DiscoveryListener? = null
@@ -128,6 +199,8 @@ class DtraP2pMeshEngine(
                     )
                 }
                 startNsd(port = port, peerId = localPeer.userId)
+                // Auto-detect local Orbot/Tor (:9050) or I2P (:4447) SOCKS5 proxy; stay honestly unbound if absent.
+                probeAndBindLocalOnionProxy()
 
                 while (!socket.isClosed && isStarted) {
                     val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -467,8 +540,7 @@ class DtraP2pMeshEngine(
         port: Int,
         fallbackPeer: PeerWalletSummary
     ): PeerWalletSummary {
-        Socket(host, port).use { sock ->
-            sock.soTimeout = 7_000
+        openOutboundSocket(host, port, timeoutMs = 7_000).use { sock ->
             val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
             val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
             val myPeer = localIdentityPeer ?: PeerWalletSummary(
@@ -504,8 +576,7 @@ class DtraP2pMeshEngine(
     private fun sendEnvelopeOnce(host: String, port: Int, envelope: P2pWireEnvelope): Int {
         val rawJson = json.encodeToString<P2pWireEnvelope>(envelope)
         val padded = NetworkAdversaryModel.padToFixedBucket(rawJson)
-        Socket(host, port).use { sock ->
-            sock.soTimeout = 7_000
+        openOutboundSocket(host, port, timeoutMs = 7_000).use { sock ->
             val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
             writer.write(padded)
             writer.newLine()

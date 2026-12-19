@@ -1378,28 +1378,70 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val eligibleSigners = state.validators
+            .filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+            .distinctBy { it.id }
+        if (eligibleSigners.size < DtraSmartContractEngine.THRESHOLD_RESET_QUORUM) {
+            val errMsg = "Mainnet reset blocked: requires ${DtraSmartContractEngine.THRESHOLD_RESET_QUORUM} online PQC validators with signing keys (available: ${eligibleSigners.size}). Single-admin reset is dev-only."
+            _uiState.update {
+                it.copy(
+                    contractDeployMessage = errMsg,
+                    contractDeployIsError = true,
+                    statusMessage = errMsg
+                )
+            }
+            return
+        }
+        val reason = "v2.1.0 runtime cache reset & redeploy"
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isBusy = true,
-                    contractDeployMessage = "Resetting contract caches & redeploying 5/5 v2.1.0 smart contracts…",
+                    contractDeployMessage = "Collecting 3/4 PQ validator quorum & redeploying 5/5 v2.1.0 smart contracts…",
                     contractDeployIsError = false
                 )
             }
             repository.launchSmartContractsSuite(caller.id).onSuccess { round ->
-                val updated = withContext(Dispatchers.Default) {
-                    contractEngine.resetAndRedeployAllContracts(caller, round.consensusRound)
+                val result = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val approvals = DtraSmartContractEngine.signThresholdResetApprovals(
+                            validators = state.validators,
+                            roundNumber = round.consensusRound,
+                            reason = reason
+                        )
+                        val updated = contractEngine.resetAndRedeployAllContracts(
+                            caller = caller,
+                            roundNumber = round.consensusRound,
+                            validators = state.validators,
+                            approvals = approvals,
+                            reason = reason,
+                            isMainnetMode = true
+                        )
+                        updated to approvals.size
+                    }
                 }
-                triggerDandelionBroadcast()
-                val okMsg = "Reset runtime caches & redeployed 5/5 v2.1.0 contracts on Round #${round.consensusRound}."
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        contractState = updated,
-                        statusMessage = okMsg,
-                        contractDeployMessage = okMsg,
-                        contractDeployIsError = false
-                    )
+                result.onSuccess { (updated, verifiedCount) ->
+                    triggerDandelionBroadcast()
+                    val okMsg = "Quorum $verifiedCount/${state.validators.size} PQ verified: reset caches & redeployed 5/5 v2.1.0 contracts on Round #${round.consensusRound}."
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            contractState = updated,
+                            statusMessage = okMsg,
+                            contractDeployMessage = okMsg,
+                            contractDeployIsError = false
+                        )
+                    }
+                }.onFailure { secErr ->
+                    val msg = secErr.message ?: "Threshold quorum verification failed"
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            contractDeployMessage = msg,
+                            contractDeployIsError = true,
+                            statusMessage = msg
+                        )
+                    }
                 }
             }.onFailure { err ->
                 val msg = err.message ?: "Contract reset & redeploy failed"

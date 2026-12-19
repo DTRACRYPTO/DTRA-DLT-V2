@@ -92,6 +92,7 @@ fun AuditScreen(
     onLaunchAllContracts: () -> Unit,
     onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit = { _, _, _ -> },
     onTestEncryptedContract: (contractAddress: String) -> Unit = {},
+    onOpenWallet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showNodesView by remember { mutableStateOf(false) }
@@ -255,7 +256,10 @@ fun AuditScreen(
             item {
                 DagRingVerificationCard(
                     uiState = uiState,
-                    audit = audit
+                    audit = audit,
+                    onLaunchAllContracts = onLaunchAllContracts,
+                    onOpenValidators = { showNodesView = true },
+                    onOpenWallet = onOpenWallet
                 )
             }
 
@@ -898,20 +902,30 @@ private fun DeployCustomContractDialog(
 @Composable
 private fun DagRingVerificationCard(
     uiState: DltUiState,
-    audit: com.example.dlt.ChainAuditReport?
+    audit: com.example.dlt.ChainAuditReport?,
+    onLaunchAllContracts: () -> Unit = {},
+    onOpenValidators: () -> Unit = {},
+    onOpenWallet: () -> Unit = {}
 ) {
     val ringValid = audit?.let { !it.duplicateKeyImageDetected && it.validRingProofs == it.totalRingProofs } ?: true
     val eligiblePoolCount = com.example.crypto.MoneroParityGate.countLedgerSpendOutputs(uiState.blocks)
     val poolThreshold = com.example.crypto.DagRingSignatureEngine.MIN_SPEND_POOL_THRESHOLD
     val poolReady = eligiblePoolCount >= poolThreshold
     val mesh = uiState.p2pMeshStatus
+    val liveContractCount = com.example.dlt.DtraContractModule.entries.count {
+        it.contractAddress in uiState.liveDeployedContractAddresses
+    }
+    val totalContractCount = com.example.dlt.DtraContractModule.entries.size
+    val launchedTokenCount = uiState.nativeTokenStates.count { it.isLaunched }
     val gateItems = com.example.crypto.MoneroParityGate.evaluate(
         eligibleSpendOutputs = eligiblePoolCount,
         activeRingMin = com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE,
         distinctSubnets = mesh.distinctSubnets,
         totalMeshNodes = (mesh.connectedPeerCount + 1).coerceAtLeast(1),
         isStrongBoxOrKeystoreBacked = uiState.isHardwareKeystoreBacked,
-        isViewKeyDelegationOff = !uiState.viewKeyDelegationEnabled
+        isViewKeyDelegationOff = !uiState.viewKeyDelegationEnabled,
+        isOnionProxyBound = mesh.isOnionProxyBound,
+        gammaSampleCount = 0
     )
 
     Card(
@@ -934,9 +948,9 @@ private fun DagRingVerificationCard(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Canonical ML-LSAG + Separated Rings + Hardened Dandelion++",
+                        text = "Mainnet: ${com.example.p2p.DTRA_SHARED_NETWORK_ID}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = QuantumTeal
                     )
                 }
                 StatusPill(
@@ -946,7 +960,30 @@ private fun DagRingVerificationCard(
                 )
             }
 
-            if (!poolReady) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusPill(
+                    text = "$launchedTokenCount/${uiState.nativeTokenStates.size} TOKENS",
+                    containerColor = if (launchedTokenCount == uiState.nativeTokenStates.size) EmeraldContainer else AmberContainer,
+                    contentColor = if (launchedTokenCount == uiState.nativeTokenStates.size) EmeraldVerified else AmberWarning
+                )
+                StatusPill(
+                    text = "$liveContractCount/$totalContractCount CONTRACTS v2.1.0",
+                    containerColor = if (liveContractCount >= totalContractCount) EmeraldContainer else AmberContainer,
+                    contentColor = if (liveContractCount >= totalContractCount) EmeraldVerified else AmberWarning
+                )
+                StatusPill(
+                    text = "VIEW-KEY ${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}",
+                    containerColor = if (!uiState.viewKeyDelegationEnabled) EmeraldContainer else AmberContainer,
+                    contentColor = if (!uiState.viewKeyDelegationEnabled) EmeraldVerified else AmberWarning
+                )
+            }
+
+            if (!poolReady || mesh.distinctSubnets < com.example.crypto.NetworkAdversaryModel.MIN_DIVERSE_SUBNETS) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = AmberContainer.copy(alpha = 0.45f),
@@ -956,44 +993,88 @@ private fun DagRingVerificationCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Insufficient Anonymity Set — Bootstrapping",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = if (!poolReady) "Mainnet Bootstrapping — Pool Growing" else "Network Diversity Growing",
+                            style = MaterialTheme.typography.labelLarge,
                             color = AmberWarning
                         )
                         Text(
-                            text = "$eligiblePoolCount / $poolThreshold eligible ledger outputs available for full SPEND rings. Honest status shown until pool threshold is met.",
+                            text = "Showing honest live counts: $eligiblePoolCount / $poolThreshold spend outputs and ${mesh.distinctSubnets} / ${com.example.crypto.NetworkAdversaryModel.MIN_DIVERSE_SUBNETS} /24 subnets. This is normal on a fresh genesis node — launch tokens/contracts and pair remote peers to grow real mainnet anonymity.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = if (uiState.isTokenAdmin && launchedTokenCount < uiState.nativeTokenStates.size) {
+                                    onOpenWallet
+                                } else {
+                                    onLaunchAllContracts
+                                },
+                                enabled = !uiState.isBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mainnet_bootstrap_deploy_button")
+                            ) {
+                                Text(
+                                    text = when {
+                                        launchedTokenCount < uiState.nativeTokenStates.size && uiState.isTokenAdmin -> "Launch in Wallet"
+                                        liveContractCount < totalContractCount -> "Deploy v2.1.0 SC"
+                                        else -> "Re-Deploy SC"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenValidators,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mainnet_bootstrap_pair_peers_button")
+                            ) {
+                                Text(
+                                    text = "Pair Peers",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            MonospaceFieldRow(
-                label = "Ring Min / Target (Gamma Age-Matched)",
-                value = "${com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE} min / ${com.example.crypto.DagRingSignatureEngine.TARGET_RING_SIZE} target"
-            )
-            MonospaceFieldRow(
-                label = "Eligible Spend Pool Outputs",
-                value = "$eligiblePoolCount / $poolThreshold ${if (poolReady) "(READY)" else "(BOOTSTRAPPING)"}"
-            )
-            MonospaceFieldRow(
-                label = "Network Diversity & Adversary Bound",
-                value = "${mesh.distinctSubnets} /24 subnets • ${mesh.distinctAsns} ASN • ε ≤ ${"%.3f".format(mesh.passiveAdversaryBound)}"
-            )
-            MonospaceFieldRow(
-                label = "Key Vault & View-Key Policy",
-                value = "${uiState.storageSecurityLabel} • ViewKey=${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}"
-            )
-            if (audit != null) {
-                MonospaceFieldRow(
-                    label = "DAG Ring Proofs & Key Images",
-                    value = "${audit.validRingProofs}/${audit.totalRingProofs} valid • ${audit.uniqueKeyImagesCount} unique • dup=${audit.duplicateKeyImageDetected}"
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ParityMetricRow(
+                    label = "Ring Min / Target (Gamma Age-Matched)",
+                    value = "${com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE} min / ${com.example.crypto.DagRingSignatureEngine.TARGET_RING_SIZE} target (${com.example.crypto.DagRingSignatureEngine.GAMMA_SAMPLER_VERSION} • ${com.example.crypto.DagRingSignatureEngine.GAMMA_VALIDATION_STATUS})"
                 )
+                ParityMetricRow(
+                    label = "Eligible Spend Pool Outputs",
+                    value = "$eligiblePoolCount / $poolThreshold ${if (poolReady) "(READY)" else "(BOOTSTRAPPING)"}"
+                )
+                ParityMetricRow(
+                    label = "Network Diversity & Adversary Bound",
+                    value = "${mesh.distinctSubnets} /24 subnets • ${mesh.distinctAsns} ASN • ε ≤ ${"%.3f".format(mesh.passiveAdversaryBound)} (1-(1-k/N)^h)"
+                )
+                ParityMetricRow(
+                    label = "Tor/I2P SOCKS5 Transport",
+                    value = mesh.onionProxyLabel
+                )
+                ParityMetricRow(
+                    label = "Key Vault & View-Key Policy",
+                    value = "${uiState.storageSecurityLabel} • ViewKey=${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}"
+                )
+                if (audit != null) {
+                    ParityMetricRow(
+                        label = "DAG Ring Proofs & Key Images",
+                        value = "${audit.validRingProofs}/${audit.totalRingProofs} valid • ${audit.uniqueKeyImagesCount} unique • dup=${audit.duplicateKeyImageDetected}"
+                    )
+                }
             }
 
             Text(
@@ -1006,6 +1087,7 @@ private fun DagRingVerificationCard(
                     val (bg, fg, pillLabel) = when (item.status) {
                         "PASS" -> Triple(EmeraldContainer.copy(alpha = 0.45f), EmeraldVerified, "VERIFIED")
                         "TESTNET_SPEC" -> Triple(QuantumTeal.copy(alpha = 0.14f), QuantumTeal, "TESTNET SPEC")
+                        "PENDING_TRANSPORT" -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "NO PROXY")
                         "EXTERNAL_AUDIT" -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "AUDIT NEEDED")
                         else -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "PENDING")
                     }
@@ -1041,6 +1123,36 @@ private fun DagRingVerificationCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ParityMetricRow(
+    label: String,
+    value: String
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                color = QuantumTeal
+            )
         }
     }
 }

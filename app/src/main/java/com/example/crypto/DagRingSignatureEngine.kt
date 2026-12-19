@@ -43,6 +43,9 @@ object DagRingSignatureEngine {
     const val MIN_DISTINCT_ROUNDS = 4
     const val MIN_OLDER_RATIO = 0.5
     const val GAMMA_SAMPLER_VERSION = "GAMMA-AGE-V1"
+    // Inherited Monero reference prior — NOT yet empirically validated on DTRA-native traffic.
+    // Re-fit with GammaCalibrationTool.fitAndValidate() once >= 500 DTRA testnet spends exist.
+    const val GAMMA_VALIDATION_STATUS = "INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA"
     const val GAMMA_SHAPE = 19.28
     const val GAMMA_RATE = 1.61
 

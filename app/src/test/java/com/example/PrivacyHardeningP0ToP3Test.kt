@@ -2,6 +2,7 @@ package com.example
 
 import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.DenominationBuckets
+import com.example.crypto.GammaCalibrationTool
 import com.example.crypto.HashRingFallback
 import com.example.crypto.MoneroParityGate
 import com.example.crypto.NetworkAdversaryModel
@@ -38,12 +39,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class PrivacyHardeningP0ToP3Test {
 
-    private fun testValidator(): ValidatorNode {
+    private fun testValidator(id: String = "val_p0", name: String = "Validator-P0"): ValidatorNode {
         val sig = QuantumCryptoEngine.generateSignatureKeyPair(PqcSignatureAlgorithm.ML_DSA_65)
         val kem = QuantumCryptoEngine.generateKemKeyPair()
         return ValidatorNode(
-            id = "val_p0",
-            name = "Validator-P0",
+            id = id,
+            name = name,
             role = "Proposer",
             isOnline = true,
             sigAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
@@ -212,7 +213,9 @@ class PrivacyHardeningP0ToP3Test {
     @Test
     fun p1_adversaryBound_padding_subnets_onionInvite_andNoOriginPeerId() {
         val bound = NetworkAdversaryModel.computePassiveAdversaryBound(totalNodes = 100, colludingNodes = 10, stemHops = 3)
-        assertTrue(bound.originLeakProbabilityEpsilon in 0.0..0.3)
+        assertEquals(0.1, bound.firstHopCaptureProb, 1e-9)
+        assertEquals(1.0 - Math.pow(0.9, 3.0), bound.originLeakProbabilityEpsilon, 1e-9)
+        assertTrue(bound.derivationModel.contains("1-(1-k/N)^h"))
 
         val raw = "{\"msg\":\"hello\"}"
         val padded = NetworkAdversaryModel.padToFixedBucket(raw)
@@ -327,11 +330,41 @@ class PrivacyHardeningP0ToP3Test {
             distinctSubnets = 1,
             totalMeshNodes = 4,
             isStrongBoxOrKeystoreBacked = false,
-            isViewKeyDelegationOff = true
+            isViewKeyDelegationOff = true,
+            isOnionProxyBound = false,
+            gammaSampleCount = 0
         )
         assertEquals(10, gate.size)
+        assertEquals("TESTNET_SPEC", gate.first { it.id == 2 }.status)
         assertEquals("PENDING_POOL", gate.first { it.id == 4 }.status)
+        assertEquals("PENDING_TRANSPORT", gate.first { it.id == 6 }.status)
         assertEquals("EXTERNAL_AUDIT", gate.first { it.id == 9 }.status)
+        assertTrue(gate.first { it.id == 9 }.detail.contains("EXTERNAL_AUDIT_PACKET.md"))
+
+        val gateWithProxyAndGamma = MoneroParityGate.evaluate(
+            eligibleSpendOutputs = 2_500,
+            activeRingMin = DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE,
+            distinctSubnets = 4,
+            totalMeshNodes = 10,
+            isStrongBoxOrKeystoreBacked = true,
+            isViewKeyDelegationOff = true,
+            isOnionProxyBound = true,
+            gammaSampleCount = GammaCalibrationTool.MIN_CALIBRATION_SPENDS
+        )
+        assertEquals("PASS", gateWithProxyAndGamma.first { it.id == 2 }.status)
+        assertEquals("PASS", gateWithProxyAndGamma.first { it.id == 6 }.status)
+
+        // GammaCalibrationTool honestly reports INHERITED_MONERO_PRIOR below 500 samples
+        val underSampled = GammaCalibrationTool.fitAndValidate(List(50) { 12.0 })
+        assertFalse(underSampled.isValidatedOnDtra)
+        assertEquals(GammaCalibrationTool.INHERITED_PRIOR_STATUS, underSampled.status)
+
+        val calibratedSamples = List(500) { idx -> 8.0 + (idx % 9).toDouble() }
+        val calibrated = GammaCalibrationTool.fitAndValidate(calibratedSamples)
+        assertTrue(calibrated.isValidatedOnDtra)
+        assertEquals(GammaCalibrationTool.VALIDATED_DTRA_STATUS, calibrated.status)
+        assertTrue(calibrated.estimatedShape > 0.0)
+        assertTrue(calibrated.estimatedRate > 0.0)
     }
 
     @Test
@@ -410,14 +443,55 @@ class PrivacyHardeningP0ToP3Test {
         )
         assertFalse("Duplicate key image must be rejected before reset", dupSpend.success)
 
-        // Reset & redeploy all 5 v2.1.0 contracts
-        val resetState = engine.resetAndRedeployAllContracts(caller, roundNumber = 42L)
+        // Single-admin mainnet reset MUST be rejected
+        var singleAdminBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                isMainnetMode = true
+            )
+        } catch (_: SecurityException) {
+            singleAdminBlocked = true
+        }
+        assertTrue("Single-admin reset must throw SecurityException on mainnet", singleAdminBlocked)
+
+        // 2-of-4 approvals MUST also be rejected (< THRESHOLD_RESET_QUORUM=3)
+        val validators = (1..4).map { idx -> testValidator(id = "val_q$idx", name = "Validator-Q$idx") }
+        val reason = "v2.1.0 threshold reset test"
+        val twoApprovals = DtraSmartContractEngine.signThresholdResetApprovals(validators.take(2), 42L, reason)
+        var twoOfFourBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                validators = validators,
+                approvals = twoApprovals,
+                reason = reason,
+                isMainnetMode = true
+            )
+        } catch (_: SecurityException) {
+            twoOfFourBlocked = true
+        }
+        assertTrue("2-of-4 approvals must be rejected on mainnet", twoOfFourBlocked)
+
+        // 3-of-4 valid PQC validator approvals MUST succeed
+        val threeApprovals = DtraSmartContractEngine.signThresholdResetApprovals(validators.take(3), 42L, reason)
+        val resetState = engine.resetAndRedeployAllContracts(
+            caller = caller,
+            roundNumber = 42L,
+            validators = validators,
+            approvals = threeApprovals,
+            reason = reason,
+            isMainnetMode = true
+        )
         assertEquals(1L, resetState.currentNonce)
         assertEquals(5, resetState.globalThreatScore)
         assertEquals(0, resetState.blockedThreatsCount)
         assertEquals(5, resetState.deployedContracts.size)
         assertTrue(resetState.deployedContracts.all { it.launchRound == 42L })
         assertTrue(resetState.deployedContracts.all { it.module.summary.contains("v2.1.0") })
+        assertTrue(resetState.executionLog.first().adaptiveAdjustment.contains("ThresholdQuorum 3/4 PQ Verified"))
 
         // Verify spent key image cache was cleared
         val afterReset = privacyContract.execute(
@@ -428,6 +502,14 @@ class PrivacyHardeningP0ToP3Test {
             )
         )
         assertTrue("Key image should be accepted again after runtime cache reset", afterReset.success)
+
+        // Dev-only unprotected reset must explicitly label itself DEV_ONLY_UNPROTECTED_RESET
+        val devReset = engine.resetAndRedeployAllContracts(
+            caller = caller,
+            roundNumber = 43L,
+            isMainnetMode = false
+        )
+        assertTrue(devReset.executionLog.first().adaptiveAdjustment.contains("DEV_ONLY_UNPROTECTED_RESET"))
     }
 
     @Test

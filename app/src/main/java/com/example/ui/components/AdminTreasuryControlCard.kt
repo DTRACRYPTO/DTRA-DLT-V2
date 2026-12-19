@@ -334,16 +334,21 @@ fun AdminTreasuryControlCard(
             ) {
                 Icon(
                     imageVector = Icons.Filled.RestartAlt,
-                    contentDescription = "Reset and redeploy smart contracts",
+                    contentDescription = "Threshold reset and redeploy smart contracts",
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Reset & Redeploy $totalContractCount Contracts (v2.1.0)",
+                    text = "Threshold Reset & Redeploy $totalContractCount SC (3/4 PQ)",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Text(
+                text = "Mainnet requires 3-of-4 PQC validator signatures; single-admin bypass is dev-only.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             if (!contractDeployMessage.isNullOrBlank()) {
                 Surface(

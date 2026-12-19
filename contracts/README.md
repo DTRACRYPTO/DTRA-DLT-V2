@@ -11,13 +11,13 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
 2. **Canonical Per-Coin Nullifiers & Separated Rings (P0-1 / P0-2 / P0-3)**:
    - `spendNonce = SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)` — no user-supplied nonce accepted.
    - Strict separation between **`SPEND`** rings (ledger-verifiable unspent outputs of matching asset & denomination bucket) and **`ATTESTATION`** rings (validator/metadata identities).
-   - Deterministic gamma/age-matched decoy sampling (`GAMMA-AGE-V1`, `shape=19.28`, `rate=1.61`), ring size `16 min / 32 target`, and pool threshold `2,000` with honest bootstrapping banner.
+   - Deterministic gamma/age-matched decoy sampling (`GAMMA-AGE-V1`, `shape=19.28`, `rate=1.61` — inherited Monero prior pending `>= 500` DTRA testnet samples via `GammaCalibrationTool`), ring size `16 min / 32 target`, and pool threshold `2,000` with honest bootstrapping banner.
 3. **Amount Privacy & Value Conservation (P0-4)**:
    - Discrete denomination bucket conservation enforced live (`verifyBucketConservation`).
    - ML-LWE commitment + lattice range proof specification staged for testnet review.
 4. **Hardened P2P & Onion Rendezvous Transport (P1-5 / P1-6 / P1-7)**:
-   - Dandelion++ removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem length (`2..4`) & hop delay, and fixed-bucket packet padding.
-   - Shareable invite URIs emit `dtra-peer://<v3onion>.onion:<port>?rdv=...` with zero raw IP leakage.
+   - Dandelion++ removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem length (`2..4`) & hop delay, fixed-bucket packet padding, and exact derived union upper bound `ε ≤ 1 - (1 - k/N)^h` (`p₁ = k/N`).
+   - Shareable invite URIs emit `dtra-peer://<v3onion>.onion:<port>?rdv=...` with zero raw IP leakage; outbound `.onion`/`.b32.i2p` sockets route via local Tor (`:9050`) or I2P (`:4447`) SOCKS5 when reachable (honestly reported as `PENDING_TRANSPORT` otherwise).
 5. **Marketplace, Escrow & Keystore Hardening (P2-8 / P2-9 / P3-11)**:
    - Salted SHA3-256 tracking hash commitments (`tracking_hash=...`) and ML-KEM-768 preimage sealing; plaintext tracking never hits ledger blocks or P2P snapshots, and **all tracking data is automatically deleted upon positive feedback**.
    - Per-trade ephemeral listing keys on anonymous marketplace listings.
@@ -38,4 +38,4 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
 ---
 
 ## Redeployment & Runtime Reset
-Admins can run **Reset & Redeploy 5 Contracts (v2.1.0)** in **Wallet → Admin Control Wallet** to clear cached contract runtime state (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and re-commit fresh v2.1.0 contract launch records onto the P2P DAG.
+On mainnet (`isMainnetMode = true`), **Threshold Reset & Redeploy 5 SC (3/4 PQ)** in **Wallet → Admin Control Wallet** requires **3-of-4 verified PQC validator signatures** (`THRESHOLD_RESET_QUORUM = 3`) before clearing cached contract runtime state (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and re-committing fresh v2.1.0 launch records. Single-admin bypass (`isMainnetMode = false`) is dev/test-only. Independent review packet: `docs/EXTERNAL_AUDIT_PACKET.md`.

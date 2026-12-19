@@ -27,11 +27,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -454,7 +456,8 @@ fun DtraQuantumApp(
                                 onRefreshLanDiscovery = viewModel::refreshLanPeerDiscovery,
                                 onLaunchAllContracts = viewModel::launchAllSmartContracts,
                                 onDeployCustomContract = viewModel::deployCustomEncryptedContract,
-                                onTestEncryptedContract = viewModel::testEncryptedContractExecution
+                                onTestEncryptedContract = viewModel::testEncryptedContractExecution,
+                                onOpenWallet = { navigateToTab(WalletRoute) }
                             )
                         }
                         composable<MessagesRoute> {
@@ -603,7 +606,9 @@ private fun SharedNetworkStatusBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

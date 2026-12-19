@@ -248,16 +248,73 @@ object TrackingCommitment {
 }
 
 /**
- * P1-6: Passive adversary origin-identification bound for hardened Dandelion++ stem+fluff relay
- * (with randomized stem length L, per-hop delays, padded packet buckets, and rotating rendezvous IDs).
+ * P1-6: Formally derived passive adversary origin-identification bounds for Dandelion++
+ * stem+fluff relay (no heuristic multipliers).
+ *
+ * Under independent uniform stem selection over N nodes with k passively colluding relays
+ * (fraction p = k / N) and stem length h:
+ *   - First-hop capture (exact Dandelion++ §3 spy estimator): P[S_1 in C] = p
+ *   - Union upper bound (at least one colluding relay on the h-hop stem):
+ *       epsilon_upper = 1 - (1 - p)^h
  */
 data class PassiveAdversaryBound(
     val totalNodes: Int,
     val colludingNodes: Int,
     val stemHops: Int,
+    val firstHopCaptureProb: Double,
     val originLeakProbabilityEpsilon: Double,
+    val derivationModel: String,
     val summaryFormula: String
 )
+
+data class GammaCalibrationResult(
+    val sampleCount: Int,
+    val isValidatedOnDtra: Boolean,
+    val estimatedShape: Double,
+    val estimatedRate: Double,
+    val status: String,
+    val summary: String
+)
+
+object GammaCalibrationTool {
+    const val MIN_CALIBRATION_SPENDS = 500
+    const val INHERITED_PRIOR_STATUS = "INHERITED_MONERO_PRIOR"
+    const val VALIDATED_DTRA_STATUS = "VALIDATED_DTRA_TESTNET"
+
+    /**
+     * Method-of-moments Gamma distribution estimator over observed inter-spend round ages:
+     *   mean = sum(x)/n, var = sum((x - mean)^2)/(n - 1)
+     *   shape = mean^2 / var, rate = mean / var
+     * Reports INHERITED_MONERO_PRIOR honestly until >= MIN_CALIBRATION_SPENDS real samples exist.
+     */
+    fun fitAndValidate(observedSpendAgesRounds: List<Double>): GammaCalibrationResult {
+        val clean = observedSpendAgesRounds.filter { it.isFinite() && it > 0.0 }
+        val n = clean.size
+        if (n < MIN_CALIBRATION_SPENDS) {
+            return GammaCalibrationResult(
+                sampleCount = n,
+                isValidatedOnDtra = false,
+                estimatedShape = DagRingSignatureEngine.GAMMA_SHAPE,
+                estimatedRate = DagRingSignatureEngine.GAMMA_RATE,
+                status = INHERITED_PRIOR_STATUS,
+                summary = "$n / $MIN_CALIBRATION_SPENDS spend ages — using inherited Monero prior (${DagRingSignatureEngine.GAMMA_SHAPE}/${DagRingSignatureEngine.GAMMA_RATE})"
+            )
+        }
+        val mean = clean.average()
+        val variance = clean.sumOf { (it - mean) * (it - mean) } / (n - 1)
+        val safeVar = variance.coerceAtLeast(1e-6)
+        val shape = (mean * mean) / safeVar
+        val rate = mean / safeVar
+        return GammaCalibrationResult(
+            sampleCount = n,
+            isValidatedOnDtra = true,
+            estimatedShape = shape,
+            estimatedRate = rate,
+            status = VALIDATED_DTRA_STATUS,
+            summary = "DTRA-fitted gamma (n=$n): shape=${"%.2f".format(shape)}, rate=${"%.2f".format(rate)}"
+        )
+    }
+}
 
 object NetworkAdversaryModel {
     const val MIN_STEM_HOPS = 2
@@ -268,10 +325,10 @@ object NetworkAdversaryModel {
     const val MIN_DIVERSE_ASNS = 2
 
     /**
-     * Conservative analytical upper bound on origin-linking probability epsilon against
-     * k passively colluding honest-but-curious relays over a stem of length `stemHops`:
-     *   epsilon <= min(1.0, p + (1 - p) * (1 - (1 - p)^(stemHops - 1)) * 0.25)
-     * where p = k / N is the fraction of colluding relays.
+     * Exact derived passive adversary bound for a linear Dandelion++ stem of length `stemHops`:
+     *   - Exact first-hop spy probability:  p = k / N
+     *   - Conservative union upper bound:   eps_upper = 1 - (1 - p)^h
+     * Zero heuristic multipliers; assumes worst-case correlation if any stem relay colludes.
      */
     fun computePassiveAdversaryBound(
         totalNodes: Int,
@@ -282,18 +339,19 @@ object NetworkAdversaryModel {
         val k = colludingNodes.coerceIn(0, n)
         val h = stemHops.coerceAtLeast(1)
         val p = k.toDouble() / n.toDouble()
-        val eps = if (n == 1) {
+        val epsUpper = if (n == 1) {
             1.0
         } else {
-            val stemIntercept = 1.0 - (1.0 - p).pow((h - 1).coerceAtLeast(0))
-            (p + (1.0 - p) * stemIntercept * 0.25).coerceIn(0.0, 1.0)
+            (1.0 - (1.0 - p).pow(h)).coerceIn(0.0, 1.0)
         }
         return PassiveAdversaryBound(
             totalNodes = n,
             colludingNodes = k,
             stemHops = h,
-            originLeakProbabilityEpsilon = eps,
-            summaryFormula = "ε ≤ ${"%.3f".format(eps)} (k=$k/$n colluding, stem=$h)"
+            firstHopCaptureProb = p,
+            originLeakProbabilityEpsilon = epsUpper,
+            derivationModel = "DERIVED_UNION_UPPER_BOUND: 1-(1-k/N)^h (first-hop p=k/N)",
+            summaryFormula = "ε ≤ ${"%.3f".format(epsUpper)} (1-(1-$k/$n)^$h; p₁=${"%.3f".format(p)})"
         )
     }
 
@@ -332,7 +390,7 @@ object NetworkAdversaryModel {
 data class PrivacyGateItem(
     val id: Int,
     val title: String,
-    val status: String, // "PASS", "PENDING_POOL", "TESTNET_SPEC", "EXTERNAL_AUDIT"
+    val status: String, // "PASS", "PENDING_POOL", "PENDING_TRANSPORT", "TESTNET_SPEC", "EXTERNAL_AUDIT"
     val detail: String
 )
 
@@ -343,9 +401,12 @@ object MoneroParityGate {
         distinctSubnets: Int,
         totalMeshNodes: Int,
         isStrongBoxOrKeystoreBacked: Boolean,
-        isViewKeyDelegationOff: Boolean
+        isViewKeyDelegationOff: Boolean,
+        isOnionProxyBound: Boolean = false,
+        gammaSampleCount: Int = 0
     ): List<PrivacyGateItem> {
         val poolMet = eligibleSpendOutputs >= DagRingSignatureEngine.MIN_SPEND_POOL_THRESHOLD
+        val gammaValidated = gammaSampleCount >= GammaCalibrationTool.MIN_CALIBRATION_SPENDS
         val bound = NetworkAdversaryModel.computePassiveAdversaryBound(
             totalNodes = totalMeshNodes.coerceAtLeast(1),
             colludingNodes = (totalMeshNodes / 10).coerceAtLeast(1),
@@ -361,8 +422,9 @@ object MoneroParityGate {
             PrivacyGateItem(
                 2,
                 "Separated spend vs attestation rings",
-                "PASS",
-                "SPEND rings accept only ledger outputs of same asset/bucket; min size $activeRingMin (target ${DagRingSignatureEngine.TARGET_RING_SIZE})"
+                if (gammaValidated) "PASS" else "TESTNET_SPEC",
+                "SPEND rings: ledger outputs only, min $activeRingMin (target ${DagRingSignatureEngine.TARGET_RING_SIZE}) • Gamma: " +
+                    if (gammaValidated) "DTRA-validated (n=$gammaSampleCount)" else "inherited Monero prior ($gammaSampleCount/${GammaCalibrationTool.MIN_CALIBRATION_SPENDS} samples)"
             ),
             PrivacyGateItem(
                 3,
@@ -379,21 +441,25 @@ object MoneroParityGate {
             ),
             PrivacyGateItem(
                 5,
-                "Passive adversary bound & eclipse guard",
+                "Derived adversary bound & eclipse guard",
                 if (distinctSubnets >= NetworkAdversaryModel.MIN_DIVERSE_SUBNETS) "PASS" else "PENDING_POOL",
                 "${bound.summaryFormula} • $distinctSubnets/${NetworkAdversaryModel.MIN_DIVERSE_SUBNETS} /24 subnets"
             ),
             PrivacyGateItem(
                 6,
-                "Onion/I2P rendezvous invites (no raw IP)",
-                "PASS",
-                "dtra-peer://<v3onion>.onion emits rendezvous ID without raw endpoint IP leakage"
+                "Tor/I2P SOCKS5 transport binding",
+                if (isOnionProxyBound) "PASS" else "PENDING_TRANSPORT",
+                if (isOnionProxyBound) {
+                    "SOCKS5 Tor/I2P proxy bound; .onion/.b32.i2p traffic routed via proxy with zero raw IP invites"
+                } else {
+                    "Invite URIs strip raw IPs; SOCKS5 proxy (Orbot :9050 / I2P :4447) not bound yet — direct TCP active"
+                }
             ),
             PrivacyGateItem(
                 7,
-                "Salted tracking hash commitments",
+                "Salted tracking + auto-delete on positive feedback",
                 "PASS",
-                "Plaintext tracking never enters ledger blocks or P2P snapshots (SHA3-256 + ML-KEM-768)"
+                "Plaintext tracking never enters ledger/P2P; all tracking data is auto-deleted upon positive feedback"
             ),
             PrivacyGateItem(
                 8,
@@ -403,15 +469,15 @@ object MoneroParityGate {
             ),
             PrivacyGateItem(
                 9,
-                "External cryptanalysis & hash fallback",
+                "External cryptanalysis & audit packet",
                 "EXTERNAL_AUDIT",
-                "SHA3-256 hash-ring fallback binding active; external IACR/NIST review still required"
+                "SHA3-256 hash-ring fallback active; submission packet in docs/EXTERNAL_AUDIT_PACKET.md awaits external reviewer"
             ),
             PrivacyGateItem(
                 10,
-                "Keystore/StrongBox vault & view-key OFF",
+                "Keystore vault, 3/4 reset quorum & view-key OFF",
                 if (isStrongBoxOrKeystoreBacked && isViewKeyDelegationOff) "PASS" else "PENDING_POOL",
-                "AES-256-GCM wrapped vault (${if (isStrongBoxOrKeystoreBacked) "Keystore/StrongBox" else "Local AES-GCM"}) • View-key delegation=${if (isViewKeyDelegationOff) "OFF" else "ON"}"
+                "AES-256-GCM (${if (isStrongBoxOrKeystoreBacked) "Keystore/TEE" else "Local AES-GCM"}) • 3/4 PQ quorum on mainnet resets • View-key=${if (isViewKeyDelegationOff) "OFF" else "ON"}"
             )
         )
     }

@@ -864,14 +864,97 @@ class DtraSmartContractEngine {
         return state
     }
 
+    data class ThresholdResetApproval(
+        val validatorId: String,
+        val validatorName: String,
+        val algorithm: com.example.crypto.PqcSignatureAlgorithm,
+        val signatureBase64: String
+    )
+
+    companion object {
+        const val THRESHOLD_RESET_QUORUM = 3 // 3-of-4 BFT PQ validator quorum required on mainnet
+
+        fun canonicalThresholdResetMessage(roundNumber: Long, reason: String): ByteArray =
+            "DTRA-THRESHOLD-RESET-V1|round=$roundNumber|reason=${reason.trim()}".toByteArray(Charsets.UTF_8)
+
+        fun signThresholdResetApprovals(
+            validators: List<ValidatorNode>,
+            roundNumber: Long,
+            reason: String
+        ): List<ThresholdResetApproval> {
+            val msg = canonicalThresholdResetMessage(roundNumber, reason)
+            return validators
+                .filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                .distinctBy { it.id }
+                .map { node ->
+                    ThresholdResetApproval(
+                        validatorId = node.id,
+                        validatorName = node.name,
+                        algorithm = node.sigAlgorithm,
+                        signatureBase64 = QuantumCryptoEngine.sign(node.sigAlgorithm, node.sigPrivateKeyBase64, msg)
+                    )
+                }
+        }
+
+        fun verifyThresholdResetQuorum(
+            approvals: List<ThresholdResetApproval>,
+            validators: List<ValidatorNode>,
+            roundNumber: Long,
+            reason: String,
+            requiredQuorum: Int = THRESHOLD_RESET_QUORUM
+        ): Pair<Boolean, Int> {
+            val msg = canonicalThresholdResetMessage(roundNumber, reason)
+            val byId = validators.associateBy { it.id }
+            val verifiedIds = approvals
+                .distinctBy { it.validatorId }
+                .count { approval ->
+                    val node = byId[approval.validatorId] ?: return@count false
+                    node.sigPublicKeyBase64.isNotBlank() &&
+                        QuantumCryptoEngine.verify(
+                            algorithm = approval.algorithm,
+                            publicKeyBase64 = node.sigPublicKeyBase64,
+                            message = msg,
+                            signatureBase64 = approval.signatureBase64
+                        )
+                }
+            return (verifiedIds >= requiredQuorum) to verifiedIds
+        }
+    }
+
     /**
-     * Clears all contract runtime caches (spentKeyImages, anti-replay digests, threat score/limits)
-     * and redeploys all 5 v2.1.0 P0-P3 hardened smart contracts cleanly on the specified consensus round.
+     * Clears all contract runtime caches (spentKeyImages, anti-replay digests, tracking commitments,
+     * threat score/limits) and redeploys all 5 v2.1.0 smart contracts on the specified consensus round.
+     *
+     * On mainnet (`isMainnetMode = true`), single-admin reset is DISALLOWED: callers MUST supply
+     * >= 3 verified PQC validator signatures (`THRESHOLD_RESET_QUORUM`). Single-admin bypass is
+     * strictly dev/test-only (`isMainnetMode = false`).
      */
     fun resetAndRedeployAllContracts(
         caller: ValidatorNode,
-        roundNumber: Long
+        roundNumber: Long,
+        validators: List<ValidatorNode> = emptyList(),
+        approvals: List<ThresholdResetApproval> = emptyList(),
+        reason: String = "v2.1.0 runtime cache reset & redeploy",
+        isMainnetMode: Boolean = true
     ): AdaptiveContractState {
+        val verifiedCount: Int
+        if (isMainnetMode) {
+            val (quorumMet, count) = verifyThresholdResetQuorum(
+                approvals = approvals,
+                validators = validators,
+                roundNumber = roundNumber,
+                reason = reason
+            )
+            if (!quorumMet) {
+                throw SecurityException(
+                    "Mainnet contract reset requires $THRESHOLD_RESET_QUORUM verified PQC validator signatures (got $count). Single-admin reset is dev-only."
+                )
+            }
+            verifiedCount = count
+        } else {
+            verifiedCount = 0
+        }
+
         DtraContractRegistry.resetAllRuntimeState()
         seenDatasetDigests.clear()
         val now = System.currentTimeMillis()
@@ -882,6 +965,7 @@ class DtraSmartContractEngine {
                 encryptedExecutionsCount = 1
             )
         }
+        val authTag = if (isMainnetMode) "ThresholdQuorum $verifiedCount/${validators.size.coerceAtLeast(THRESHOLD_RESET_QUORUM)} PQ Verified" else "DEV_ONLY_UNPROTECTED_RESET"
         val event = ContractExecutionEvent(
             id = "evt_reset_redeploy_$now",
             contractAddress = state.contractAddress,
@@ -894,8 +978,8 @@ class DtraSmartContractEngine {
             blockedReason = null,
             threatScore = 5,
             severity = ThreatSeverity.NONE,
-            adaptiveAdjustment = "Reset runtime caches & redeployed all 5 v2.1.0 smart contracts (MKT, ESC, CSV, WLT, ZKP) on Round #$roundNumber ($COPYRIGHT_SAFETH_MINISTRIES)",
-            eventHashSha3 = QuantumCryptoEngine.sha3_256Hex("RESET_REDEPLOY_V21|$roundNumber|$now").take(20),
+            adaptiveAdjustment = "Reset runtime caches & redeployed all 5 v2.1.0 smart contracts ($authTag) on Round #$roundNumber ($COPYRIGHT_SAFETH_MINISTRIES)",
+            eventHashSha3 = QuantumCryptoEngine.sha3_256Hex("RESET_REDEPLOY_V21|$roundNumber|$authTag|$now").take(20),
             timestampMillis = now,
             isEncryptedExecution = true,
             encryptedProofDigest = QuantumCryptoEngine.sha3_256Hex("ZK_RESET_REDEPLOY_$roundNumber").take(16)
