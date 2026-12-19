@@ -16,35 +16,35 @@ enum class DtraContractModule(
         contractName = "DtraProductMarketV1",
         contractAddress = "0.0.1464649-MKT",
         title = "Marketplace & Product Image NFTs",
-        summary = "Handles physical/digital listings with dynamic custom categories, Default-ON anonymous ZK masking + ML-LSAG proofs, FLAG_SECURE Image NFTs, and $COPYRIGHT_SAFETH_MINISTRIES provenance.",
+        summary = "v2.1.0: Dynamic custom categories, Default-ON anonymous ZK masking with per-trade ephemeral listing keys, canonical ML-LSAG v2 attestation proofs, and FLAG_SECURE Image NFTs.",
         category = "Marketplace"
     ),
     ESCROW_TRACKING_PGP(
         contractName = "DtraEscrowTrackFeedbackV1",
         contractAddress = "0.0.1464649-ESC",
         title = "Tracking Delivery & Feedback Escrow",
-        summary = "Holds SAFETH Cash in P2P 2-of-3 HTLC escrow until carrier tracking confirms PACKAGE_DELIVERED and Buyer submits Positive Feedback + PGP release (with RAM-only ephemeral PGP chat wipe).",
+        summary = "v2.1.0: Sovereign P2P 2-of-3 HTLC escrow using salted SHA3-256 tracking commitments (no plaintext tracking on chain/P2P), automatic deletion of all tracking info on positive feedback, ML-KEM-768 preimage sealing & RAM chat wipe on release.",
         category = "Escrow"
     ),
     CSV_SAFETH_EXCHANGE(
         contractName = "DtraCsvSafethSwapV1",
         contractAddress = "0.0.1464649-CSV",
         title = "Real CSV-to-SAFETH Cash Exchange",
-        summary = "SHA3-redacts PII in real exported CSV files only, enforces anti-replay SHA3 digests, supports ML-LSAG ring anonymity, and mints SAFETH Cash (0.0.1464649) on DTRA-DLT.",
+        summary = "v2.1.0: Real exported CSV only, SHA3 PII redaction, anti-replay SHA3 digests, canonical ML-LSAG v2 attestation rings, and SAFETH Cash minting.",
         category = "Exchange"
     ),
     WALLET_MULTI_TOKEN(
         contractName = "DtraWalletVaultV1",
         contractAddress = "0.0.1464649-WLT",
         title = "Multi-Token Wallet Vault & Oracle",
-        summary = "Multi-token treasury managing SAFETH Cash (\$0.10), SAFETH Token (\$1.00), and DTRA Token (\$10+ dynamic Oracle) with Default-ON ML-LSAG privacy and one-click genesis launch.",
+        summary = "v2.1.0: Multi-token treasury (SAFETH \$0.10, SFT \$1.00, DTRA \$10+ Oracle) with denomination bucket metadata, Keystore-wrapped vault, view-key OFF, and 1-click launch.",
         category = "Treasury"
     ),
     ZK_CONFIDENTIAL_PRIVACY(
         contractName = "DtraConfidentialPrivacyV1",
         contractAddress = "0.0.1464649-ZKP",
-        title = "ML-LSAG DAG Rings & Ephemeral PGP",
-        summary = "Verifies ML-LSAG post-quantum DAG ring signatures, double-spend SHA3 Key Images, ML-KEM-768 stealth outputs, Dandelion++ P2P transitions, and RAM-only ephemeral PGP chat.",
+        title = "ML-LSAG v2 Rings & Bucket Privacy",
+        summary = "v2.1.0: Canonical per-coin nullifiers, separated SPEND/ATTESTATION rings (min 16), gamma-age sampler, bucket conservation, SHA3 hash fallback, onion Dandelion++, & RAM PGP chat.",
         category = "Privacy"
     )
 }
@@ -860,6 +860,57 @@ class DtraSmartContractEngine {
             maxPayloadBytesCap = 5_242_880L,
             globalThreatScore = 5,
             defenseMode = "ADAPTIVE_ACTIVE"
+        )
+        return state
+    }
+
+    /**
+     * Clears all contract runtime caches (spentKeyImages, anti-replay digests, threat score/limits)
+     * and redeploys all 5 v2.1.0 P0-P3 hardened smart contracts cleanly on the specified consensus round.
+     */
+    fun resetAndRedeployAllContracts(
+        caller: ValidatorNode,
+        roundNumber: Long
+    ): AdaptiveContractState {
+        DtraContractRegistry.resetAllRuntimeState()
+        seenDatasetDigests.clear()
+        val now = System.currentTimeMillis()
+        val freshContracts = DtraContractRegistry.deployAll(caller, roundNumber).map { deployed ->
+            deployed.copy(
+                launchRound = roundNumber.coerceAtLeast(1L),
+                executionsCount = 1,
+                encryptedExecutionsCount = 1
+            )
+        }
+        val event = ContractExecutionEvent(
+            id = "evt_reset_redeploy_$now",
+            contractAddress = state.contractAddress,
+            callKind = ContractCallKind.ENCRYPTED_STATE_TRANSITION,
+            callerNodeName = caller.name,
+            nonce = 1L,
+            gasUsed = 78_000L,
+            gasLimit = 250_000L,
+            allowed = true,
+            blockedReason = null,
+            threatScore = 5,
+            severity = ThreatSeverity.NONE,
+            adaptiveAdjustment = "Reset runtime caches & redeployed all 5 v2.1.0 smart contracts (MKT, ESC, CSV, WLT, ZKP) on Round #$roundNumber ($COPYRIGHT_SAFETH_MINISTRIES)",
+            eventHashSha3 = QuantumCryptoEngine.sha3_256Hex("RESET_REDEPLOY_V21|$roundNumber|$now").take(20),
+            timestampMillis = now,
+            isEncryptedExecution = true,
+            encryptedProofDigest = QuantumCryptoEngine.sha3_256Hex("ZK_RESET_REDEPLOY_$roundNumber").take(16)
+        )
+        state = state.copy(
+            currentNonce = 1L,
+            adaptiveGasLimit = 250_000L,
+            maxPayloadBytesCap = 5_242_880L,
+            globalThreatScore = 5,
+            defenseMode = "ADAPTIVE_ACTIVE",
+            blockedThreatsCount = 0,
+            verifiedCallsCount = 1,
+            quarantinedPatterns = emptyList(),
+            deployedContracts = freshContracts,
+            executionLog = listOf(event)
         )
         return state
     }

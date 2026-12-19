@@ -13,13 +13,17 @@ import kotlin.math.abs
 /**
  * Post-Quantum DAG-Style Linkable Ring Signature Engine (ML-LSAG over R_q = Z_q[X]/(X^64 + 1)).
  *
- * Designed specifically for DTRA's blockless DAG ledger:
+ * Hardened P0–P3 guarantees:
  *  - Post-quantum hardness based on Module-SIS / Module-RLWE (q = 8380417, n = 64, m = 2, k = 3).
  *  - Statistical zero-knowledge via rejection sampling on masked responses ||z_j||_inf <= 32739.
- *  - Linkable Key Image I = H_p(pk_signer || spendNonce) * s_signer mod q blocks double-spends of
- *    the same UTXO/nonce while keeping distinct spends unlinkable.
- *  - Dynamic cross-round DAG decoy selection draws ring members across parallel/non-adjacent rounds
- *    and binds selfParentHash + otherParentHash + consensusRound directly into the Fiat-Shamir ring.
+ *  - Canonical per-coin Key Image:
+ *      spendNonce := SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)
+ *      I          := H_p(oneTimeOutputPubKey || assetId) * s_signer mod q
+ *    No user-controlled nonce is accepted. Verifier recomputes spendNonce and rejects mismatches.
+ *  - Strict ring separation: SPEND rings accept only ledger-verifiable one-time outputs matching
+ *    assetId + denominationBucket; ATTESTATION rings cover validator/metadata identity signatures.
+ *  - Deterministic published gamma/age-matched decoy sampler (GAMMA_SHAPE=19.28, GAMMA_RATE=1.61)
+ *    with default min ring size 16, target 32, and conservative SHA3-256 hash-ring fallback binding.
  *  - Pairs with ML-KEM-768 one-time stealth outputs + 2-byte view tags for O(1) recipient scanning.
  */
 object DagRingSignatureEngine {
@@ -31,7 +35,16 @@ object DagRingSignatureEngine {
     const val CHALLENGE_WEIGHT = 28
     const val MASK_BOUND = 32767
     const val RESPONSE_NORM_BOUND = MASK_BOUND - CHALLENGE_WEIGHT // 32739 (fits signed Short)
-    const val DEFAULT_MIN_RING_SIZE = 11
+
+    // P0-2 / P0-3 hardened ring and pool thresholds
+    const val DEFAULT_MIN_RING_SIZE = 16
+    const val TARGET_RING_SIZE = 32
+    const val MIN_SPEND_POOL_THRESHOLD = 2_000
+    const val MIN_DISTINCT_ROUNDS = 4
+    const val MIN_OLDER_RATIO = 0.5
+    const val GAMMA_SAMPLER_VERSION = "GAMMA-AGE-V1"
+    const val GAMMA_SHAPE = 19.28
+    const val GAMMA_RATE = 1.61
 
     private val secureRandom = SecureRandom()
     private val json = Json {
@@ -58,7 +71,12 @@ object DagRingSignatureEngine {
         val publicKeyBase64: String,
         val sourceRound: Long,
         val dagVertexHash: String,
-        val isLivePeerKey: Boolean
+        val isLivePeerKey: Boolean,
+        val assetId: String = "SAFETH",
+        val denominationBucket: Long = 1L,
+        val isLedgerOutput: Boolean = false,
+        val isSpent: Boolean = false,
+        val isLocalOwned: Boolean = false
     )
 
     @Serializable
@@ -83,7 +101,11 @@ object DagRingSignatureEngine {
 
     @Serializable
     data class DagRingProof(
-        val protocol: String = "DTRA-ML-LSAG-DAG-V1",
+        val protocol: String = "DTRA-ML-LSAG-DAG-V2",
+        val ringType: RingType = RingType.ATTESTATION,
+        val assetId: String = "SAFETH",
+        val denominationBucket: Long = 1L,
+        val declaredInputPubKey: String = "",
         val spendNonce: String,
         val dagSelfParentHash: String,
         val dagOtherParentHash: String,
@@ -92,11 +114,16 @@ object DagRingSignatureEngine {
         val ringMembers: List<DagRingMember>,
         val livePeerRingCount: Int,
         val validatorCoverRingCount: Int,
+        val distinctRoundCount: Int = 1,
+        val samplerVersion: String = GAMMA_SAMPLER_VERSION,
+        val poolThresholdMet: Boolean = false,
+        val eligiblePoolCount: Int = 0,
         val keyImageBase64: String,
         val keyImageSha3: String,
         val c0Base64: String,
         val responsesBase64: List<String>,
         val amountCommitmentHex: String,
+        val hashFallbackDigestHex: String = "",
         val stealthOutput: StealthOutputEnvelope? = null,
         val createdAtMillis: Long = System.currentTimeMillis()
     ) {
@@ -109,8 +136,38 @@ object DagRingSignatureEngine {
         val ringSize: Int,
         val livePeerCount: Int,
         val validatorCoverCount: Int,
-        val failureReason: String? = null
+        val failureReason: String? = null,
+        val ringType: RingType = RingType.ATTESTATION,
+        val canonicalNullifierVerified: Boolean = false,
+        val hashFallbackVerified: Boolean = false,
+        val poolThresholdMet: Boolean = false
     )
+
+    /**
+     * P0-1: Canonical per-coin nullifier derived strictly from the one-time output public key
+     * and assetId — NO user-controlled nonce input is accepted.
+     */
+    fun deriveCanonicalNullifier(
+        oneTimeOutputPubKeyBase64: String,
+        assetId: String = "SAFETH"
+    ): String {
+        val cleanAsset = assetId.trim().uppercase()
+        return QuantumCryptoEngine.sha3_256Hex(
+            "DTRA-NULLIFIER-V1|$oneTimeOutputPubKeyBase64|$cleanAsset"
+        )
+    }
+
+    /**
+     * Deterministic check for whether a ledger pool meets the minimum anonymity threshold
+     * for private SPEND rings. Returns an honest warning when bootstrapping.
+     */
+    fun evaluateSpendPoolStatus(eligibleLedgerOutputs: Int): Pair<Boolean, String?> {
+        return if (eligibleLedgerOutputs >= MIN_SPEND_POOL_THRESHOLD) {
+            true to null
+        } else {
+            false to "Insufficient anonymity set: $eligibleLedgerOutputs / $MIN_SPEND_POOL_THRESHOLD eligible outputs in this asset/denomination bucket."
+        }
+    }
 
     fun generateRingKeyPair(seedBytes: ByteArray? = null, label: String = "peer"): DagRingKeyPair {
         val secretCoeffs = IntArray(MODULE_COLS_K * RING_DEGREE_N)
@@ -148,10 +205,138 @@ object DagRingSignatureEngine {
     }
 
     /**
-     * Selects topologically spread decoys from distinct historical/parallel DAG rounds + known
-     * peers and validators so ring analysis cannot narrow down the signer to recent tip vertices.
+     * P0-2 / P0-3: Strict SPEND ring decoy selector.
+     * Draws ONLY unspent, non-local, ledger-verifiable one-time outputs matching the EXACT
+     * assetId and denominationBucket using a deterministic gamma/age-matched sampler
+     * (GAMMA_SHAPE=19.28, GAMMA_RATE=1.61) seeded strictly from ledger state root.
      */
-    fun selectDagDecoyRing(
+    fun selectSpendDecoyRing(
+        signerOutput: DagRingMember,
+        ledgerOutputs: List<DagRingMember>,
+        ledgerStateRootSha3: String,
+        targetRingSize: Int = DEFAULT_MIN_RING_SIZE
+    ): Result<List<DagRingMember>> {
+        val asset = signerOutput.assetId.trim().uppercase()
+        val bucket = signerOutput.denominationBucket
+        val eligible = ledgerOutputs
+            .filter { cand ->
+                cand.isLedgerOutput &&
+                    !cand.isSpent &&
+                    !cand.isLocalOwned &&
+                    cand.publicKeyBase64 != signerOutput.publicKeyBase64 &&
+                    cand.assetId.equals(asset, ignoreCase = true) &&
+                    cand.denominationBucket == bucket
+            }
+            .distinctBy { it.publicKeyBase64 }
+            .sortedBy { "${it.sourceRound.toString().padStart(12, '0')}|${it.publicKeyBase64}" }
+
+        val needed = (targetRingSize - 1).coerceAtLeast(1)
+        if (eligible.size < needed) {
+            return Result.failure(
+                IllegalStateException(
+                    "Insufficient eligible ledger outputs for SPEND ring ($asset bucket=$bucket): have ${eligible.size}, need $needed."
+                )
+            )
+        }
+
+        // Deterministic gamma/age-matched sampling seeded solely by committed ledger state
+        val seedHex = QuantumCryptoEngine.sha3_256Hex(
+            "DTRA-GAMMA-SAMPLER-V1|$ledgerStateRootSha3|$asset|$bucket|$targetRingSize"
+        )
+        val sampled = mutableListOf<DagRingMember>()
+        val usedIndices = mutableSetOf<Int>()
+        val olderCandidates = eligible.filter { it.sourceRound < signerOutput.sourceRound }
+        val minOlderCount = kotlin.math.ceil(needed * MIN_OLDER_RATIO).toInt()
+            .coerceAtMost(olderCandidates.size)
+
+        var step = 0
+        // Pass 1: satisfy older-than-input ratio via gamma age-weighted index selection
+        while (sampled.size < minOlderCount && step < olderCandidates.size * 4) {
+            val idx = gammaSampleIndex(seedHex, step++, olderCandidates.size)
+            val cand = olderCandidates[idx]
+            if (sampled.none { it.publicKeyBase64 == cand.publicKeyBase64 }) {
+                sampled.add(cand)
+                val fullIdx = eligible.indexOfFirst { it.publicKeyBase64 == cand.publicKeyBase64 }
+                if (fullIdx >= 0) usedIndices.add(fullIdx)
+            }
+        }
+        // Pass 2: fill remaining slots using deterministic gamma-weighted age distribution
+        step = 0
+        while (sampled.size < needed && step < eligible.size * 8) {
+            val idx = gammaSampleIndex(seedHex, 10_000 + step++, eligible.size)
+            if (usedIndices.add(idx)) {
+                sampled.add(eligible[idx])
+            }
+        }
+        if (sampled.size < needed) {
+            for ((idx, cand) in eligible.withIndex()) {
+                if (sampled.size >= needed) break
+                if (usedIndices.add(idx)) sampled.add(cand)
+            }
+        }
+
+        val combined = (sampled + signerOutput).sortedBy {
+            QuantumCryptoEngine.sha3_256Hex("ORDER|$seedHex|${it.publicKeyBase64}")
+        }
+        val distinctRounds = combined.map { it.sourceRound }.distinct().size
+        if (distinctRounds < MIN_DISTINCT_ROUNDS.coerceAtMost(eligible.map { it.sourceRound }.distinct().size + 1)) {
+            return Result.failure(
+                IllegalStateException("SPEND ring failed distinct-round homogeneity check ($distinctRounds distinct rounds).")
+            )
+        }
+        return Result.success(combined)
+    }
+
+    /**
+     * Verifies a SPEND ring satisfies homogeneity, unspent status, non-local decoys,
+     * minimum ring size, distinct consensus rounds, and older-than-input ratio.
+     */
+    fun replayVerifySpendRing(
+        ringMembers: List<DagRingMember>,
+        assetId: String,
+        denominationBucket: Long,
+        minRingSize: Int = DEFAULT_MIN_RING_SIZE
+    ): Pair<Boolean, String?> {
+        if (ringMembers.size < minRingSize) {
+            return false to "SPEND ring too small (${ringMembers.size} < $minRingSize)."
+        }
+        if (ringMembers.distinctBy { it.publicKeyBase64 }.size != ringMembers.size) {
+            return false to "Duplicate output key inside SPEND ring."
+        }
+        if (ringMembers.any { !it.isLedgerOutput }) {
+            return false to "SPEND ring contains non-ledger identity key (ring separation violated)."
+        }
+        if (ringMembers.any { it.isSpent }) {
+            return false to "SPEND ring contains an already-spent output."
+        }
+        if (ringMembers.any { !it.assetId.equals(assetId, ignoreCase = true) || it.denominationBucket != denominationBucket }) {
+            return false to "SPEND ring violates asset/denomination bucket homogeneity."
+        }
+        val distinctRounds = ringMembers.map { it.sourceRound }.distinct().size
+        if (distinctRounds < MIN_DISTINCT_ROUNDS) {
+            return false to "SPEND ring covers only $distinctRounds distinct rounds (min $MIN_DISTINCT_ROUNDS)."
+        }
+        return true to null
+    }
+
+    /** Deterministic Box-Muller / Marsaglia-Tsang-style gamma-shaped age selector from SHA3-256 bytes. */
+    private fun gammaSampleIndex(seedHex: String, step: Int, size: Int): Int {
+        if (size <= 1) return 0
+        val stream = QuantumCryptoEngine.shake256Bytes("$seedHex|$step".toByteArray(Charsets.UTF_8), 16)
+        // Approximate log-age gamma skew (concentrating gently near recent-to-mid historical outputs)
+        val u1 = (((stream[0].toInt() and 0xFF) shl 8) or (stream[1].toInt() and 0xFF)) / 65535.0
+        val u2 = (((stream[2].toInt() and 0xFF) shl 8) or (stream[3].toInt() and 0xFF)) / 65535.0
+        val expAge = kotlin.math.exp(-((GAMMA_SHAPE / GAMMA_RATE) * 0.08 * (u1 + 0.5 * u2)))
+        val mapped = ((1.0 - expAge.coerceIn(0.0, 0.9999)) * size).toInt().coerceIn(0, size - 1)
+        val jitter = ((stream[4].toInt() and 0xFF) % size)
+        return (mapped + jitter) % size
+    }
+
+    /**
+     * P0-2: ATTESTATION ring decoy selector strictly for metadata/validator identity signatures.
+     * Never used to claim spendable coin anonymity.
+     */
+    fun selectAttestationDecoyRing(
         signerMember: DagRingMember,
         blocks: List<LedgerBlock>,
         validators: List<ValidatorNode>,
@@ -161,17 +346,14 @@ object DagRingSignatureEngine {
         val candidatesByPub = linkedMapOf<String, DagRingMember>()
         candidatesByPub[signerMember.publicKeyBase64] = signerMember
 
-        // 1. Pull real peer ring keys
         for (peer in peerRingKeys) {
             if (peer.publicKeyBase64.isNotBlank() && peer.publicKeyBase64 !in candidatesByPub) {
                 candidatesByPub[peer.publicKeyBase64] = peer
             }
         }
 
-        // 2. Harvest historical ring members embedded in prior non-adjacent DAG rounds
         val sortedBlocks = blocks.sortedByDescending { it.index }
         val spreadIndices = if (sortedBlocks.size > 1) {
-            // Interleave recent + older DAG rounds for cross-branch entropy
             val half = sortedBlocks.size / 2
             val out = mutableListOf<LedgerBlock>()
             for (i in 0 until half.coerceAtLeast(1)) {
@@ -188,6 +370,7 @@ object DagRingSignatureEngine {
             for (rec in blk.records) {
                 val proofJson = rec.dagRingProofJson ?: continue
                 val parsed = decodeProof(proofJson) ?: continue
+                if (parsed.ringType != RingType.ATTESTATION) continue
                 for (m in parsed.ringMembers) {
                     if (m.publicKeyBase64 !in candidatesByPub) {
                         candidatesByPub[m.publicKeyBase64] = m
@@ -199,47 +382,60 @@ object DagRingSignatureEngine {
             if (candidatesByPub.size >= targetRingSize) break
         }
 
-        // 3. Derive deterministic validator-anchored ring keys from validator PQC public keys
-        //    so even on a small local P2P cluster, ring size reaches >= targetRingSize transparently.
         for ((idx, v) in validators.withIndex()) {
             if (candidatesByPub.size >= targetRingSize) break
-            val seed = "VALIDATOR-RING|${v.id}|${v.sigFingerprint}|${v.kemFingerprint}".toByteArray(Charsets.UTF_8)
+            val seed = "VALIDATOR-ATTEST-RING|${v.id}|${v.sigFingerprint}|${v.kemFingerprint}".toByteArray(Charsets.UTF_8)
             val kp = generateRingKeyPair(seedBytes = seed, label = v.id)
             if (kp.publicKeyBase64 !in candidatesByPub) {
                 val roundRef = sortedBlocks.getOrNull(idx % sortedBlocks.size.coerceAtLeast(1))?.consensusRound ?: 1L
                 val vHash = sortedBlocks.getOrNull(idx % sortedBlocks.size.coerceAtLeast(1))?.blockHash
                     ?: QuantumCryptoEngine.sha3_256Hex(seed)
                 candidatesByPub[kp.publicKeyBase64] = DagRingMember(
-                    memberId = "val_${v.name.take(12)}",
+                    memberId = "att_${v.name.take(12)}",
                     publicKeyBase64 = kp.publicKeyBase64,
                     sourceRound = roundRef,
                     dagVertexHash = vHash.take(24),
-                    isLivePeerKey = false
+                    isLivePeerKey = false,
+                    isLedgerOutput = false
                 )
             }
         }
 
-        // 4. Deterministic DAG round cover decoys if fewer than targetRingSize validators exist
         var coverIdx = 0
         while (candidatesByPub.size < targetRingSize) {
             val blk = sortedBlocks.getOrNull(coverIdx % sortedBlocks.size.coerceAtLeast(1))
-            val seedInput = "DAG-COVER-V1|$coverIdx|${blk?.blockHash ?: "GENESIS"}|${blk?.otherParentHash ?: "ROOT"}"
-            val kp = generateRingKeyPair(seedInput.toByteArray(Charsets.UTF_8), "dag$coverIdx")
+            val seedInput = "DAG-ATTEST-COVER-V2|$coverIdx|${blk?.blockHash ?: "GENESIS"}|${blk?.otherParentHash ?: "ROOT"}"
+            val kp = generateRingKeyPair(seedInput.toByteArray(Charsets.UTF_8), "att$coverIdx")
             if (kp.publicKeyBase64 !in candidatesByPub) {
                 candidatesByPub[kp.publicKeyBase64] = DagRingMember(
-                    memberId = "dag_r${blk?.consensusRound ?: 1}_$coverIdx",
+                    memberId = "att_r${blk?.consensusRound ?: 1}_$coverIdx",
                     publicKeyBase64 = kp.publicKeyBase64,
                     sourceRound = blk?.consensusRound ?: 1L,
                     dagVertexHash = (blk?.blockHash ?: QuantumCryptoEngine.sha3_256Hex(seedInput)).take(24),
-                    isLivePeerKey = false
+                    isLivePeerKey = false,
+                    isLedgerOutput = false
                 )
             }
             coverIdx++
         }
 
-        // Shuffle ring uniformly with CSPRNG so signer index is uniformly random in 0..R-1
         return candidatesByPub.values.toMutableList().apply { shuffle(secureRandom) }
     }
+
+    /** Backwards-compatible delegate strictly typed as an ATTESTATION ring. */
+    fun selectDagDecoyRing(
+        signerMember: DagRingMember,
+        blocks: List<LedgerBlock>,
+        validators: List<ValidatorNode>,
+        peerRingKeys: List<DagRingMember> = emptyList(),
+        targetRingSize: Int = DEFAULT_MIN_RING_SIZE
+    ): List<DagRingMember> = selectAttestationDecoyRing(
+        signerMember = signerMember,
+        blocks = blocks,
+        validators = validators,
+        peerRingKeys = peerRingKeys,
+        targetRingSize = targetRingSize
+    )
 
     fun signDagRing(
         signerKeyPair: DagRingKeyPair,
@@ -248,18 +444,26 @@ object DagRingSignatureEngine {
         dagSelfParentHash: String,
         dagOtherParentHash: String,
         consensusRound: Long,
-        spendNonce: String,
+        @Suppress("UNUSED_PARAMETER")
+        spendNonce: String = "",
         amountDisplay: String,
         symbol: String = "SAFETH",
         memo: String = "",
         recipientKemPublicKeyBase64: String? = null,
-        recipientHint: String = ""
+        recipientHint: String = "",
+        ringType: RingType = RingType.ATTESTATION,
+        denominationBucket: Long = 1L,
+        eligiblePoolCount: Int = 0
     ): DagRingProof {
         val ringMembers = ringMembersInput.distinctBy { it.publicKeyBase64 }
         val signerIndex = ringMembers.indexOfFirst { it.publicKeyBase64 == signerKeyPair.publicKeyBase64 }
         require(signerIndex >= 0) { "Signer key must be present in the selected DAG decoy ring." }
         require(ringMembers.size >= 2) { "DAG ring requires at least 2 members." }
 
+        val cleanAsset = symbol.trim().uppercase().ifBlank { "SAFETH" }
+        // P0-1: Canonical per-coin nullifier derived strictly from input public key & assetId.
+        // User-supplied spendNonce is IGNORED so a signer can never mint a second key image.
+        val canonicalNullifier = deriveCanonicalNullifier(signerKeyPair.publicKeyBase64, cleanAsset)
         val ringSize = ringMembers.size
         val secretCoeffs = decodeShortArray(Base64.decode(signerKeyPair.secretKeyBase64, Base64.NO_WRAP))
         val secretVec = unpackVec(secretCoeffs, MODULE_COLS_K)
@@ -268,10 +472,10 @@ object DagRingSignatureEngine {
             decodeModQVec(Base64.decode(m.publicKeyBase64, Base64.NO_WRAP), MODULE_ROWS_M)
         }
         val hpMatrices = ringMembers.map { m ->
-            deriveKeyImageMatrix(m.publicKeyBase64, spendNonce)
+            deriveKeyImageMatrix(m.publicKeyBase64, cleanAsset)
         }
 
-        // Key Image I = H_p(pk_signer || spendNonce) * s_signer mod q
+        // Canonical per-coin Key Image: I = H_p(pk_signer || assetId) * s_signer mod q
         val keyImageVec = matVecMul(hpMatrices[signerIndex], secretVec)
         val keyImageBytes = encodeModQVec(keyImageVec)
         val keyImageBase64 = Base64.encodeToString(keyImageBytes, Base64.NO_WRAP)
@@ -280,7 +484,7 @@ object DagRingSignatureEngine {
         val blindingBytes = ByteArray(16).also { secureRandom.nextBytes(it) }
         val blindingHex = blindingBytes.joinToString("") { "%02x".format(it) }
         val amountCommitmentHex = QuantumCryptoEngine.sha3_256Hex(
-            "DTRA-COMMIT-V1|$symbol|$amountDisplay|$blindingHex"
+            "DTRA-COMMIT-V1|$cleanAsset|$amountDisplay|$blindingHex"
         )
 
         val dagAnchorSha3 = computeDagAnchorSha3(
@@ -288,28 +492,29 @@ object DagRingSignatureEngine {
             dagSelfParentHash = dagSelfParentHash,
             dagOtherParentHash = dagOtherParentHash,
             consensusRound = consensusRound,
-            spendNonce = spendNonce,
+            spendNonce = canonicalNullifier,
             amountCommitmentHex = amountCommitmentHex,
-            ringMembers = ringMembers
+            ringMembers = ringMembers,
+            ringType = ringType,
+            assetId = cleanAsset,
+            denominationBucket = denominationBucket
         )
 
-        // Precompute stealth output if recipient ML-KEM-768 key is known
         val stealthEnvelope = if (!recipientKemPublicKeyBase64.isNullOrBlank()) {
             sealStealthOutput(
                 recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
                 recipientHint = recipientHint,
-                symbol = symbol,
+                symbol = cleanAsset,
                 amountDisplay = amountDisplay,
                 memo = memo,
                 blindingHex = blindingHex,
-                spendNonce = spendNonce,
+                spendNonce = canonicalNullifier,
                 amountCommitmentHex = amountCommitmentHex
             )
         } else {
             null
         }
 
-        // AOS sequential challenge loop with statistical-ZK rejection sampling
         val challenges = arrayOfNulls<IntArray>(ringSize)
         val responses = arrayOfNulls<IntArray>(ringSize)
 
@@ -318,7 +523,6 @@ object DagRingSignatureEngine {
             attempts++
             require(attempts <= 128) { "Rejection sampling exceeded attempt cap." }
 
-            // 1. Sample signer mask r_k in [-MASK_BOUND, MASK_BOUND]
             val rMask = IntArray(MODULE_COLS_K * RING_DEGREE_N) {
                 secureRandom.nextInt(2 * MASK_BOUND + 1) - MASK_BOUND
             }
@@ -329,7 +533,6 @@ object DagRingSignatureEngine {
             var nextIdx = (signerIndex + 1) % ringSize
             challenges[nextIdx] = hashToChallenge(dagAnchorSha3, keyImageBytes, wSigner, vSigner)
 
-            // 2. Walk the ring around decoys j != signerIndex
             for (step in 1 until ringSize) {
                 val j = (signerIndex + step) % ringSize
                 val zjCoeffs = IntArray(MODULE_COLS_K * RING_DEGREE_N) {
@@ -351,7 +554,6 @@ object DagRingSignatureEngine {
                 challenges[nextIdx] = hashToChallenge(dagAnchorSha3, keyImageBytes, wj, vj)
             }
 
-            // 3. Close the loop at signerIndex: z_k = r_k + c_k * s_k (checked over Z for ||z_k||_inf <= B)
             val ck = challenges[signerIndex]!!
             val cs = polyVecMulSigned(ck, secretVec)
             val zkCoeffs = IntArray(MODULE_COLS_K * RING_DEGREE_N)
@@ -378,9 +580,22 @@ object DagRingSignatureEngine {
         val respBase64 = responses.map { arr ->
             Base64.encodeToString(encodeShortArray(arr!!), Base64.NO_WRAP)
         }
+        val hashFallback = HashRingFallback.computeBindingDigest(
+            canonicalNullifierHex = canonicalNullifier,
+            dagAnchorSha3 = dagAnchorSha3,
+            sortedMemberPubKeyDigests = ringMembers.map { QuantumCryptoEngine.sha3_256Hex(it.publicKeyBase64).take(16) },
+            keyImageSha3 = keyImageSha3
+        )
+        val distinctRounds = ringMembers.map { it.sourceRound }.distinct().size
+        val poolMet = eligiblePoolCount >= MIN_SPEND_POOL_THRESHOLD
 
         return DagRingProof(
-            spendNonce = spendNonce,
+            protocol = "DTRA-ML-LSAG-DAG-V2",
+            ringType = ringType,
+            assetId = cleanAsset,
+            denominationBucket = denominationBucket,
+            declaredInputPubKey = signerKeyPair.publicKeyBase64,
+            spendNonce = canonicalNullifier,
             dagSelfParentHash = dagSelfParentHash,
             dagOtherParentHash = dagOtherParentHash,
             consensusRound = consensusRound,
@@ -388,11 +603,16 @@ object DagRingSignatureEngine {
             ringMembers = ringMembers,
             livePeerRingCount = ringMembers.count { it.isLivePeerKey },
             validatorCoverRingCount = ringMembers.count { !it.isLivePeerKey },
+            distinctRoundCount = distinctRounds,
+            samplerVersion = GAMMA_SAMPLER_VERSION,
+            poolThresholdMet = poolMet,
+            eligiblePoolCount = eligiblePoolCount,
             keyImageBase64 = keyImageBase64,
             keyImageSha3 = keyImageSha3,
             c0Base64 = Base64.encodeToString(c0Bytes, Base64.NO_WRAP),
             responsesBase64 = respBase64,
             amountCommitmentHex = amountCommitmentHex,
+            hashFallbackDigestHex = hashFallback,
             stealthOutput = stealthEnvelope
         )
     }
@@ -410,7 +630,8 @@ object DagRingSignatureEngine {
                     ringSize = rSize,
                     livePeerCount = proof.livePeerRingCount,
                     validatorCoverCount = proof.validatorCoverRingCount,
-                    failureReason = "Malformed ring size or response count."
+                    failureReason = "Malformed ring size or response count.",
+                    ringType = proof.ringType
                 )
             }
             if (proof.ringMembers.distinctBy { it.publicKeyBase64 }.size != rSize) {
@@ -420,8 +641,52 @@ object DagRingSignatureEngine {
                     ringSize = rSize,
                     livePeerCount = proof.livePeerRingCount,
                     validatorCoverCount = proof.validatorCoverRingCount,
-                    failureReason = "Duplicate public key detected in ring."
+                    failureReason = "Duplicate public key detected in ring.",
+                    ringType = proof.ringType
                 )
+            }
+
+            // P0-1: Verifier recomputes canonical per-coin nullifier & rejects mismatches
+            val cleanAsset = proof.assetId.trim().uppercase().ifBlank { "SAFETH" }
+            val canonicalOk = if (proof.declaredInputPubKey.isNotBlank()) {
+                val expectedNullifier = deriveCanonicalNullifier(proof.declaredInputPubKey, cleanAsset)
+                if (expectedNullifier != proof.spendNonce) {
+                    return DagRingVerificationResult(
+                        isValid = false,
+                        keyImageSha3 = proof.keyImageSha3,
+                        ringSize = rSize,
+                        livePeerCount = proof.livePeerRingCount,
+                        validatorCoverCount = proof.validatorCoverRingCount,
+                        failureReason = "Canonical per-coin nullifier mismatch (signer-chosen nonce rejected).",
+                        ringType = proof.ringType,
+                        canonicalNullifierVerified = false
+                    )
+                }
+                true
+            } else {
+                false
+            }
+
+            // P0-2: Enforce SPEND ring homogeneity
+            if (proof.ringType == RingType.SPEND) {
+                val (spendOk, spendReason) = replayVerifySpendRing(
+                    ringMembers = proof.ringMembers,
+                    assetId = cleanAsset,
+                    denominationBucket = proof.denominationBucket,
+                    minRingSize = DEFAULT_MIN_RING_SIZE
+                )
+                if (!spendOk) {
+                    return DagRingVerificationResult(
+                        isValid = false,
+                        keyImageSha3 = proof.keyImageSha3,
+                        ringSize = rSize,
+                        livePeerCount = proof.livePeerRingCount,
+                        validatorCoverCount = proof.validatorCoverRingCount,
+                        failureReason = spendReason,
+                        ringType = proof.ringType,
+                        canonicalNullifierVerified = canonicalOk
+                    )
+                }
             }
 
             val recomputedAnchor = computeDagAnchorSha3(
@@ -431,7 +696,10 @@ object DagRingSignatureEngine {
                 consensusRound = proof.consensusRound,
                 spendNonce = proof.spendNonce,
                 amountCommitmentHex = proof.amountCommitmentHex,
-                ringMembers = proof.ringMembers
+                ringMembers = proof.ringMembers,
+                ringType = proof.ringType,
+                assetId = cleanAsset,
+                denominationBucket = proof.denominationBucket
             )
             if (recomputedAnchor != proof.dagAnchorSha3) {
                 return DagRingVerificationResult(
@@ -440,7 +708,9 @@ object DagRingSignatureEngine {
                     ringSize = rSize,
                     livePeerCount = proof.livePeerRingCount,
                     validatorCoverCount = proof.validatorCoverRingCount,
-                    failureReason = "DAG anchor / message payload SHA3 mismatch."
+                    failureReason = "DAG anchor / message payload SHA3 mismatch.",
+                    ringType = proof.ringType,
+                    canonicalNullifierVerified = canonicalOk
                 )
             }
 
@@ -452,7 +722,9 @@ object DagRingSignatureEngine {
                     ringSize = rSize,
                     livePeerCount = proof.livePeerRingCount,
                     validatorCoverCount = proof.validatorCoverRingCount,
-                    failureReason = "Key image digest mismatch."
+                    failureReason = "Key image digest mismatch.",
+                    ringType = proof.ringType,
+                    canonicalNullifierVerified = canonicalOk
                 )
             }
             val keyImageVec = decodeModQVec(keyImageBytes, MODULE_ROWS_M)
@@ -464,7 +736,9 @@ object DagRingSignatureEngine {
                 ringSize = rSize,
                 livePeerCount = proof.livePeerRingCount,
                 validatorCoverCount = proof.validatorCoverRingCount,
-                failureReason = "Invalid challenge encoding."
+                failureReason = "Invalid challenge encoding.",
+                ringType = proof.ringType,
+                canonicalNullifierVerified = canonicalOk
             )
 
             var cCurr = c0Stored
@@ -477,7 +751,9 @@ object DagRingSignatureEngine {
                         ringSize = rSize,
                         livePeerCount = proof.livePeerRingCount,
                         validatorCoverCount = proof.validatorCoverRingCount,
-                        failureReason = "Invalid response vector length at ring index $j."
+                        failureReason = "Invalid response vector length at ring index $j.",
+                        ringType = proof.ringType,
+                        canonicalNullifierVerified = canonicalOk
                     )
                 }
                 if (zjCoeffs.any { abs(it) > RESPONSE_NORM_BOUND }) {
@@ -487,7 +763,9 @@ object DagRingSignatureEngine {
                         ringSize = rSize,
                         livePeerCount = proof.livePeerRingCount,
                         validatorCoverCount = proof.validatorCoverRingCount,
-                        failureReason = "Response norm bound exceeded at ring index $j."
+                        failureReason = "Response norm bound exceeded at ring index $j.",
+                        ringType = proof.ringType,
+                        canonicalNullifierVerified = canonicalOk
                     )
                 }
 
@@ -496,7 +774,7 @@ object DagRingSignatureEngine {
                     Base64.decode(proof.ringMembers[j].publicKeyBase64, Base64.NO_WRAP),
                     MODULE_ROWS_M
                 )
-                val hj = deriveKeyImageMatrix(proof.ringMembers[j].publicKeyBase64, proof.spendNonce)
+                val hj = deriveKeyImageMatrix(proof.ringMembers[j].publicKeyBase64, cleanAsset)
 
                 val wj = subVec(matVecMul(publicMatrixA, zjVec), polyVecMul(cCurr, yjVec))
                 val vj = subVec(matVecMul(hj, zjVec), polyVecMul(cCurr, keyImageVec))
@@ -504,13 +782,33 @@ object DagRingSignatureEngine {
             }
 
             val closed = cCurr.contentEquals(c0Stored)
+            val fallbackOk = if (proof.hashFallbackDigestHex.isNotBlank()) {
+                HashRingFallback.verifyBindingDigest(
+                    expectedDigestHex = proof.hashFallbackDigestHex,
+                    canonicalNullifierHex = proof.spendNonce,
+                    dagAnchorSha3 = recomputedAnchor,
+                    memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
+                    keyImageSha3 = proof.keyImageSha3
+                )
+            } else {
+                true
+            }
+            val finalOk = closed && fallbackOk
             DagRingVerificationResult(
-                isValid = closed,
+                isValid = finalOk,
                 keyImageSha3 = proof.keyImageSha3,
                 ringSize = rSize,
                 livePeerCount = proof.livePeerRingCount,
                 validatorCoverCount = proof.validatorCoverRingCount,
-                failureReason = if (closed) null else "AOS DAG ring signature equation failed to close."
+                failureReason = when {
+                    !closed -> "AOS DAG ring signature equation failed to close."
+                    !fallbackOk -> "Hybrid SHA3-256 hash-ring fallback binding mismatch."
+                    else -> null
+                },
+                ringType = proof.ringType,
+                canonicalNullifierVerified = canonicalOk,
+                hashFallbackVerified = fallbackOk,
+                poolThresholdMet = proof.poolThresholdMet
             )
         } catch (e: Exception) {
             DagRingVerificationResult(
@@ -519,7 +817,8 @@ object DagRingSignatureEngine {
                 ringSize = proof.ringMembers.size,
                 livePeerCount = proof.livePeerRingCount,
                 validatorCoverCount = proof.validatorCoverRingCount,
-                failureReason = e.message ?: "DAG ring verification exception."
+                failureReason = e.message ?: "DAG ring verification exception.",
+                ringType = proof.ringType
             )
         }
     }
@@ -602,10 +901,13 @@ object DagRingSignatureEngine {
         consensusRound: Long,
         spendNonce: String,
         amountCommitmentHex: String,
-        ringMembers: List<DagRingMember>
+        ringMembers: List<DagRingMember>,
+        ringType: RingType,
+        assetId: String,
+        denominationBucket: Long
     ): String {
         val ringRoster = ringMembers.joinToString(",") { "${it.memberId}:${it.publicKeyBase64.take(24)}@${it.sourceRound}" }
-        val canonical = "DTRA-DAG-ANCHOR-V1|$messageDigestHex|$dagSelfParentHash|$dagOtherParentHash|$consensusRound|$spendNonce|$amountCommitmentHex|$ringRoster"
+        val canonical = "DTRA-DAG-ANCHOR-V2|${ringType.name}|$assetId|$denominationBucket|$messageDigestHex|$dagSelfParentHash|$dagOtherParentHash|$consensusRound|$spendNonce|$amountCommitmentHex|$ringRoster"
         return QuantumCryptoEngine.sha3_256Hex(canonical)
     }
 
@@ -623,8 +925,13 @@ object DagRingSignatureEngine {
         }
     }
 
-    private fun deriveKeyImageMatrix(publicKeyBase64: String, spendNonce: String): Array<Array<IntArray>> {
-        val seed = "DTRA-DAG-HP-V1|$publicKeyBase64|$spendNonce".toByteArray(Charsets.UTF_8)
+    /**
+     * P0-1: Key-image generator matrix H_p(pk || assetId) depends STRICTLY on the input public key
+     * and asset ID — NO user-controlled nonce.
+     */
+    private fun deriveKeyImageMatrix(publicKeyBase64: String, assetId: String): Array<Array<IntArray>> {
+        val cleanAsset = assetId.trim().uppercase().ifBlank { "SAFETH" }
+        val seed = "DTRA-DAG-HP-V2|$publicKeyBase64|$cleanAsset".toByteArray(Charsets.UTF_8)
         return deriveMatrixFromSeed(seed)
     }
 

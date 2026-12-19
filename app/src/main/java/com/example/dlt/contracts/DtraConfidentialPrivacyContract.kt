@@ -1,6 +1,7 @@
 package com.example.dlt.contracts
 
 import com.example.crypto.DagRingSignatureEngine
+import com.example.crypto.DenominationBuckets
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
@@ -10,6 +11,10 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
     override val module: DtraContractModule = DtraContractModule.ZK_CONFIDENTIAL_PRIVACY
 
     private val spentKeyImages = Collections.synchronizedSet(mutableSetOf<String>())
+
+    override fun resetRuntimeState() {
+        spentKeyImages.clear()
+    }
 
     override fun execute(input: ContractCallInput): ContractCallOutput {
         val method = input.method
@@ -51,11 +56,11 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
             )
             return ContractCallOutput(
                 success = true,
-                returnData = "DAG_RING_PROOF_VERIFIED: ${verification.ringSize}-member PQ ring (${verification.livePeerCount} live peer, ${verification.validatorCoverCount} validator cover), KeyImage=${proof.keyImageSha3.take(14)}...$stealthNote",
+                returnData = "DAG_RING_PROOF_VERIFIED: ${verification.ringType.name} ${verification.ringSize}-member PQ ring (canonicalNullifier=${verification.canonicalNullifierVerified}, hashFallback=${verification.hashFallbackVerified}, poolReady=${verification.poolThresholdMet}), KeyImage=${proof.keyImageSha3.take(14)}...$stealthNote",
                 gasUsed = 46_000L,
                 newEncryptedStateRoot = newRoot,
                 proofDigest = proof.keyImageSha3.take(20),
-                logMessage = "DtraConfidentialPrivacyV1: verified ML-LSAG DAG ring & key-image nullifier$stealthNote."
+                logMessage = "DtraConfidentialPrivacyV1: verified canonical ML-LSAG ${verification.ringType.name} ring & SHA3 hash fallback$stealthNote."
             )
         }
 
@@ -104,6 +109,37 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
                     logMessage = "DtraConfidentialPrivacyV1: Anonymous sale proof validated on Sovereign P2P DAG."
+                )
+            }
+            "verifyBucketConservation" -> {
+                fun parseBuckets(raw: String?): Map<Long, Int> {
+                    if (raw.isNullOrBlank()) return emptyMap()
+                    return raw.split(",")
+                        .mapNotNull { entry ->
+                            val parts = entry.trim().split(":")
+                            if (parts.size != 2) return@mapNotNull null
+                            val denom = parts[0].trim().toLongOrNull() ?: return@mapNotNull null
+                            val count = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
+                            denom to count
+                        }
+                        .toMap()
+                }
+                val inputs = parseBuckets(args["inputBuckets"])
+                val outputs = parseBuckets(args["outputBuckets"])
+                val fees = parseBuckets(args["feeBuckets"])
+                val (ok, err) = DenominationBuckets.verifyConservation(inputs, outputs, fees)
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|CONSERVE|$ok|$inputs|$outputs|$fees|$now")
+                return ContractCallOutput(
+                    success = ok,
+                    returnData = if (ok) {
+                        "BUCKET_CONSERVATION_VERIFIED: sum(inputs)=sum(outputs)+fee (interim buckets LIVE; ML-LWE range proof in testnet spec)"
+                    } else {
+                        "BUCKET_CONSERVATION_REJECTED: $err"
+                    },
+                    gasUsed = 18_000L,
+                    newEncryptedStateRoot = newRoot,
+                    proofDigest = newRoot.take(20),
+                    logMessage = if (ok) "DtraConfidentialPrivacyV1: discrete denomination bucket conservation verified." else "DtraConfidentialPrivacyV1: rejected invalid bucket conservation ($err)."
                 )
             }
             "executeHomomorphicBlindTransition" -> {

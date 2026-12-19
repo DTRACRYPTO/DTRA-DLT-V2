@@ -804,8 +804,11 @@ private fun EscrowContractCard(
     var carrierInput by remember(escrow.id, escrow.trackingCarrier) {
         mutableStateOf(escrow.trackingCarrier.ifBlank { "UPS" })
     }
-    var trackingNumInput by remember(escrow.id, escrow.trackingNumber) {
-        mutableStateOf(escrow.trackingNumber.ifBlank { "1Z999AA101${escrow.id.takeLast(4).uppercase()}" })
+    var trackingNumInput by remember(escrow.id, escrow.trackingNumber, escrow.trackingStatus) {
+        mutableStateOf(
+            if (escrow.isTrackingDeleted) ""
+            else escrow.trackingNumber.ifBlank { "1Z999AA101${escrow.id.takeLast(4).uppercase()}" }
+        )
     }
     var selectedStars by remember(escrow.id) { mutableIntStateOf(5) }
     var feedbackComment by remember(escrow.id) {
@@ -883,10 +886,10 @@ private fun EscrowContractCard(
             )
             MonospaceFieldRow(
                 "Package Tracking",
-                if (escrow.trackingNumber.isBlank()) {
-                    "Awaiting Carrier Tracking"
-                } else {
-                    "${escrow.trackingCarrier} #${escrow.trackingNumber} (${escrow.trackingStatus})"
+                when {
+                    escrow.isTrackingDeleted -> "Auto-deleted on positive feedback"
+                    escrow.trackingNumber.isBlank() -> "Awaiting Carrier Tracking"
+                    else -> "${escrow.trackingCarrier} #${escrow.trackingNumber} (${escrow.trackingStatus})"
                 }
             )
             MonospaceFieldRow("Buyer / Seller PGP", "${escrow.buyerPgpKeyId.take(10)} / ${escrow.sellerPgpKeyId.take(10)}")
@@ -1003,7 +1006,7 @@ private fun EscrowContractCard(
                                 color = EmeraldVerified
                             )
                             Text(
-                                text = "Package tracking confirms DELIVERED. Leaving Positive Feedback (4–5★) + PGP signature releases escrow funds on hold and claims the Product Image NFT. Negative feedback (1–3★) keeps funds on hold.",
+                                text = "Package tracking confirms DELIVERED. Leaving Positive Feedback (4–5★) + PGP signature releases escrow funds on hold, claims the Product Image NFT, and automatically deletes all tracking information. Negative feedback (1–3★) keeps funds on hold.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

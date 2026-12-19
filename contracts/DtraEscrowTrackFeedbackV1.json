@@ -3,21 +3,31 @@
   "contractAddress": "0.0.1464649-ESC",
   "category": "Escrow",
   "networkScope": "dtra-pqc-p2p-mainnet-v1",
-  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Hardened Dandelion++ (Onion/I2P Rendezvous)",
   "copyright": "© Safeth Ministries",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring v2"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
-    "hashFunction": "NIST FIPS 202 SHA3-256"
+    "hashFunction": "NIST FIPS 202 SHA3-256",
+    "hashRingFallback": "DTRA-HASH-RING-FALLBACK-SHA3-V1"
+  },
+  "privacyHardening": {
+    "canonicalPerCoinNullifier": true,
+    "saltedTrackingHashCommitments": true,
+    "trackingPreimageKemSealed": true,
+    "noPlaintextTrackingOnLedgerOrP2p": true,
+    "autoDeleteTrackingOnPositiveFeedback": true,
+    "ringType": "ATTESTATION",
+    "ringSizeMin": 16
   },
   "encryptedSecurity": {
     "isEncrypted": true,
     "encryptionCipher": "ML-KEM-768 + AES-256-GCM + SHA3-256",
     "isUsableWhileEncrypted": true,
     "ramOnlyEphemeralPgpChat": true,
-    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
+    "executionModel": "Salted SHA3-256 Tracking Commitments, ML-KEM-768 Preimage Stealth Sealing & Canonical ML-LSAG v2"
   },
   "abi": [
     {
@@ -27,13 +37,13 @@
     },
     {
       "name": "updateTrackingDelivered",
-      "inputs": ["escrowId", "carrier", "trackingNumber", "isDelivered"],
-      "outputs": ["trackingStatus", "deliveredAtMillis", "newEncryptedStateRoot"]
+      "inputs": ["escrowId", "carrier", "trackingHashSha3", "trackingSaltHex", "isDelivered"],
+      "outputs": ["trackingStatus", "trackingHashSha3", "deliveredAtMillis", "newEncryptedStateRoot"]
     },
     {
       "name": "releaseEscrowOnFeedback",
       "inputs": ["escrowId", "isPositive", "stars", "buyerFeedbackComment", "buyerPgpKeyId", "armoredSignature", "wipeEphemeralChat"],
-      "outputs": ["settlementStatus", "nftTransferred", "settlementBlockIndex", "newEncryptedStateRoot"]
+      "outputs": ["settlementStatus", "nftTransferred", "trackingDeleted", "settlementBlockIndex", "newEncryptedStateRoot"]
     },
     {
       "name": "refundEscrow",

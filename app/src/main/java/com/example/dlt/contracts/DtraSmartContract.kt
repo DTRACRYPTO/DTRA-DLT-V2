@@ -34,20 +34,24 @@ interface DtraSmartContract {
     val copyrightOwner: String get() = COPYRIGHT_SAFETH_MINISTRIES
 
     val isQuantumResistant: Boolean get() = true
-    val pqcSignatureScheme: String get() = "NIST ML-DSA-65/87 (FIPS 204) + SLH-DSA-128F (FIPS 205) + ML-LSAG"
+    val contractVersion: String get() = "2.1.0"
+    val pqcSignatureScheme: String get() = "NIST ML-DSA-65/87 (FIPS 204) + SLH-DSA-128F (FIPS 205) + ML-LSAG v2"
     val pqcKeyEncapsulation: String get() = "NIST ML-KEM-768 (FIPS 203)"
 
     val isEncrypted: Boolean get() = true
     val encryptionCipher: String get() = "NIST ML-KEM-768 + AES-256-GCM + SHA3-256"
     val isUsableWhileEncrypted: Boolean get() = true
     val executionSecurityModel: String
-        get() = "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
+        get() = "Canonical ML-LSAG v2 (min 16 ring), SHA3 Hash Fallback, Denomination Buckets & Onion Dandelion++"
+
+    /** Clears in-memory runtime caches (e.g., spent key images, replay digests) before clean redeployment. */
+    fun resetRuntimeState() {}
 
     fun deploy(caller: ValidatorNode, consensusRound: Long): DtraDeployedContract {
         val now = System.currentTimeMillis()
-        val bytecodeSha3 = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$contractName|$copyrightOwner")
-        val stateRoot = QuantumCryptoEngine.sha3_256Hex("INIT_STATE|$contractAddress|$consensusRound|$now")
-        val zkCommit = QuantumCryptoEngine.sha3_256Hex("ML_LSAG_COMMIT|$contractAddress|$consensusRound").take(24)
+        val bytecodeSha3 = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$contractName|v$contractVersion|$copyrightOwner")
+        val stateRoot = QuantumCryptoEngine.sha3_256Hex("INIT_STATE|$contractAddress|v$contractVersion|$consensusRound|$now")
+        val zkCommit = QuantumCryptoEngine.sha3_256Hex("ML_LSAG_V2_COMMIT|$contractAddress|$consensusRound").take(24)
 
         return DtraDeployedContract(
             module = module,
@@ -64,9 +68,9 @@ interface DtraSmartContract {
             pqcKeyEncapsulation = pqcKeyEncapsulation,
             isEncrypted = true,
             encryptionCipher = encryptionCipher,
-            encryptedBytecodeEnvelope = QuantumCryptoEngine.sha3_256Hex("ENC_BYTECODE_$contractAddress|$consensusRound").take(32) + "...[ML-KEM-768]",
+            encryptedBytecodeEnvelope = QuantumCryptoEngine.sha3_256Hex("ENC_BYTECODE_${contractAddress}_V$contractVersion|$consensusRound").take(32) + "...[ML-KEM-768]",
             encryptedStateRootSha3 = stateRoot,
-            encryptedStateCiphertext = "enc_gcm_state_${contractAddress.takeLast(3).lowercase()}_" + QuantumCryptoEngine.sha3_256Hex("$contractName|$consensusRound").take(24),
+            encryptedStateCiphertext = "enc_gcm_v21_${contractAddress.takeLast(3).lowercase()}_" + QuantumCryptoEngine.sha3_256Hex("$contractName|$consensusRound").take(24),
             isUsableWhileEncrypted = true,
             executionSecurityModel = executionSecurityModel,
             zkCommitmentHash = zkCommit

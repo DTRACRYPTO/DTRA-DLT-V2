@@ -1,41 +1,41 @@
-# DTRA Quantum DAG Smart Contracts
+# DTRA Quantum DAG Smart Contracts (v2.1.0)
 Copyright © Safeth Ministries • All Rights Reserved
 
 This directory contains the specification, ABI, and bytecode envelope artifacts for the quantum-resistant, encrypted smart contracts deployed on the **DTRA Quantum Distributed Ledger Technology (DLT)**.
 
-## Security & Architectural Guarantees
+## Security & Privacy Hardening Guarantees (v2.1.0 — P0–P3)
 1. **Post-Quantum Cryptography (NIST Compliant)**:
    - Authentication & Signatures: **NIST FIPS 204 ML-DSA-65 / ML-DSA-87** and **SLH-DSA-128F** (NIST FIPS 205).
    - Key Encapsulation: **NIST FIPS 203 ML-KEM-768**.
-   - Hashing & Digests: **NIST FIPS 202 SHA3-256**.
-2. **Encrypted Bytecode & State Envelopes**:
-   - Every deployed contract is encrypted with an **ML-KEM-768 + AES-256-GCM** envelope.
-   - Contract storage and state roots are maintained as encrypted ciphertexts on the public DAG ledger.
-3. **Usable While Encrypted (Homomorphic Blind State Evaluation)**:
-   - Contracts are fully executable and verifiable while encrypted (`isUsableWhileEncrypted = true`).
-    - DAG validator nodes evaluate encrypted state transitions and verify ML-LSAG DAG ring proofs, SHA3-256 commitments, and ML-KEM-768 stealth proofs without exposing private inputs or plaintext secrets.
+   - Hashing & Digests: **NIST FIPS 202 SHA3-256** + conservative **`DTRA-HASH-RING-FALLBACK-SHA3-V1`** binding.
+2. **Canonical Per-Coin Nullifiers & Separated Rings (P0-1 / P0-2 / P0-3)**:
+   - `spendNonce = SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)` — no user-supplied nonce accepted.
+   - Strict separation between **`SPEND`** rings (ledger-verifiable unspent outputs of matching asset & denomination bucket) and **`ATTESTATION`** rings (validator/metadata identities).
+   - Deterministic gamma/age-matched decoy sampling (`GAMMA-AGE-V1`, `shape=19.28`, `rate=1.61`), ring size `16 min / 32 target`, and pool threshold `2,000` with honest bootstrapping banner.
+3. **Amount Privacy & Value Conservation (P0-4)**:
+   - Discrete denomination bucket conservation enforced live (`verifyBucketConservation`).
+   - ML-LWE commitment + lattice range proof specification staged for testnet review.
+4. **Hardened P2P & Onion Rendezvous Transport (P1-5 / P1-6 / P1-7)**:
+   - Dandelion++ removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem length (`2..4`) & hop delay, and fixed-bucket packet padding.
+   - Shareable invite URIs emit `dtra-peer://<v3onion>.onion:<port>?rdv=...` with zero raw IP leakage.
+5. **Marketplace, Escrow & Keystore Hardening (P2-8 / P2-9 / P3-11)**:
+   - Salted SHA3-256 tracking hash commitments (`tracking_hash=...`) and ML-KEM-768 preimage sealing; plaintext tracking never hits ledger blocks or P2P snapshots, and **all tracking data is automatically deleted upon positive feedback**.
+   - Per-trade ephemeral listing keys on anonymous marketplace listings.
+   - Android Keystore/StrongBox AES-256-GCM identity vault wrapper (graceful fallback on non-Keystore JVM tests), `PBKDF2WithHmacSHA256` + AES-256-GCM encrypted export, and opt-in view-key delegation defaulting strictly OFF.
 
 ---
 
-## Smart Contract Manifest (v2.0.0 — Sovereign P2P Mainnet)
+## Smart Contract Manifest (v2.1.0 — Sovereign P2P Mainnet)
 
 | Contract Name | Address | Category | Key Functions & Guarantees |
 |---|---|---|---|
-| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Default-ON `isAnonymous`, custom merchant categories + core presets, `FLAG_SECURE` Product Image NFT minting (`mintProductImageNft`), `createListing` with optional ML-LSAG DAG ring proofs. |
-| **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow & Logistics | `lockFundsInEscrow`, `updateTrackingDelivered`, `releaseEscrowOnFeedback` (with `wipeEphemeralChat` RAM signal), and `refundEscrow` timelock refunds via Sovereign P2P HTLC. |
-| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | Real user CSV only (rejects synthetic samples), `swapCsvForSafeth`, `verifyDatasetAntiReplay`, SHA3-256 PII redaction & duplicate digest blocking. |
-| **DtraWalletVaultV1** | `0.0.1464649-WLT` | Multi-Token Treasury | Admin one-click **`launchAllTokensGenesis`**, `launchTokenGenesis`, `mintTokenSupply`, `treasurySend`, Default-ON private `transferToken` / `peerTokenTransfer`, and `DtraPriceOracle` USD anchors. |
-| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | **`verifyDagRingTransfer`** (ML-LSAG key-image double-spend blocking), **`verifyEphemeralPgpSession`** (RAM-only `FLAG_SECURE` PGP chat attestation), `verifyAnonymousSaleProof`, `executeHomomorphicBlindTransition`. |
+| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Default-ON `isAnonymous`, **per-trade ephemeral listing keys**, custom merchant categories, `FLAG_SECURE` Product Image NFTs (`mintProductImageNft`), `createListing` with canonical ML-LSAG v2 attestation proofs. |
+| **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow & Logistics | `lockFundsInEscrow`, `updateTrackingDelivered` (**salted SHA3-256 tracking hash commitment — zero plaintext tracking**), `releaseEscrowOnFeedback` (**auto-deletes all tracking data** + `wipeEphemeralChat` RAM signal), and `refundEscrow`. |
+| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | Real user CSV only, `swapCsvForSafeth`, `verifyDatasetAntiReplay`, SHA3-256 PII redaction & duplicate digest blocking. |
+| **DtraWalletVaultV1** | `0.0.1464649-WLT` | Multi-Token Treasury | Admin one-click **`launchAllTokensGenesis`**, `launchTokenGenesis`, `mintTokenSupply`, `treasurySend`, Default-ON private `transferToken` / `peerTokenTransfer` with denomination bucket metadata & `DtraPriceOracle` USD anchors. |
+| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | **`verifyDagRingTransfer`** (canonical nullifier + `RingType` + SHA3 hash fallback), **`verifyBucketConservation`**, **`verifyEphemeralPgpSession`**, `verifyAnonymousSaleProof`, `executeHomomorphicBlindTransition`. |
 
 ---
 
-## Kotlin Source Code
-The executable implementations are located in:
-`app/src/main/java/com/example/dlt/contracts/`
-- `DtraSmartContract.kt` (Base interface & execution engine models)
-- `DtraProductMarketContract.kt`
-- `DtraEscrowFeedbackContract.kt`
-- `DtraCsvSwapContract.kt`
-- `DtraWalletVaultContract.kt`
-- `DtraConfidentialPrivacyContract.kt`
-- `DtraContractRegistry.kt`
+## Redeployment & Runtime Reset
+Admins can run **Reset & Redeploy 5 Contracts (v2.1.0)** in **Wallet → Admin Control Wallet** to clear cached contract runtime state (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and re-commit fresh v2.1.0 contract launch records onto the P2P DAG.

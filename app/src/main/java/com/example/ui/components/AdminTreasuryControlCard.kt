@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
@@ -79,6 +80,7 @@ fun AdminTreasuryControlCard(
     onLaunchAllTokensAndContracts: () -> Unit,
     onLaunchAllTokens: () -> Unit,
     onDeployAllContracts: () -> Unit,
+    onResetAndRedeployContracts: () -> Unit = {},
     onSendFromTreasury: (
         symbol: String,
         amountText: String,
@@ -321,6 +323,26 @@ fun AdminTreasuryControlCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onResetAndRedeployContracts,
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_reset_redeploy_contracts_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.RestartAlt,
+                    contentDescription = "Reset and redeploy smart contracts",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Reset & Redeploy $totalContractCount Contracts (v2.1.0)",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             if (!contractDeployMessage.isNullOrBlank()) {

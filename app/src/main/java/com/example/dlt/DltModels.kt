@@ -121,6 +121,9 @@ data class EscrowTransaction(
         get() = trackingStatus == "DELIVERED" ||
             status == EscrowStatus.DELIVERED_AWAITING_PGP ||
             status == EscrowStatus.RELEASED_SETTLED
+
+    val isTrackingDeleted: Boolean
+        get() = trackingStatus == "DELETED_ON_POSITIVE_FEEDBACK"
 }
 
 data class ValidatorNode(

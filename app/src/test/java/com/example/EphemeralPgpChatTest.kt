@@ -169,7 +169,10 @@ class EphemeralPgpChatTest {
                 delay(50)
                 tries++
             }
-            val bobUri = P2pInviteCodec.encode("127.0.0.1", meshBob.meshStatus.value.listeningPort, bobPeer)
+            val bobPort = meshBob.meshStatus.value.listeningPort
+            val bobUri = P2pInviteCodec.encode("127.0.0.1", bobPort, bobPeer)
+            val parsedBob = P2pInviteCodec.parse(bobUri)!!
+            meshAlice.registerLanRendezvous(parsedBob.host, "127.0.0.1", bobPort)
             meshAlice.connectToPeer(bobUri).getOrThrow()
 
             val incomingMsgDeferred = async {

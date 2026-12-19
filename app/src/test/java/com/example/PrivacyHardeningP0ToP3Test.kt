@@ -1,0 +1,551 @@
+package com.example
+
+import com.example.crypto.DagRingSignatureEngine
+import com.example.crypto.DenominationBuckets
+import com.example.crypto.HashRingFallback
+import com.example.crypto.MoneroParityGate
+import com.example.crypto.NetworkAdversaryModel
+import com.example.crypto.PqcSignatureAlgorithm
+import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.RingType
+import com.example.crypto.TrackingCommitment
+import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraSmartContractEngine
+import com.example.dlt.EscrowStatus
+import com.example.dlt.EscrowTransaction
+import com.example.dlt.ValidatorNode
+import com.example.dlt.contracts.ContractCallInput
+import com.example.dlt.contracts.DtraConfidentialPrivacyContract
+import com.example.dlt.contracts.DtraContractRegistry
+import com.example.dlt.contracts.DtraEscrowFeedbackContract
+import com.example.p2p.P2pEscrowDto
+import com.example.p2p.P2pIdentityManager
+import com.example.p2p.P2pInviteCodec
+import com.example.p2p.P2pWireEnvelope
+import com.example.p2p.PeerWalletSummary
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class PrivacyHardeningP0ToP3Test {
+
+    private fun testValidator(): ValidatorNode {
+        val sig = QuantumCryptoEngine.generateSignatureKeyPair(PqcSignatureAlgorithm.ML_DSA_65)
+        val kem = QuantumCryptoEngine.generateKemKeyPair()
+        return ValidatorNode(
+            id = "val_p0",
+            name = "Validator-P0",
+            role = "Proposer",
+            isOnline = true,
+            sigAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
+            sigPublicKeyBase64 = sig.publicKeyBase64,
+            sigPrivateKeyBase64 = sig.privateKeyBase64,
+            sigFingerprint = sig.fingerprintSha3,
+            kemPublicKeyBase64 = kem.publicKeyBase64,
+            kemPrivateKeyBase64 = kem.privateKeyBase64,
+            kemFingerprint = kem.fingerprintSha3
+        )
+    }
+
+    @Test
+    fun p0_canonicalNullifier_rejectsSpoofedNonceAndTamperedHashFallback() {
+        val kp = DagRingSignatureEngine.generateRingKeyPair(label = "coinA")
+        val members = buildList {
+            add(
+                DagRingSignatureEngine.DagRingMember(
+                    memberId = kp.keyId,
+                    publicKeyBase64 = kp.publicKeyBase64,
+                    sourceRound = 10L,
+                    dagVertexHash = "a".repeat(24),
+                    isLivePeerKey = false,
+                    assetId = "SAFETH",
+                    denominationBucket = 100L,
+                    isLedgerOutput = true
+                )
+            )
+            repeat(15) { idx ->
+                val d = DagRingSignatureEngine.generateRingKeyPair(label = "decoy_$idx")
+                add(
+                    DagRingSignatureEngine.DagRingMember(
+                        memberId = d.keyId,
+                        publicKeyBase64 = d.publicKeyBase64,
+                        sourceRound = (idx % 6 + 1).toLong(),
+                        dagVertexHash = QuantumCryptoEngine.sha3_256Hex("v$idx").take(24),
+                        isLivePeerKey = false,
+                        assetId = "SAFETH",
+                        denominationBucket = 100L,
+                        isLedgerOutput = true
+                    )
+                )
+            }
+        }
+        val msg = QuantumCryptoEngine.sha3_256Hex("spend|100|SAFETH")
+        val proof = DagRingSignatureEngine.signDagRing(
+            signerKeyPair = kp,
+            ringMembersInput = members,
+            messageDigestHex = msg,
+            dagSelfParentHash = "1".repeat(64),
+            dagOtherParentHash = "2".repeat(64),
+            consensusRound = 11L,
+            amountDisplay = "100 SAFETH",
+            symbol = "SAFETH",
+            ringType = RingType.SPEND,
+            denominationBucket = 100L,
+            eligiblePoolCount = 2_500
+        )
+
+        val ok = DagRingSignatureEngine.verifyDagRing(proof, msg)
+        assertTrue("Valid canonical proof must verify: ${ok.failureReason}", ok.isValid)
+        assertTrue(ok.canonicalNullifierVerified)
+        assertTrue(ok.hashFallbackVerified)
+        assertTrue(ok.poolThresholdMet)
+
+        // Spoofed spendNonce must be rejected
+        val spoofedNonce = proof.copy(spendNonce = "evil_attacker_nonce_override")
+        val badNonce = DagRingSignatureEngine.verifyDagRing(spoofedNonce, msg)
+        assertFalse("Spoofed spendNonce must be rejected", badNonce.isValid)
+
+        // Tampered hash-ring fallback digest must be rejected
+        val tamperedFallback = proof.copy(hashFallbackDigestHex = "f".repeat(64))
+        val badFallback = DagRingSignatureEngine.verifyDagRing(tamperedFallback, msg)
+        assertFalse("Tampered hash-ring fallback digest must fail", badFallback.isValid)
+
+        // Tampered digest verification helper
+        assertFalse(
+            HashRingFallback.verifyBindingDigest(
+                expectedDigestHex = proof.hashFallbackDigestHex,
+                canonicalNullifierHex = "0".repeat(64),
+                dagAnchorSha3 = proof.dagAnchorSha3,
+                memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
+                keyImageSha3 = proof.keyImageSha3
+            )
+        )
+    }
+
+    @Test
+    fun p0_spendRingSelection_enforcesHomogeneityAndDeterministicGammaReplay() {
+        val signerKp = DagRingSignatureEngine.generateRingKeyPair(label = "real_out")
+        val signerOut = DagRingSignatureEngine.DagRingMember(
+            memberId = "out_real",
+            publicKeyBase64 = signerKp.publicKeyBase64,
+            sourceRound = 12L,
+            dagVertexHash = "c".repeat(24),
+            isLivePeerKey = false,
+            assetId = "SAFETH",
+            denominationBucket = 100L,
+            isLedgerOutput = true
+        )
+        val pool = (0 until 24).map { idx ->
+            val kp = DagRingSignatureEngine.generateRingKeyPair(label = "u$idx")
+            DagRingSignatureEngine.DagRingMember(
+                memberId = "out_$idx",
+                publicKeyBase64 = kp.publicKeyBase64,
+                sourceRound = (idx % 10 + 1).toLong(),
+                dagVertexHash = QuantumCryptoEngine.sha3_256Hex("o$idx").take(24),
+                isLivePeerKey = false,
+                assetId = "SAFETH",
+                denominationBucket = 100L,
+                isLedgerOutput = true
+            )
+        }
+        val stateRoot = QuantumCryptoEngine.sha3_256Hex("STATE_ROOT_12")
+        val ring1 = DagRingSignatureEngine.selectSpendDecoyRing(signerOut, pool, stateRoot, 16).getOrThrow()
+        val ring2 = DagRingSignatureEngine.selectSpendDecoyRing(signerOut, pool, stateRoot, 16).getOrThrow()
+        assertEquals(16, ring1.size)
+        assertEquals(
+            "Gamma sampler must be byte-for-byte deterministic",
+            ring1.map { it.publicKeyBase64 },
+            ring2.map { it.publicKeyBase64 }
+        )
+
+        val replay = DagRingSignatureEngine.replayVerifySpendRing(
+            ringMembers = ring1,
+            assetId = "SAFETH",
+            denominationBucket = 100L,
+            minRingSize = 16
+        )
+        assertTrue("Replay verification should pass: ${replay.second}", replay.first)
+
+        // Mixing non-ledger validator identities into a SPEND ring must fail
+        val nonLedger = pool.map { it.copy(isLedgerOutput = false) }
+        val mixRes = DagRingSignatureEngine.selectSpendDecoyRing(signerOut, nonLedger, stateRoot, 16)
+        assertTrue("Non-ledger identities must be rejected from SPEND ring", mixRes.isFailure)
+    }
+
+    @Test
+    fun p0_denominationBuckets_conservationContractEnforced() {
+        val decomposed = DenominationBuckets.decompose(12_345L)
+        assertEquals(mapOf(10_000L to 1, 1_000L to 2, 100L to 3, 10L to 4, 1L to 5), decomposed)
+        assertTrue(DenominationBuckets.verifyConservation(mapOf(1000L to 1), mapOf(100L to 9, 10L to 9), mapOf(10L to 1)).first)
+        assertFalse(DenominationBuckets.verifyConservation(mapOf(1000L to 1), mapOf(1000L to 2)).first)
+        assertFalse(DenominationBuckets.verifyConservation(mapOf(100L to -1), mapOf(100L to 1)).first)
+
+        val caller = testValidator()
+        val contract = DtraConfidentialPrivacyContract()
+        val okRes = contract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyBucketConservation",
+                arguments = mapOf("inputBuckets" to "1000:1", "outputBuckets" to "100:9,10:9", "feeBuckets" to "10:1")
+            )
+        )
+        assertTrue(okRes.success)
+        val badRes = contract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyBucketConservation",
+                arguments = mapOf("inputBuckets" to "100:1", "outputBuckets" to "1000:1")
+            )
+        )
+        assertFalse(badRes.success)
+    }
+
+    @Test
+    fun p1_adversaryBound_padding_subnets_onionInvite_andNoOriginPeerId() {
+        val bound = NetworkAdversaryModel.computePassiveAdversaryBound(totalNodes = 100, colludingNodes = 10, stemHops = 3)
+        assertTrue(bound.originLeakProbabilityEpsilon in 0.0..0.3)
+
+        val raw = "{\"msg\":\"hello\"}"
+        val padded = NetworkAdversaryModel.padToFixedBucket(raw)
+        assertEquals(1024, padded.length)
+        assertEquals(raw, padded.trim())
+
+        assertEquals("198.51.100.0/24", NetworkAdversaryModel.ipv4Subnet24("198.51.100.42"))
+        assertEquals("AS-TOR-ONION", NetworkAdversaryModel.estimatedAsnBucket("abc.onion"))
+
+        // P1-6: DandelionStemRelay has no originPeerId field
+        val propNames = P2pWireEnvelope.DandelionStemRelay::class.java.declaredFields.map { it.name }
+        assertFalse("originPeerId must be removed from DandelionStemRelay", "originPeerId" in propNames)
+
+        // P1-7: Invite URI encodes .onion with ZERO raw IP leakage
+        val peer = PeerWalletSummary("peer_xyz", "Alice", "dtra-pq1xyz", "0xPGP")
+        val uri = P2pInviteCodec.encode("203.0.113.55", 9001, peer)
+        assertFalse("Raw IP must never appear in invite URI", uri.contains("203.0.113.55"))
+        assertTrue(uri.contains(".onion"))
+    }
+
+    @Test
+    fun p2_trackingCommitment_zeroPlaintextInLedgerAndP2pDto() {
+        val validator = testValidator()
+        val secretTracking = "1Z999AA10123456784"
+        val salt = TrackingCommitment.generateSaltHex()
+        val commitHash = TrackingCommitment.commitSha3(secretTracking, salt)
+
+        val buyerKem = QuantumCryptoEngine.generateKemKeyPair()
+        val sealed = TrackingCommitment.sealForBuyerKem("esc_1", "UPS", secretTracking, salt, buyerKem.publicKeyBase64)
+        assertNotNull(sealed)
+        val opened = TrackingCommitment.openForBuyerKem(sealed!!, buyerKem.privateKeyBase64, commitHash)
+        assertEquals(secretTracking, opened?.trackingNumber)
+
+        val wrongKem = QuantumCryptoEngine.generateKemKeyPair()
+        assertNull(TrackingCommitment.openForBuyerKem(sealed, wrongKem.privateKeyBase64, commitHash))
+
+        val rec = DltConsensusEngine.createEscrowTrackingRecord(
+            escrowId = "esc_1",
+            itemTitle = "Hardware Key",
+            carrier = "UPS",
+            trackingNumber = secretTracking,
+            trackingStatus = "DELIVERED",
+            signerNode = validator,
+            saltHex = salt,
+            trackingHashSha3 = commitHash
+        )
+        assertFalse("Plaintext tracking number must NOT appear in ledger subject", rec.subject.contains(secretTracking))
+        assertFalse("Plaintext tracking number must NOT appear in ledger payload", rec.payload.contains(secretTracking))
+        assertTrue(rec.payload.contains("tracking_hash=$commitHash"))
+
+        val escrow = EscrowTransaction(
+            id = "esc_1",
+            itemId = "item_1",
+            itemTitle = "Hardware Key",
+            amountMicroSafeth = 5000L,
+            buyerAddress = "dtra-pq1b",
+            buyerPgpKeyId = "0xB",
+            buyerPgpPublicKeyBase64 = "b",
+            buyerPgpPrivateKeyBase64 = "priv",
+            buyerArmoredPublicKey = "",
+            sellerAddress = "dtra-pq1s",
+            sellerPgpKeyId = "0xS",
+            arbitratorNodeName = "arb",
+            htlcHashLockSha3 = "h",
+            htlcPreimage = "p",
+            nftTokenId = "nft1",
+            nftImagePath = "",
+            nftImageSha3 = "i",
+            status = EscrowStatus.DELIVERED_AWAITING_PGP,
+            buyerArmoredApproval = null,
+            fundingBlockIndex = 1,
+            settlementBlockIndex = null,
+            createdAtMillis = 1L,
+            updatedAtMillis = 2L,
+            trackingCarrier = "UPS",
+            trackingNumber = secretTracking
+        )
+        val dto = P2pEscrowDto.fromDomain(escrow)
+        assertEquals("Plaintext tracking must be blank on P2P DTO", "", dto.trackingNumber)
+        assertTrue(dto.trackingHashSha3.isNotBlank())
+
+        val contract = DtraEscrowFeedbackContract()
+        val out = contract.execute(
+            ContractCallInput(
+                callerNode = validator,
+                method = "updateTrackingDelivered",
+                arguments = mapOf("escrowId" to "esc_1", "carrier" to "UPS", "trackingNumber" to secretTracking)
+            )
+        )
+        assertFalse("Contract returnData must not echo plaintext tracking", out.returnData.contains(secretTracking))
+    }
+
+    @Test
+    fun p3_identityVaultEncrypted_viewKeyOff_andParityGateReturns10Items() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val mgr = P2pIdentityManager(ctx)
+        val id = mgr.getOrCreateActiveIdentity()
+        assertFalse("View-key delegation must default OFF", id.viewKeyDelegationEnabled)
+
+        val prefs = ctx.getSharedPreferences("dtra_p2p_identity_v1", 0)
+        val stored = prefs.getString("sovereign_identity_store", "").orEmpty()
+        assertTrue("Persisted identity store must be AES-GCM encrypted", stored.startsWith("ENC:GCM1:"))
+        assertFalse("Private key must not be stored in plaintext prefs", stored.contains(id.ringSecretKeyBase64))
+
+        val encryptedExport = mgr.exportEncryptedBackupJson("StrongPassphrase!42")
+        assertTrue(encryptedExport.contains("PBKDF2WithHmacSHA256"))
+        assertFalse("Encrypted backup must not leak plaintext secret key", encryptedExport.contains(id.ringSecretKeyBase64))
+
+        val gate = MoneroParityGate.evaluate(
+            eligibleSpendOutputs = 42,
+            activeRingMin = DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE,
+            distinctSubnets = 1,
+            totalMeshNodes = 4,
+            isStrongBoxOrKeystoreBacked = false,
+            isViewKeyDelegationOff = true
+        )
+        assertEquals(10, gate.size)
+        assertEquals("PENDING_POOL", gate.first { it.id == 4 }.status)
+        assertEquals("EXTERNAL_AUDIT", gate.first { it.id == 9 }.status)
+    }
+
+    @Test
+    fun contractsV21_resetAndRedeploy_clearsCachesAndRedeploysAllFive() {
+        val caller = testValidator()
+        val engine = DtraSmartContractEngine()
+
+        // Seed privacy spent key-image cache with a valid canonical ML-LSAG proof & verify duplicate rejection
+        val kp = DagRingSignatureEngine.generateRingKeyPair(label = "reset_coin")
+        val members = buildList {
+            add(
+                DagRingSignatureEngine.DagRingMember(
+                    memberId = kp.keyId,
+                    publicKeyBase64 = kp.publicKeyBase64,
+                    sourceRound = 10L,
+                    dagVertexHash = "a".repeat(24),
+                    isLivePeerKey = false,
+                    assetId = "SAFETH",
+                    denominationBucket = 100L,
+                    isLedgerOutput = true
+                )
+            )
+            repeat(15) { idx ->
+                val d = DagRingSignatureEngine.generateRingKeyPair(label = "r_decoy_$idx")
+                add(
+                    DagRingSignatureEngine.DagRingMember(
+                        memberId = d.keyId,
+                        publicKeyBase64 = d.publicKeyBase64,
+                        sourceRound = (idx % 6 + 1).toLong(),
+                        dagVertexHash = QuantumCryptoEngine.sha3_256Hex("rv$idx").take(24),
+                        isLivePeerKey = false,
+                        assetId = "SAFETH",
+                        denominationBucket = 100L,
+                        isLedgerOutput = true
+                    )
+                )
+            }
+        }
+        val payloadDigest = QuantumCryptoEngine.sha3_256Hex("RESET_TEST_SPEND")
+        val proof = DagRingSignatureEngine.signDagRing(
+            signerKeyPair = kp,
+            ringMembersInput = members,
+            messageDigestHex = payloadDigest,
+            dagSelfParentHash = "1".repeat(64),
+            dagOtherParentHash = "2".repeat(64),
+            consensusRound = 11L,
+            amountDisplay = "100 SAFETH",
+            symbol = "SAFETH",
+            ringType = RingType.SPEND,
+            denominationBucket = 100L,
+            eligiblePoolCount = 2_500
+        )
+        val proofJson = DagRingSignatureEngine.encodeProof(proof)
+        val privacyContract = DtraContractRegistry.allContracts
+            .filterIsInstance<DtraConfidentialPrivacyContract>()
+            .first()
+        val ringArgs = mapOf(
+            "dagRingProofJson" to proofJson,
+            "payloadSha3" to payloadDigest,
+            "symbol" to "SAFETH"
+        )
+        val firstSpend = privacyContract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyDagRingTransfer",
+                arguments = ringArgs
+            )
+        )
+        assertTrue("First key image use should succeed: ${firstSpend.returnData}", firstSpend.success)
+        val dupSpend = privacyContract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyDagRingTransfer",
+                arguments = ringArgs
+            )
+        )
+        assertFalse("Duplicate key image must be rejected before reset", dupSpend.success)
+
+        // Reset & redeploy all 5 v2.1.0 contracts
+        val resetState = engine.resetAndRedeployAllContracts(caller, roundNumber = 42L)
+        assertEquals(1L, resetState.currentNonce)
+        assertEquals(5, resetState.globalThreatScore)
+        assertEquals(0, resetState.blockedThreatsCount)
+        assertEquals(5, resetState.deployedContracts.size)
+        assertTrue(resetState.deployedContracts.all { it.launchRound == 42L })
+        assertTrue(resetState.deployedContracts.all { it.module.summary.contains("v2.1.0") })
+
+        // Verify spent key image cache was cleared
+        val afterReset = privacyContract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyDagRingTransfer",
+                arguments = ringArgs
+            )
+        )
+        assertTrue("Key image should be accepted again after runtime cache reset", afterReset.success)
+    }
+
+    @Test
+    fun p2_positiveFeedback_autoDeletesAllTrackingDataEverywhere() {
+        val validator = testValidator()
+        val contract = DtraEscrowFeedbackContract()
+        val escrowId = "esc_purge_1"
+        val secretTracking = "1Z999AA10198765432"
+
+        // Commit tracking -> present in contract runtime cache
+        contract.execute(
+            ContractCallInput(
+                callerNode = validator,
+                method = "updateTrackingDelivered",
+                arguments = mapOf(
+                    "escrowId" to escrowId,
+                    "carrier" to "UPS",
+                    "trackingNumber" to secretTracking,
+                    "isDelivered" to "true"
+                )
+            )
+        )
+        assertTrue(contract.hasTrackingCommitment(escrowId))
+
+        // Negative feedback must NOT delete tracking
+        val negRes = contract.execute(
+            ContractCallInput(
+                callerNode = validator,
+                method = "releaseEscrowOnFeedback",
+                arguments = mapOf("escrowId" to escrowId, "isPositive" to "false", "stars" to "2")
+            )
+        )
+        assertTrue(negRes.success)
+        assertTrue("Tracking must remain on negative feedback dispute", contract.hasTrackingCommitment(escrowId))
+
+        // Positive feedback MUST auto-delete tracking
+        val posRes = contract.execute(
+            ContractCallInput(
+                callerNode = validator,
+                method = "releaseEscrowOnFeedback",
+                arguments = mapOf("escrowId" to escrowId, "isPositive" to "true", "stars" to "5")
+            )
+        )
+        assertTrue(posRes.success)
+        assertTrue(posRes.returnData.contains("TRACKING_DELETED"))
+        assertFalse("Tracking commitment must be purged on positive feedback", contract.hasTrackingCommitment(escrowId))
+
+        // P2P wire DTO strips all tracking metadata when RELEASED_SETTLED
+        val settled = EscrowTransaction(
+            id = escrowId,
+            itemId = "item_1",
+            itemTitle = "Hardware Key",
+            amountMicroSafeth = 5000L,
+            buyerAddress = "dtra-pq1b",
+            buyerPgpKeyId = "0xB",
+            buyerPgpPublicKeyBase64 = "b",
+            buyerPgpPrivateKeyBase64 = "priv",
+            buyerArmoredPublicKey = "",
+            sellerAddress = "dtra-pq1s",
+            sellerPgpKeyId = "0xS",
+            arbitratorNodeName = "arb",
+            htlcHashLockSha3 = "h",
+            htlcPreimage = "p",
+            nftTokenId = "nft1",
+            nftImagePath = "",
+            nftImageSha3 = "i",
+            status = EscrowStatus.RELEASED_SETTLED,
+            buyerArmoredApproval = "sig",
+            fundingBlockIndex = 1,
+            settlementBlockIndex = 2,
+            createdAtMillis = 1L,
+            updatedAtMillis = 3L,
+            trackingCarrier = "UPS",
+            trackingNumber = secretTracking,
+            trackingStatus = "DELIVERED",
+            deliveredAtMillis = 2L
+        )
+        val dto = P2pEscrowDto.fromDomain(settled)
+        assertEquals("", dto.trackingCarrier)
+        assertEquals("", dto.trackingNumber)
+        assertEquals("", dto.trackingHashSha3)
+        assertEquals("", dto.encryptedTrackingEnvelopeJson)
+        assertEquals(0L, dto.deliveredAtMillis)
+        assertEquals(DltConsensusEngine.TRACKING_DELETED_STATUS, dto.trackingStatus)
+
+        // Ledger verification: purged tracking record passes ONLY when authorized by a signed ESCROW_RELEASE
+        val trackingRec = DltConsensusEngine.createEscrowTrackingRecord(
+            escrowId = escrowId,
+            itemTitle = "Hardware Key",
+            carrier = "UPS",
+            trackingNumber = secretTracking,
+            trackingStatus = "DELIVERED",
+            signerNode = validator
+        )
+        val purgedRec = trackingRec.copy(
+            subject = "Tracking Deleted (Positive Feedback)",
+            payload = "escrow=$escrowId;carrier=;tracking_hash=;status=${DltConsensusEngine.TRACKING_DELETED_STATUS}",
+            sanitizedColumns = "",
+            encryptedPayload = null
+        )
+        val releaseRec = DltConsensusEngine.createEscrowReleaseRecord(
+            escrowId = escrowId,
+            itemTitle = "Hardware Key",
+            microSafethAmount = 5000L,
+            buyerPgpKeyId = "0xB",
+            htlcPreimage = "p",
+            armoredApprovalSha3 = QuantumCryptoEngine.sha3_256Hex("sig"),
+            signerNode = validator
+        )
+        val nodesById = mapOf(validator.id to validator)
+        assertFalse(
+            "Purged tracking without ESCROW_RELEASE attestation must fail verification",
+            DltConsensusEngine.verifyRecord(purgedRec, nodesById, emptySet()).first
+        )
+        assertTrue(
+            "Purged tracking backed by ESCROW_RELEASE must pass verification",
+            DltConsensusEngine.verifyRecord(purgedRec, nodesById, setOf(escrowId)).first
+        )
+        assertTrue(releaseRec.payload.contains("tracking=${DltConsensusEngine.TRACKING_DELETED_STATUS}"))
+    }
+}

@@ -1,5 +1,6 @@
 package com.example.dlt.contracts
 
+import com.example.crypto.DenominationBuckets
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
@@ -39,20 +40,22 @@ class DtraWalletVaultContract : DtraSmartContract {
                 }
                 val teamFee = DtraTransactionPolicy.TEAM_FEE_LABEL
                 val teamAddr = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
-                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
+                val bucket = args["denominationBucket"]?.toLongOrNull()
+                    ?: DenominationBuckets.bucketForAmount(amount.filter { it.isDigit() }.toLongOrNull() ?: 1L)
+                val ringNote = ringProof?.let { " | ML-LSAGv2 KI=${it.keyImageSha3.take(12)}..." } ?: ""
 
-                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|tx=$txAddress|oracle=$oracleUsdQuote|team_fee=$teamFee->$teamAddr|$memo|$isPrivate|$ringNote|$COPYRIGHT_SAFETH_MINISTRIES"
+                val statePayload = "TOKEN_XFER|$token|$amount->$recipient|bucket=$bucket|tx=$txAddress|oracle=$oracleUsdQuote|team_fee=$teamFee->$teamAddr|$memo|$isPrivate|$ringNote|$COPYRIGHT_SAFETH_MINISTRIES"
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$statePayload|$now")
                 val zkProof = ringProof?.keyImageSha3?.take(16)
-                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$txAddress|$recipient|$amount|$teamFee").take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_VAULT_XFER|$txAddress|$recipient|$amount|$bucket|$teamFee").take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token (@ $oracleUsdQuote) to $recipient (tx=$txAddress, team reserve=$teamFee, ZK Private: $isPrivate$ringNote)",
+                    returnData = "VAULT_TRANSFER_SUCCESS: sent $amount $token (@ $oracleUsdQuote, bucket=$bucket) to $recipient (tx=$txAddress, team reserve=$teamFee, ZK Private: $isPrivate$ringNote)",
                     gasUsed = 39_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraWalletVaultV1: transferred $amount $token (tx=$txAddress, reserved $teamFee for team, ZK Private: $isPrivate$ringNote)."
+                    logMessage = "DtraWalletVaultV1 (v2.1.0): transferred $amount $token (bucket=$bucket, tx=$txAddress, reserved $teamFee, ZK Private: $isPrivate$ringNote)."
                 )
             }
             "verifyVaultBalances" -> {
@@ -247,17 +250,19 @@ class DtraWalletVaultContract : DtraSmartContract {
                 }
                 val txAddress = args["txAddress"]?.takeIf { it.isNotBlank() }
                     ?: DtraTransactionPolicy.generateRandomDtraAddress()
-                val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
-                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|P2P|${spec.symbol}|$amount|$fromAddr->$recipient|$txAddress|$isPrivate|$now")
+                val bucket = args["denominationBucket"]?.toLongOrNull()
+                    ?: DenominationBuckets.bucketForAmount(amount.toLong())
+                val ringNote = ringProof?.let { " | ML-LSAGv2 KI=${it.keyImageSha3.take(12)}..." } ?: ""
+                val root = QuantumCryptoEngine.sha3_256Hex("$contractAddress|P2P|${spec.symbol}|$amount|$bucket|$fromAddr->$recipient|$txAddress|$isPrivate|$now")
                 val zkProof = ringProof?.keyImageSha3?.take(16)
-                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_P2P|${spec.symbol}|$amount|$txAddress").take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_P2P|${spec.symbol}|$amount|$bucket|$txAddress").take(16)
                 ContractCallOutput(
                     success = true,
-                    returnData = "PEER_TRANSFER_SENT: $amount ${spec.symbol} $fromAddr -> $recipient (tx=$txAddress, team reserve=${DtraTransactionPolicy.TEAM_FEE_LABEL}, ZK Private: $isPrivate$ringNote)",
+                    returnData = "PEER_TRANSFER_SENT: $amount ${spec.symbol} (bucket=$bucket) $fromAddr -> $recipient (tx=$txAddress, team reserve=${DtraTransactionPolicy.TEAM_FEE_LABEL}, ZK Private: $isPrivate$ringNote)",
                     gasUsed = 38_500L,
                     newEncryptedStateRoot = root,
                     proofDigest = zkProof,
-                    logMessage = "DtraWalletVaultV1 approved P2P transfer of $amount ${spec.symbol} from $fromAddr to $recipient."
+                    logMessage = "DtraWalletVaultV1 (v2.1.0): approved P2P transfer of $amount ${spec.symbol} (bucket=$bucket) from $fromAddr to $recipient."
                 )
             }
             else -> {

@@ -34,6 +34,10 @@ object DtraContractRegistry {
         }
     }
 
+    fun resetAllRuntimeState() {
+        allContracts.forEach { it.resetRuntimeState() }
+    }
+
     fun deployAll(caller: ValidatorNode, consensusRound: Long): List<DtraDeployedContract> {
         return allContracts.map { it.deploy(caller, consensusRound) }
     }

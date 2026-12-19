@@ -82,7 +82,7 @@ class DagRingSignatureTest {
             validators = validators,
             targetRingSize = DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE
         )
-        assertTrue(ring.size >= 11)
+        assertTrue("Minimum ring size must be >= 16", ring.size >= 16)
         assertEquals(ring.size, ring.distinctBy { it.publicKeyBase64 }.size)
 
         val payloadSha3 = QuantumCryptoEngine.sha3_256Hex("tx|alice->bob|25.0 SAFETH")
@@ -103,7 +103,9 @@ class DagRingSignatureTest {
 
         val verifyOk = DagRingSignatureEngine.verifyDagRing(proof, payloadSha3)
         assertTrue("Valid ML-LSAG DAG ring proof must verify: ${verifyOk.failureReason}", verifyOk.isValid)
-        assertTrue(verifyOk.ringSize >= 11)
+        assertTrue(verifyOk.ringSize >= 16)
+        assertTrue(verifyOk.canonicalNullifierVerified)
+        assertTrue(verifyOk.hashFallbackVerified)
 
         // Tampering with payload digest must invalidate the Fiat-Shamir ring closure
         val verifyTampered = DagRingSignatureEngine.verifyDagRing(
@@ -125,8 +127,8 @@ class DagRingSignatureTest {
         )
         assertEquals(proof.keyImageSha3, doubleSpendProof.keyImageSha3)
 
-        // Distinct spendNonce produces an unlinkable key image
-        val distinctSpendProof = DagRingSignatureEngine.signDagRing(
+        // P0-1: Changing user-supplied spendNonce MUST yield the exact same key image for the same coin
+        val forgedNonceProof = DagRingSignatureEngine.signDagRing(
             signerKeyPair = signerKey,
             ringMembersInput = ring,
             messageDigestHex = payloadSha3,
@@ -136,7 +138,37 @@ class DagRingSignatureTest {
             spendNonce = "nonce_utxo_002",
             amountDisplay = "25.000 SAFETH"
         )
-        assertNotEquals(proof.keyImageSha3, distinctSpendProof.keyImageSha3)
+        assertEquals(
+            "User-supplied nonce must NEVER change the canonical per-coin key image",
+            proof.keyImageSha3,
+            forgedNonceProof.keyImageSha3
+        )
+
+        // Distinct coin keypair yields an unlinkable key image
+        val secondCoinKey = DagRingSignatureEngine.generateRingKeyPair(label = "alice_coin2")
+        val secondCoinMember = DagRingSignatureEngine.DagRingMember(
+            memberId = secondCoinKey.keyId,
+            publicKeyBase64 = secondCoinKey.publicKeyBase64,
+            sourceRound = 2L,
+            dagVertexHash = "0".repeat(24),
+            isLivePeerKey = true
+        )
+        val secondRing = DagRingSignatureEngine.selectDagDecoyRing(
+            signerMember = secondCoinMember,
+            blocks = blocks,
+            validators = validators,
+            targetRingSize = DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE
+        )
+        val secondCoinProof = DagRingSignatureEngine.signDagRing(
+            signerKeyPair = secondCoinKey,
+            ringMembersInput = secondRing,
+            messageDigestHex = payloadSha3,
+            dagSelfParentHash = "b".repeat(64),
+            dagOtherParentHash = "f".repeat(64),
+            consensusRound = 5L,
+            amountDisplay = "25.000 SAFETH"
+        )
+        assertNotEquals(proof.keyImageSha3, secondCoinProof.keyImageSha3)
 
         // Stealth ML-KEM-768 output can only be decrypted by the real recipient key
         val stealth = proof.stealthOutput

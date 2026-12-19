@@ -429,6 +429,7 @@ fun DtraQuantumApp(
                                 onLaunchTokensAndContracts = viewModel::launchAllTokensAndContracts,
                                 onLaunchNativeTokens = viewModel::launchNativeTokens,
                                 onDeployAllContracts = viewModel::launchAllSmartContracts,
+                                onResetAndRedeployContracts = viewModel::resetAndRedeploySmartContracts,
                                 onMintSafethCash = viewModel::mintAdditionalSafethCash,
                                 onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet,
                                 onOpenIdentityVault = {

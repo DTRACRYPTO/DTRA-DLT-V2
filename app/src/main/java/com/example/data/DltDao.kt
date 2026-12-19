@@ -54,6 +54,12 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecords(records: List<RecordEntity>)
 
+    @Query("DELETE FROM records WHERE recordType = 'ESCROW_TRACKING' AND blockIndex = -1 AND payload LIKE :escrowPattern")
+    suspend fun deletePendingEscrowTrackingRecords(escrowPattern: String): Int
+
+    @Query("SELECT * FROM records WHERE recordType = 'ESCROW_TRACKING' AND payload LIKE :escrowPattern")
+    suspend fun getEscrowTrackingRecordsForEscrow(escrowPattern: String): List<RecordEntity>
+
     @Query("SELECT * FROM marketplace_items ORDER BY createdAtMillis DESC")
     fun observeMarketplaceItems(): Flow<List<MarketplaceItemEntity>>
 

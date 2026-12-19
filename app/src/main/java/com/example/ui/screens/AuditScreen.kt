@@ -901,6 +901,19 @@ private fun DagRingVerificationCard(
     audit: com.example.dlt.ChainAuditReport?
 ) {
     val ringValid = audit?.let { !it.duplicateKeyImageDetected && it.validRingProofs == it.totalRingProofs } ?: true
+    val eligiblePoolCount = com.example.crypto.MoneroParityGate.countLedgerSpendOutputs(uiState.blocks)
+    val poolThreshold = com.example.crypto.DagRingSignatureEngine.MIN_SPEND_POOL_THRESHOLD
+    val poolReady = eligiblePoolCount >= poolThreshold
+    val mesh = uiState.p2pMeshStatus
+    val gateItems = com.example.crypto.MoneroParityGate.evaluate(
+        eligibleSpendOutputs = eligiblePoolCount,
+        activeRingMin = com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE,
+        distinctSubnets = mesh.distinctSubnets,
+        totalMeshNodes = (mesh.connectedPeerCount + 1).coerceAtLeast(1),
+        isStrongBoxOrKeystoreBacked = uiState.isHardwareKeystoreBacked,
+        isViewKeyDelegationOff = !uiState.viewKeyDelegationEnabled
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, if (ringValid) QuantumTeal.copy(alpha = 0.55f) else CrimsonTamper),
@@ -917,78 +930,115 @@ private fun DagRingVerificationCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "DAG Ring Anonymity & Honest Verification",
+                        text = "DAG Ring Anonymity & Parity Gate",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "ML-LSAG Post-Quantum Ring Signatures + Dandelion++ P2P + Default-ON Privacy",
+                        text = "Canonical ML-LSAG + Separated Rings + Hardened Dandelion++",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 StatusPill(
-                    text = if (uiState.isPrivacyDefaultOn) "DEFAULT-ON: ACTIVE" else "OPTED OUT",
+                    text = if (uiState.isPrivacyDefaultOn) "DEFAULT-ON" else "OPTED OUT",
                     containerColor = if (uiState.isPrivacyDefaultOn) EmeraldContainer else AmberContainer,
                     contentColor = if (uiState.isPrivacyDefaultOn) EmeraldVerified else AmberWarning
                 )
             }
 
-            if (audit != null) {
-                MonospaceFieldRow(
-                    label = "DAG Ring Proofs Verified",
-                    value = "${audit.validRingProofs} / ${audit.totalRingProofs} valid"
-                )
-                MonospaceFieldRow(
-                    label = "Unique Key Images (Double-Spend Guard)",
-                    value = "${audit.uniqueKeyImagesCount} unique • duplicate=${audit.duplicateKeyImageDetected}"
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = EmeraldContainer.copy(alpha = 0.35f),
-                border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            if (!poolReady) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = AmberContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.65f)),
+                    modifier = Modifier.testTag("insufficient_pool_banner")
                 ) {
-                    Text(
-                        text = "Verified Locally on Device (Deterministic Tests & Audits)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = EmeraldVerified
-                    )
-                    Text(
-                        text = "• ML-LSAG post-quantum ring signatures (>= 11 decoys anchored to live DAG state)\n" +
-                            "• SHA3-256 key-image linkability blocking double-spend reuse\n" +
-                            "• ML-KEM-768 one-time stealth outputs & zero-server Dandelion++ P2P TCP sync\n" +
-                            "• Default-ON privacy policy (requires explicit user opt-out toggle)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Insufficient Anonymity Set — Bootstrapping",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AmberWarning
+                        )
+                        Text(
+                            text = "$eligiblePoolCount / $poolThreshold eligible ledger outputs available for full SPEND rings. Honest status shown until pool threshold is met.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = AmberContainer.copy(alpha = 0.35f),
-                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Honest Comparison vs Monero — External Gaps Beyond Local Software",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AmberWarning
-                    )
-                    Text(
-                        text = "• Monero currently relies on pre-quantum CLSAG ECC rings (vs DTRA's post-quantum ML-LSAG/ML-KEM), BUT Monero holds a massive real-world mainnet anonymity set (live liquidity & global node count).\n" +
-                            "• Cryptographic security proofs in this app are self-verified unit/audit checks — independent third-party academic cryptanalysis & external code audits are still required for mainnet-grade assurance.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            MonospaceFieldRow(
+                label = "Ring Min / Target (Gamma Age-Matched)",
+                value = "${com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE} min / ${com.example.crypto.DagRingSignatureEngine.TARGET_RING_SIZE} target"
+            )
+            MonospaceFieldRow(
+                label = "Eligible Spend Pool Outputs",
+                value = "$eligiblePoolCount / $poolThreshold ${if (poolReady) "(READY)" else "(BOOTSTRAPPING)"}"
+            )
+            MonospaceFieldRow(
+                label = "Network Diversity & Adversary Bound",
+                value = "${mesh.distinctSubnets} /24 subnets • ${mesh.distinctAsns} ASN • ε ≤ ${"%.3f".format(mesh.passiveAdversaryBound)}"
+            )
+            MonospaceFieldRow(
+                label = "Key Vault & View-Key Policy",
+                value = "${uiState.storageSecurityLabel} • ViewKey=${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}"
+            )
+            if (audit != null) {
+                MonospaceFieldRow(
+                    label = "DAG Ring Proofs & Key Images",
+                    value = "${audit.validRingProofs}/${audit.totalRingProofs} valid • ${audit.uniqueKeyImagesCount} unique • dup=${audit.duplicateKeyImageDetected}"
+                )
+            }
+
+            Text(
+                text = "10-Point Privacy Hardening Checklist",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                gateItems.forEach { item ->
+                    val (bg, fg, pillLabel) = when (item.status) {
+                        "PASS" -> Triple(EmeraldContainer.copy(alpha = 0.45f), EmeraldVerified, "VERIFIED")
+                        "TESTNET_SPEC" -> Triple(QuantumTeal.copy(alpha = 0.14f), QuantumTeal, "TESTNET SPEC")
+                        "EXTERNAL_AUDIT" -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "AUDIT NEEDED")
+                        else -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "PENDING")
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${item.id}. ${item.title}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = item.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusPill(
+                                text = pillLabel,
+                                containerColor = bg,
+                                contentColor = fg
+                            )
+                        }
+                    }
                 }
             }
         }

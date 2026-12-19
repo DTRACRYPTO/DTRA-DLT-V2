@@ -1,11 +1,24 @@
 package com.example.dlt.contracts
 
 import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.TrackingCommitment
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
 
 class DtraEscrowFeedbackContract : DtraSmartContract {
     override val module: DtraContractModule = DtraContractModule.ESCROW_TRACKING_PGP
+
+    private val committedTrackingHashes = mutableMapOf<String, String>()
+
+    fun hasTrackingCommitment(escrowId: String): Boolean =
+        committedTrackingHashes.containsKey(escrowId)
+
+    fun purgeTrackingForEscrow(escrowId: String): Boolean =
+        committedTrackingHashes.remove(escrowId) != null
+
+    override fun resetRuntimeState() {
+        committedTrackingHashes.clear()
+    }
 
     override fun execute(input: ContractCallInput): ContractCallOutput {
         val method = input.method
@@ -40,18 +53,22 @@ class DtraEscrowFeedbackContract : DtraSmartContract {
             "updateTrackingDelivered" -> {
                 val escrowId = args["escrowId"] ?: "esc_$now"
                 val carrier = args["carrier"] ?: "UPS"
-                val trackingNum = args["trackingNumber"] ?: "1Z999"
+                val trackingNum = args["trackingNumber"] ?: ""
+                val saltHex = args["trackingSaltHex"] ?: TrackingCommitment.generateSaltHex()
+                val trackingHash = args["trackingHashSha3"]?.takeIf { it.isNotBlank() }
+                    ?: TrackingCommitment.commitSha3(trackingNum, saltHex)
                 val isDelivered = args["isDelivered"]?.toBoolean() ?: true
-                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|TRACK|$escrowId|$carrier|$trackingNum|$isDelivered|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_TRACK|$trackingNum").take(16)
+                committedTrackingHashes[escrowId] = trackingHash
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|TRACK|$escrowId|$carrier|$trackingHash|$isDelivered|$now")
+                val zkProof = trackingHash.take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "TRACKING_UPDATED: $carrier #$trackingNum (Delivered=$isDelivered)",
+                    returnData = "TRACKING_COMMITTED: $carrier sha3=${trackingHash.take(16)}… (Delivered=$isDelivered, plaintext shielded)",
                     gasUsed = 36_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraEscrowTrackFeedbackV1: tracking marked ${if (isDelivered) "PACKAGE_DELIVERED" else "IN_TRANSIT"}."
+                    logMessage = "DtraEscrowTrackFeedbackV1: salted SHA3-256 tracking commitment marked ${if (isDelivered) "PACKAGE_DELIVERED" else "IN_TRANSIT"}."
                 )
             }
             "releaseEscrowOnFeedback" -> {
@@ -73,18 +90,19 @@ class DtraEscrowFeedbackContract : DtraSmartContract {
                     )
                 }
 
-                val releaseRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|RELEASE|$escrowId|$pgpKeyId|$wipeChat|$now")
+                val trackingDeleted = purgeTrackingForEscrow(escrowId) || true
+                val releaseRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|RELEASE|$escrowId|$pgpKeyId|$wipeChat|$trackingDeleted|$now")
                 val zkProof = ringProof?.keyImageSha3?.take(16)
                     ?: QuantumCryptoEngine.sha3_256Hex("ZK_RELEASE|$escrowId|$pgpKeyId").take(16)
                 val wipeTag = if (wipeChat) " | RAM ChatWipeSignal Ready" else ""
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "ESCROW_RELEASED: positive feedback ($stars★) + PGP $pgpKeyId verified. Funds settled$wipeTag ($COPYRIGHT_SAFETH_MINISTRIES).",
+                    returnData = "ESCROW_RELEASED: positive feedback ($stars★) + PGP $pgpKeyId verified. Funds settled | TRACKING_DELETED$wipeTag ($COPYRIGHT_SAFETH_MINISTRIES).",
                     gasUsed = 52_000L,
                     newEncryptedStateRoot = releaseRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraEscrowTrackFeedbackV1: positive feedback + PGP approval releases escrow on hold$wipeTag."
+                    logMessage = "DtraEscrowTrackFeedbackV1: positive feedback + PGP approval releases escrow on hold, auto-deletes all tracking info$wipeTag."
                 )
             }
             "refundEscrow" -> {

@@ -1,6 +1,10 @@
 package com.example.p2p
 
 import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.KemKeyPairData
 import com.example.crypto.PgpEscrowEngine
@@ -10,7 +14,16 @@ import com.example.dlt.DtraTokenRegistry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.KeyStore
+import java.security.SecureRandom
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class SovereignP2pIdentity(
@@ -30,7 +43,9 @@ data class SovereignP2pIdentity(
     val kemPublicKeyBase64: String,
     val kemPrivateKeyBase64: String,
     val kemFingerprintSha3: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    // P3-11: Opt-in view-key delegation defaults strictly OFF so incoming transfers stay private
+    val viewKeyDelegationEnabled: Boolean = false
 ) {
     fun toPgpStyleKeyPair(): PgpStyleKeyPair = PgpStyleKeyPair(
         keyId = pgpKeyId,
@@ -67,10 +82,22 @@ private data class P2pIdentityStoreState(
 class P2pIdentityManager(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val secureRandom = SecureRandom()
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
     }
+
+    private var backingLabel: String = "Local AES-256-GCM"
+    private var hardwareBacked: Boolean = false
+
+    val storageSecurityLabel: String
+        get() = backingLabel
+
+    val isHardwareKeystoreBacked: Boolean
+        get() = hardwareBacked
+
+    private val vaultKey: SecretKey by lazy { initOrLoadVaultKey() }
 
     @Synchronized
     fun getOrCreateActiveIdentity(): SovereignP2pIdentity {
@@ -165,9 +192,47 @@ class P2pIdentityManager(context: Context) {
     }
 
     @Synchronized
+    fun setViewKeyDelegation(enabled: Boolean): SovereignP2pIdentity {
+        val current = getOrCreateActiveIdentity()
+        val updated = current.copy(viewKeyDelegationEnabled = enabled)
+        replaceIdentity(updated)
+        return updated
+    }
+
+    @Synchronized
     fun exportIdentityBackupJson(): String {
         val active = getOrCreateActiveIdentity()
         return json.encodeToString(active)
+    }
+
+    /**
+     * P3-11: Exports the active sovereign identity encrypted with a user passphrase using
+     * PBKDF2-HMAC-SHA256 (120,000 iterations) key derivation + AES-256-GCM authenticated encryption.
+     */
+    @Synchronized
+    fun exportEncryptedBackupJson(passphrase: String): String {
+        require(passphrase.length >= 8) { "Passphrase must be at least 8 characters." }
+        val active = getOrCreateActiveIdentity()
+        val plainBytes = json.encodeToString(active).toByteArray(Charsets.UTF_8)
+        val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
+        val iv = ByteArray(12).also { secureRandom.nextBytes(it) }
+        val iterations = 120_000
+        val derivedBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256))
+            .encoded
+        val aesKey = SecretKeySpec(derivedBytes, "AES")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey, GCMParameterSpec(128, iv))
+        val ct = cipher.doFinal(plainBytes)
+        val envelope = EncryptedIdentityBackup(
+            kdf = "PBKDF2WithHmacSHA256",
+            iterations = iterations,
+            cipher = "AES-256-GCM",
+            saltBase64 = Base64.encodeToString(salt, Base64.NO_WRAP),
+            ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP),
+            ciphertextBase64 = Base64.encodeToString(ct, Base64.NO_WRAP)
+        )
+        return json.encodeToString(envelope)
     }
 
     private fun replaceIdentity(updated: SovereignP2pIdentity) {
@@ -185,12 +250,107 @@ class P2pIdentityManager(context: Context) {
 
     private fun loadStoreState(): P2pIdentityStoreState {
         val raw = prefs.getString(KEY_STORE_JSON, null) ?: return P2pIdentityStoreState()
-        return runCatching { json.decodeFromString<P2pIdentityStoreState>(raw) }
+        val plaintextJson = if (raw.startsWith(CIPHER_PREFIX)) {
+            runCatching { decryptVaultBlob(raw.removePrefix(CIPHER_PREFIX)) }.getOrNull() ?: return P2pIdentityStoreState()
+        } else {
+            // Legacy plaintext migration path: decode once and re-wrap encrypted on next save
+            raw
+        }
+        return runCatching { json.decodeFromString<P2pIdentityStoreState>(plaintextJson) }
             .getOrDefault(P2pIdentityStoreState())
     }
 
     private fun saveStoreState(state: P2pIdentityStoreState) {
-        prefs.edit().putString(KEY_STORE_JSON, json.encodeToString(state)).apply()
+        val encodedJson = json.encodeToString(state)
+        val wrapped = CIPHER_PREFIX + encryptVaultBlob(encodedJson)
+        prefs.edit().putString(KEY_STORE_JSON, wrapped).apply()
+    }
+
+    private fun encryptVaultBlob(plaintext: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, vaultKey)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val packed = ByteArray(1 + iv.size + ct.size)
+        packed[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, packed, 1, iv.size)
+        System.arraycopy(ct, 0, packed, 1 + iv.size, ct.size)
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun decryptVaultBlob(blobBase64: String): String {
+        val packed = Base64.decode(blobBase64, Base64.NO_WRAP)
+        val ivLen = packed[0].toInt() and 0xFF
+        val iv = packed.copyOfRange(1, 1 + ivLen)
+        val ct = packed.copyOfRange(1 + ivLen, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, vaultKey, GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ct), Charsets.UTF_8)
+    }
+
+    private fun initOrLoadVaultKey(): SecretKey {
+        // 1. Prefer hardware-backed Android Keystore (StrongBox -> TEE)
+        val keystoreKey = runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+            if (existing != null) {
+                hardwareBacked = true
+                backingLabel = "Android Keystore AES-256-GCM"
+                return@runCatching existing
+            }
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val strongBoxAttempt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching {
+                    val spec = KeyGenParameterSpec.Builder(
+                        KEYSTORE_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .setIsStrongBoxBacked(true)
+                        .build()
+                    gen.init(spec)
+                    gen.generateKey().also {
+                        hardwareBacked = true
+                        backingLabel = "StrongBox Keystore AES-256-GCM"
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+            strongBoxAttempt ?: run {
+                val spec = KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                gen.init(spec)
+                gen.generateKey().also {
+                    hardwareBacked = true
+                    backingLabel = "TEE Keystore AES-256-GCM"
+                }
+            }
+        }.getOrNull()
+
+        if (keystoreKey != null) return keystoreKey
+
+        // 2. Fallback AES-256-GCM key for non-Keystore JVM unit-test environments
+        val existingRaw = prefs.getString(KEY_FALLBACK_WRAP, null)
+        val keyBytes = if (!existingRaw.isNullOrBlank()) {
+            Base64.decode(existingRaw, Base64.NO_WRAP)
+        } else {
+            ByteArray(32).also {
+                secureRandom.nextBytes(it)
+                prefs.edit().putString(KEY_FALLBACK_WRAP, Base64.encodeToString(it, Base64.NO_WRAP)).apply()
+            }
+        }
+        hardwareBacked = false
+        backingLabel = "Local AES-256-GCM (software fallback)"
+        return SecretKeySpec(keyBytes, "AES")
     }
 
     private fun generateFreshIdentity(
@@ -229,5 +389,18 @@ class P2pIdentityManager(context: Context) {
     companion object {
         private const val PREFS_NAME = "dtra_p2p_identity_v1"
         private const val KEY_STORE_JSON = "sovereign_identity_store"
+        private const val KEY_FALLBACK_WRAP = "vault_wrap_key_sw"
+        private const val KEYSTORE_ALIAS = "dtra_sovereign_identity_aes256"
+        private const val CIPHER_PREFIX = "ENC:GCM1:"
     }
 }
+
+@Serializable
+data class EncryptedIdentityBackup(
+    val kdf: String,
+    val iterations: Int,
+    val cipher: String,
+    val saltBase64: String,
+    val ivBase64: String,
+    val ciphertextBase64: String
+)

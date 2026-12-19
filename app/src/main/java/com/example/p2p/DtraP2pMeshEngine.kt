@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import com.example.crypto.ArmoredPgpEncryptedMessage
+import com.example.crypto.NetworkAdversaryModel
+import com.example.crypto.QuantumCryptoEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,6 +30,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.SecureRandom
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -35,7 +39,15 @@ data class P2pMeshStatus(
     val isListening: Boolean = false,
     val listeningPort: Int = 0,
     val localIpAddress: String = "127.0.0.1",
+    val rendezvousOnionHost: String = "",
     val connectedPeerCount: Int = 0,
+    val distinctSubnets: Int = 0,
+    val distinctAsns: Int = 0,
+    val eclipseResistantReady: Boolean = false,
+    val passiveAdversaryBound: Double = 1.0,
+    val activeStemHops: Int = 0,
+    val blacklistedPeerCount: Int = 0,
+    val paddedBucketBytes: Int = 0,
     val dandelionMode: String = "Ready (Stem + Fluff)",
     val lastRelayNote: String = "Direct peer-to-peer mesh ready",
     val nsdActive: Boolean = false,
@@ -73,6 +85,10 @@ class DtraP2pMeshEngine(
 
     private val seenPacketIds = Collections.synchronizedSet(linkedSetOf<String>())
     private val peerMap = ConcurrentHashMap<String, PeerWalletSummary>()
+    private val peerBehaviorScores = ConcurrentHashMap<String, Int>()
+    private val blacklistedPeerIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val lanRendezvousTable = ConcurrentHashMap<String, Pair<String, Int>>()
+    private val secureRandom = SecureRandom()
 
     @Volatile
     private var localIdentityPeer: PeerWalletSummary? = null
@@ -100,13 +116,15 @@ class DtraP2pMeshEngine(
                 serverSocket = socket
                 val port = socket.localPort
                 val ip = resolveLocalIpv4Address()
+                val onionHost = P2pInviteCodec.deriveV3OnionHost(localPeer.userId)
                 localIdentityPeer = localPeer.copy(host = ip, port = port, isDirectTcpConnected = true)
                 _meshStatus.update {
                     it.copy(
                         isListening = true,
                         listeningPort = port,
                         localIpAddress = ip,
-                        lastRelayNote = "Listening on $ip:$port"
+                        rendezvousOnionHost = onionHost,
+                        lastRelayNote = "Listening (onion ${onionHost.take(12)}…:$port)"
                     )
                 }
                 startNsd(port = port, peerId = localPeer.userId)
@@ -139,22 +157,46 @@ class DtraP2pMeshEngine(
         val status = _meshStatus.value
         val peer = localIdentityPeer ?: return ""
         if (status.listeningPort <= 0) return ""
+        val onionHost = status.rendezvousOnionHost.ifBlank { P2pInviteCodec.deriveV3OnionHost(peer.userId) }
         return P2pInviteCodec.encode(
-            host = status.localIpAddress.ifBlank { "127.0.0.1" },
+            host = onionHost,
             port = status.listeningPort,
-            peer = peer
+            peer = peer,
+            onionHostOverride = onionHost
         )
+    }
+
+    /**
+     * Associates a LAN-scoped rendezvous onion host with a local subnet socket endpoint.
+     * Raw IPs are never exported in shareable invite URIs.
+     */
+    fun registerLanRendezvous(onionHost: String, localIp: String, localPort: Int) {
+        if (onionHost.isNotBlank() && localIp.isNotBlank() && localPort in 1..65535) {
+            lanRendezvousTable[onionHost.lowercase()] = localIp to localPort
+        }
     }
 
     suspend fun connectToPeer(rawEndpointOrUri: String): Result<PeerWalletSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val parsed = P2pInviteCodec.parse(rawEndpointOrUri)
-                ?: error("Enter a valid dtra-peer:// link or ip:port endpoint.")
-            val remoteInfo = sendAndAwaitHandshake(parsed.host, parsed.port, parsed.peer)
+                ?: error("Enter a valid dtra-peer:// link or local ip:port endpoint.")
+            val resolvedEndpoint = if (parsed.isRendezvousTransport) {
+                lanRendezvousTable[parsed.host.lowercase()]
+                    ?: error("Rendezvous address ${parsed.host.take(14)}… requires a Tor/I2P proxy or local LAN NSD pairing.")
+            } else {
+                parsed.host to parsed.port
+            }
+            val remoteInfo = sendAndAwaitHandshake(resolvedEndpoint.first, resolvedEndpoint.second, parsed.peer)
+            if (remoteInfo.userId in blacklistedPeerIds) {
+                error("Peer ${remoteInfo.userId.take(10)} is quarantined for relay behavior violations.")
+            }
+            if (parsed.isRendezvousTransport) {
+                registerLanRendezvous(parsed.host, resolvedEndpoint.first, resolvedEndpoint.second)
+            }
             registerConnectedPeer(remoteInfo)
             runCatching {
                 val localSnap = snapshotProvider()
-                sendEnvelopeOnce(parsed.host, parsed.port, P2pWireEnvelope.SnapshotResponse(localSnap))
+                sendEnvelopeOnce(resolvedEndpoint.first, resolvedEndpoint.second, P2pWireEnvelope.SnapshotResponse(localSnap))
             }
             remoteInfo
         }
@@ -171,11 +213,14 @@ class DtraP2pMeshEngine(
 
     suspend fun broadcastSnapshotWithDandelion(snapshot: P2pNetworkSnapshot): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val livePeers = peerMap.values.filter { it.host.isNotBlank() && it.port > 0 }
+            val livePeers = peerMap.values.filter {
+                it.userId !in blacklistedPeerIds && it.host.isNotBlank() && it.port > 0
+            }
             if (livePeers.isEmpty()) {
                 _meshStatus.update {
                     it.copy(
                         dandelionMode = "Standalone Local DAG",
+                        activeStemHops = 0,
                         lastRelayNote = "Committed to sovereign local DAG (0 TCP peers paired)"
                     )
                 }
@@ -184,35 +229,47 @@ class DtraP2pMeshEngine(
             val packetId = "pkt_${UUID.randomUUID().toString().take(12)}"
             markPacketSeen(packetId)
             if (livePeers.size >= 2) {
-                val stemPeer = livePeers.random()
+                val stemHops = 2 + secureRandom.nextInt(3) // Randomized stem length 2..4
+                val hopDelayMs = 120L + secureRandom.nextInt(300).toLong() // Randomized per-hop delay
+                val rotatingRdvTag = QuantumCryptoEngine.sha3_256Hex(
+                    "DTRA-STEM-RDV|$packetId|${UUID.randomUUID()}"
+                ).take(16)
+                val stemPeer = livePeers[secureRandom.nextInt(livePeers.size)]
+                delay(hopDelayMs)
                 val stemEnvelope = P2pWireEnvelope.DandelionStemRelay(
                     packetId = packetId,
-                    remainingStemHops = 2,
-                    originPeerId = snapshot.senderPeerId,
+                    remainingStemHops = stemHops,
+                    rendezvousTag = rotatingRdvTag,
+                    hopDelayMs = hopDelayMs,
                     snapshot = snapshot
                 )
-                sendEnvelopeOnce(stemPeer.host, stemPeer.port, stemEnvelope)
+                val bucketBytes = sendEnvelopeOnce(stemPeer.host, stemPeer.port, stemEnvelope)
                 _meshStatus.update {
                     it.copy(
-                        dandelionMode = "Dandelion++ Stem -> Fluff",
-                        lastRelayNote = "Stemmed block to ${stemPeer.displayName} (${stemPeer.host}:${stemPeer.port})",
+                        dandelionMode = "Dandelion++ Hardened ($stemHops hops)",
+                        activeStemHops = stemHops,
+                        paddedBucketBytes = bucketBytes,
+                        lastRelayNote = "Stemmed via rdv=$rotatingRdvTag (+${hopDelayMs}ms, ${bucketBytes}B bucket)",
                         totalPacketsRelayed = it.totalPacketsRelayed + 1
                     )
                 }
-                "Dandelion++ stem sent via ${stemPeer.displayName} across ${livePeers.size} P2P peers"
+                "Dandelion++ hardened stem ($stemHops hops, rdv=$rotatingRdvTag, ${bucketBytes}B padded)"
             } else {
                 val fluffEnvelope = P2pWireEnvelope.FluffLedgerBroadcast(packetId = packetId, snapshot = snapshot)
+                var bucketBytes = 0
                 livePeers.forEach { peer ->
-                    runCatching { sendEnvelopeOnce(peer.host, peer.port, fluffEnvelope) }
+                    runCatching { bucketBytes = sendEnvelopeOnce(peer.host, peer.port, fluffEnvelope) }
                 }
                 _meshStatus.update {
                     it.copy(
                         dandelionMode = "Direct Fluff Broadcast",
-                        lastRelayNote = "Broadcasted snapshot to ${livePeers.size} P2P peer",
+                        activeStemHops = 0,
+                        paddedBucketBytes = bucketBytes,
+                        lastRelayNote = "Broadcasted ${bucketBytes}B padded snapshot to ${livePeers.size} P2P peer",
                         totalPacketsRelayed = it.totalPacketsRelayed + 1
                     )
                 }
-                "Broadcasted over TCP to ${livePeers.size} connected P2P peer"
+                "Broadcasted over TCP (${bucketBytes}B padded) to ${livePeers.size} connected P2P peer"
             }
         }
     }
@@ -280,9 +337,14 @@ class DtraP2pMeshEngine(
             sock.soTimeout = 10_000
             val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
             val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
-            val line = reader.readLine() ?: return
+            val rawLine = reader.readLine() ?: return
+            val line = rawLine.trim()
             val remoteIp = sock.inetAddress?.hostAddress ?: "127.0.0.1"
-            val envelope = runCatching { json.decodeFromString<P2pWireEnvelope>(line) }.getOrNull() ?: return
+            val envelope = runCatching { json.decodeFromString<P2pWireEnvelope>(line) }.getOrNull() ?: run {
+                // Penalize peers sending malformed frames (eclipse/non-standard relay protection)
+                peerMap.values.find { it.host == remoteIp }?.let { penalizePeer(it.userId, 25) }
+                return
+            }
 
             when (envelope) {
                 is P2pWireEnvelope.Hello -> {
@@ -336,15 +398,24 @@ class DtraP2pMeshEngine(
                     if (!markPacketSeen(envelope.packetId)) return
                     snapshotMerger(envelope.snapshot)
                     val peers = peerMap.values.filter {
-                        it.userId != envelope.originPeerId && it.host.isNotBlank() && it.port > 0
+                        it.userId !in blacklistedPeerIds && it.host.isNotBlank() && it.port > 0
                     }
                     if (envelope.remainingStemHops > 1 && peers.isNotEmpty()) {
-                        val nextPeer = peers.random()
+                        val nextPeer = peers[secureRandom.nextInt(peers.size)]
+                        val hopDelayMs = 120L + secureRandom.nextInt(300).toLong()
+                        val nextRdv = QuantumCryptoEngine.sha3_256Hex(
+                            "DTRA-STEM-RDV|${envelope.rendezvousTag}|${UUID.randomUUID()}"
+                        ).take(16)
+                        delay(hopDelayMs)
                         runCatching {
                             sendEnvelopeOnce(
                                 nextPeer.host,
                                 nextPeer.port,
-                                envelope.copy(remainingStemHops = envelope.remainingStemHops - 1)
+                                envelope.copy(
+                                    remainingStemHops = envelope.remainingStemHops - 1,
+                                    rendezvousTag = nextRdv,
+                                    hopDelayMs = hopDelayMs
+                                )
                             )
                         }
                     } else {
@@ -358,8 +429,8 @@ class DtraP2pMeshEngine(
                     }
                     _meshStatus.update {
                         it.copy(
-                            dandelionMode = "Dandelion++ Relay Active",
-                            lastRelayNote = "Relayed stem packet ${envelope.packetId}",
+                            dandelionMode = "Dandelion++ Hardened Relay",
+                            lastRelayNote = "Relayed stem rdv=${envelope.rendezvousTag.ifBlank { envelope.packetId.take(8) }}",
                             totalPacketsRelayed = it.totalPacketsRelayed + 1
                         )
                     }
@@ -414,7 +485,7 @@ class DtraP2pMeshEngine(
             writer.newLine()
             writer.flush()
 
-            val replyLine = reader.readLine()
+            val replyLine = reader.readLine()?.trim()
             val reply = replyLine?.let { runCatching { json.decodeFromString<P2pWireEnvelope>(it) }.getOrNull() }
             return if (reply is P2pWireEnvelope.Hello) {
                 reply.peer.copy(
@@ -430,26 +501,64 @@ class DtraP2pMeshEngine(
         }
     }
 
-    private fun sendEnvelopeOnce(host: String, port: Int, envelope: P2pWireEnvelope) {
+    private fun sendEnvelopeOnce(host: String, port: Int, envelope: P2pWireEnvelope): Int {
+        val rawJson = json.encodeToString<P2pWireEnvelope>(envelope)
+        val padded = NetworkAdversaryModel.padToFixedBucket(rawJson)
         Socket(host, port).use { sock ->
             sock.soTimeout = 7_000
             val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
-            writer.write(json.encodeToString<P2pWireEnvelope>(envelope))
+            writer.write(padded)
             writer.newLine()
             writer.flush()
+        }
+        return padded.toByteArray(Charsets.UTF_8).size
+    }
+
+    private fun penalizePeer(peerId: String, penalty: Int) {
+        val next = (peerBehaviorScores[peerId] ?: 100) - penalty
+        peerBehaviorScores[peerId] = next.coerceAtLeast(0)
+        if (next <= 0) {
+            blacklistedPeerIds.add(peerId)
+            peerMap.remove(peerId)
+            refreshDiversityMetrics()
         }
     }
 
     private fun registerConnectedPeer(peer: PeerWalletSummary) {
-        if (peer.userId == localIdentityPeer?.userId) return
+        if (peer.userId == localIdentityPeer?.userId || peer.userId in blacklistedPeerIds) return
+        peerBehaviorScores.putIfAbsent(peer.userId, 100)
         peerMap[peer.userId] = peer.copy(
             isOnline = true,
             isDirectTcpConnected = true,
             lastSeenMillis = System.currentTimeMillis()
         )
-        val sorted = peerMap.values.sortedByDescending { it.lastSeenMillis }
+        refreshDiversityMetrics()
+    }
+
+    private fun refreshDiversityMetrics() {
+        val sorted = peerMap.values
+            .filter { it.userId !in blacklistedPeerIds }
+            .sortedByDescending { it.lastSeenMillis }
+        val subnets = sorted.map { NetworkAdversaryModel.ipv4Subnet24(it.host) }.toSet()
+        val asns = sorted.map { NetworkAdversaryModel.estimatedAsnBucket(it.host) }.toSet()
+        val totalNodes = (sorted.size + 1).coerceAtLeast(1)
+        val bound = NetworkAdversaryModel.computePassiveAdversaryBound(
+            totalNodes = totalNodes,
+            colludingNodes = 1.coerceAtMost(totalNodes),
+            stemHops = 3
+        )
+        val eclipseReady = subnets.size >= 3 && asns.size >= 2
         _discoveredPeers.value = sorted
-        _meshStatus.update { it.copy(connectedPeerCount = sorted.size) }
+        _meshStatus.update {
+            it.copy(
+                connectedPeerCount = sorted.size,
+                distinctSubnets = subnets.size,
+                distinctAsns = asns.size,
+                eclipseResistantReady = eclipseReady,
+                passiveAdversaryBound = bound.originLeakProbabilityEpsilon,
+                blacklistedPeerCount = blacklistedPeerIds.size
+            )
+        }
     }
 
     private fun markPacketSeen(packetId: String): Boolean {

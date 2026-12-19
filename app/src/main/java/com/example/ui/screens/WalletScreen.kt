@@ -94,6 +94,7 @@ fun WalletScreen(
     onLaunchTokensAndContracts: () -> Unit,
     onLaunchNativeTokens: () -> Unit,
     onDeployAllContracts: () -> Unit,
+    onResetAndRedeployContracts: () -> Unit = {},
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
     onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
     onOpenIdentityVault: () -> Unit = {},
@@ -326,6 +327,7 @@ fun WalletScreen(
                         onLaunchAllTokensAndContracts = onLaunchTokensAndContracts,
                         onLaunchAllTokens = onLaunchNativeTokens,
                         onDeployAllContracts = onDeployAllContracts,
+                        onResetAndRedeployContracts = onResetAndRedeployContracts,
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }

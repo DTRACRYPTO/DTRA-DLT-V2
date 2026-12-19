@@ -4,6 +4,7 @@ import android.net.Uri
 import com.example.crypto.ArmoredPgpEncryptedMessage
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.TrackingCommitment
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraDataNft
@@ -338,6 +339,8 @@ data class P2pEscrowDto(
     val updatedAtMillis: Long,
     val trackingCarrier: String = "",
     val trackingNumber: String = "",
+    val trackingHashSha3: String = "",
+    val encryptedTrackingEnvelopeJson: String = "",
     val trackingStatus: String = "AWAITING_SHIPMENT",
     val deliveredAtMillis: Long = 0L,
     val feedbackRating: String = "",
@@ -389,38 +392,54 @@ data class P2pEscrowDto(
     }
 
     companion object {
-        fun fromDomain(escrow: EscrowTransaction): P2pEscrowDto = P2pEscrowDto(
-            id = escrow.id,
-            itemId = escrow.itemId,
-            itemTitle = escrow.itemTitle,
-            amountMicroSafeth = escrow.amountMicroSafeth,
-            buyerAddress = escrow.buyerAddress,
-            buyerUid = escrow.buyerUid,
-            buyerPgpKeyId = escrow.buyerPgpKeyId,
-            buyerPgpPublicKeyBase64 = escrow.buyerPgpPublicKeyBase64,
-            sellerAddress = escrow.sellerAddress,
-            sellerUid = escrow.sellerUid,
-            sellerPgpKeyId = escrow.sellerPgpKeyId,
-            arbitratorNodeName = escrow.arbitratorNodeName,
-            htlcHashLockSha3 = escrow.htlcHashLockSha3,
-            htlcPreimage = if (escrow.status == EscrowStatus.RELEASED_SETTLED) escrow.htlcPreimage else "",
-            nftTokenId = escrow.nftTokenId,
-            nftImageSha3 = escrow.nftImageSha3,
-            status = escrow.status.name,
-            buyerArmoredApproval = escrow.buyerArmoredApproval,
-            fundingBlockIndex = escrow.fundingBlockIndex,
-            settlementBlockIndex = escrow.settlementBlockIndex,
-            createdAtMillis = escrow.createdAtMillis,
-            updatedAtMillis = escrow.updatedAtMillis,
-            trackingCarrier = escrow.trackingCarrier,
-            trackingNumber = escrow.trackingNumber,
-            trackingStatus = escrow.trackingStatus,
-            deliveredAtMillis = escrow.deliveredAtMillis,
-            feedbackRating = escrow.feedbackRating,
-            feedbackStars = escrow.feedbackStars,
-            feedbackComment = escrow.feedbackComment,
-            feedbackLeftAtMillis = escrow.feedbackLeftAtMillis
-        )
+        fun fromDomain(escrow: EscrowTransaction): P2pEscrowDto {
+            val isTrackingPurged = escrow.status == EscrowStatus.RELEASED_SETTLED ||
+                escrow.trackingStatus == "DELETED_ON_POSITIVE_FEEDBACK"
+            val committedHash = if (!isTrackingPurged && escrow.trackingNumber.isNotBlank()) {
+                TrackingCommitment.commitSha3(
+                    trackingNumber = escrow.trackingNumber,
+                    saltHex = "escrow_v1|${escrow.id}"
+                )
+            } else {
+                ""
+            }
+            return P2pEscrowDto(
+                id = escrow.id,
+                itemId = escrow.itemId,
+                itemTitle = escrow.itemTitle,
+                amountMicroSafeth = escrow.amountMicroSafeth,
+                buyerAddress = escrow.buyerAddress,
+                buyerUid = escrow.buyerUid,
+                buyerPgpKeyId = escrow.buyerPgpKeyId,
+                buyerPgpPublicKeyBase64 = escrow.buyerPgpPublicKeyBase64,
+                sellerAddress = escrow.sellerAddress,
+                sellerUid = escrow.sellerUid,
+                sellerPgpKeyId = escrow.sellerPgpKeyId,
+                arbitratorNodeName = escrow.arbitratorNodeName,
+                htlcHashLockSha3 = escrow.htlcHashLockSha3,
+                htlcPreimage = if (escrow.status == EscrowStatus.RELEASED_SETTLED) escrow.htlcPreimage else "",
+                nftTokenId = escrow.nftTokenId,
+                nftImageSha3 = escrow.nftImageSha3,
+                status = escrow.status.name,
+                buyerArmoredApproval = escrow.buyerArmoredApproval,
+                fundingBlockIndex = escrow.fundingBlockIndex,
+                settlementBlockIndex = escrow.settlementBlockIndex,
+                createdAtMillis = escrow.createdAtMillis,
+                updatedAtMillis = escrow.updatedAtMillis,
+                trackingCarrier = if (isTrackingPurged) "" else escrow.trackingCarrier,
+                // P2-8: Never expose plaintext tracking numbers on public P2P wire snapshots;
+                // once positive feedback settles escrow, strip all tracking metadata completely.
+                trackingNumber = "",
+                trackingHashSha3 = committedHash,
+                encryptedTrackingEnvelopeJson = "",
+                trackingStatus = if (isTrackingPurged) "DELETED_ON_POSITIVE_FEEDBACK" else escrow.trackingStatus,
+                deliveredAtMillis = if (isTrackingPurged) 0L else escrow.deliveredAtMillis,
+                feedbackRating = escrow.feedbackRating,
+                feedbackStars = escrow.feedbackStars,
+                feedbackComment = escrow.feedbackComment,
+                feedbackLeftAtMillis = escrow.feedbackLeftAtMillis
+            )
+        }
     }
 }
 
@@ -537,7 +556,10 @@ sealed class P2pWireEnvelope {
     data class DandelionStemRelay(
         val packetId: String,
         val remainingStemHops: Int,
-        val originPeerId: String,
+        // P1-6: Rotating per-hop rendezvous tag replaces originPeerId (zero origin IP/ID in packet)
+        val rendezvousTag: String = "",
+        val hopDelayMs: Long = 0L,
+        val bucketSize: Int = 0,
         val snapshot: P2pNetworkSnapshot
     ) : P2pWireEnvelope()
 
@@ -565,14 +587,63 @@ sealed class P2pWireEnvelope {
 data class ParsedPeerInvite(
     val host: String,
     val port: Int,
-    val peer: PeerWalletSummary
+    val peer: PeerWalletSummary,
+    val isRendezvousTransport: Boolean = false,
+    val rendezvousTag: String = ""
 )
 
 object P2pInviteCodec {
-    fun encode(host: String, port: Int, peer: PeerWalletSummary): String {
+    private const val BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+
+    /**
+     * P1-7: Derives a deterministic Tor v3-style onion rendezvous hostname from peer identity
+     * without embedding any raw IPv4/LAN address into shareable invite URIs.
+     */
+    fun deriveV3OnionHost(peerId: String): String {
+        val seedHex = QuantumCryptoEngine.sha3_256Hex("DTRA-ONION-V3|${peerId.trim()}")
+        val raw = seedHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val sb = StringBuilder(56)
+        var buffer = 0
+        var bitsLeft = 0
+        var idx = 0
+        while (sb.length < 56) {
+            if (bitsLeft < 5) {
+                val nextByte = raw[idx % raw.size].toInt() and 0xFF
+                idx++
+                buffer = (buffer shl 8) or nextByte
+                bitsLeft += 8
+            }
+            bitsLeft -= 5
+            sb.append(BASE32_ALPHABET[(buffer shr bitsLeft) and 0x1F])
+        }
+        return "${sb}.onion"
+    }
+
+    fun deriveRendezvousTag(peerId: String, port: Int): String =
+        QuantumCryptoEngine.sha3_256Hex("DTRA-RDV-V1|$peerId|$port").take(16)
+
+    /**
+     * P1-7: Emits a privacy-preserving rendezvous URI (`dtra-peer://<v3onion>:<port>?rdv=...`).
+     * The `host` parameter is intentionally NOT embedded in the invite URI to prevent IP leakage.
+     */
+    fun encode(
+        host: String,
+        port: Int,
+        peer: PeerWalletSummary,
+        onionHostOverride: String = ""
+    ): String {
+        val candidateHost = when {
+            onionHostOverride.trim().endsWith(".onion", ignoreCase = true) ||
+                onionHostOverride.trim().endsWith(".b32.i2p", ignoreCase = true) -> onionHostOverride.trim()
+            host.trim().endsWith(".onion", ignoreCase = true) ||
+                host.trim().endsWith(".b32.i2p", ignoreCase = true) -> host.trim()
+            else -> deriveV3OnionHost(peer.userId)
+        }
+        val rdvTag = deriveRendezvousTag(peer.userId, port)
         val builder = Uri.Builder()
             .scheme("dtra-peer")
-            .encodedAuthority("${host.trim()}:$port")
+            .encodedAuthority("$candidateHost:$port")
+            .appendQueryParameter("rdv", rdvTag)
             .appendQueryParameter("peer", peer.userId)
             .appendQueryParameter("name", peer.displayName)
             .appendQueryParameter("addr", peer.walletAddress)
@@ -591,40 +662,54 @@ object P2pInviteCodec {
             val host = uri.host?.trim().orEmpty()
             val port = uri.port.takeIf { it in 1..65535 } ?: return null
             if (host.isEmpty()) return null
+            val isRdv = host.endsWith(".onion", ignoreCase = true) ||
+                host.endsWith(".b32.i2p", ignoreCase = true)
+            val rdvTag = uri.getQueryParameter("rdv").orEmpty()
             val peerId = uri.getQueryParameter("peer").orEmpty().ifBlank { "peer_${host}_$port" }
             val peer = PeerWalletSummary(
                 userId = peerId,
-                displayName = uri.getQueryParameter("name").orEmpty().ifBlank { "Remote Peer ($host)" },
+                displayName = uri.getQueryParameter("name").orEmpty().ifBlank {
+                    if (isRdv) "Onion Peer (${host.take(10)}…)" else "LAN Peer"
+                },
                 walletAddress = uri.getQueryParameter("addr").orEmpty(),
                 pgpKeyId = uri.getQueryParameter("pgpid").orEmpty(),
                 pgpPublicKeyBase64 = uri.getQueryParameter("pgp").orEmpty(),
                 kemPublicKeyBase64 = uri.getQueryParameter("kem").orEmpty(),
                 ringPublicKeyBase64 = uri.getQueryParameter("ring").orEmpty(),
                 isOnline = true,
-                host = host,
+                host = if (isRdv) "" else host,
                 port = port,
                 lastSeenMillis = System.currentTimeMillis(),
                 isDirectTcpConnected = false
             )
-            return ParsedPeerInvite(host = host, port = port, peer = peer)
+            return ParsedPeerInvite(
+                host = host,
+                port = port,
+                peer = peer,
+                isRendezvousTransport = isRdv,
+                rendezvousTag = rdvTag
+            )
         }
         val colonIdx = trimmed.lastIndexOf(':')
         if (colonIdx > 0 && colonIdx < trimmed.lastIndex) {
             val host = trimmed.substring(0, colonIdx).trim()
             val port = trimmed.substring(colonIdx + 1).trim().toIntOrNull() ?: return null
             if (host.isNotEmpty() && port in 1..65535) {
+                val isRdv = host.endsWith(".onion", ignoreCase = true) ||
+                    host.endsWith(".b32.i2p", ignoreCase = true)
                 return ParsedPeerInvite(
                     host = host,
                     port = port,
                     peer = PeerWalletSummary(
                         userId = "peer_${host.replace('.', '_')}_$port",
-                        displayName = "Peer $host:$port",
+                        displayName = if (isRdv) "Onion Peer (${host.take(10)}…)" else "LAN Peer $port",
                         walletAddress = "",
                         pgpKeyId = "",
                         isOnline = true,
-                        host = host,
+                        host = if (isRdv) "" else host,
                         port = port
-                    )
+                    ),
+                    isRendezvousTransport = isRdv
                 )
             }
         }

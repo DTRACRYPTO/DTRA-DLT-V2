@@ -43,20 +43,26 @@ class DtraProductMarketContract : DtraSmartContract {
                 val itemId = args["itemId"] ?: "mkt_$now"
                 val category = args["category"]?.trim()?.takeIf { it.isNotBlank() } ?: "Electronics"
                 val priceMicro = args["priceMicroSafeth"] ?: "1000"
-                // Default-ON privacy: anonymous listing + ML-LSAG ring protection unless opted out
+                // Default-ON privacy: anonymous listing + per-trade ephemeral key + ML-LSAG v2 proof
                 val isAnon = args["isAnonymous"]?.toBooleanStrictOrNull() ?: true
+                val ephemeralKeyId = if (isAnon) {
+                    args["ephemeralListingKeyId"]?.takeIf { it.isNotBlank() }
+                        ?: "eph_${QuantumCryptoEngine.sha3_256Hex("TRADE|$itemId|$now").take(12)}"
+                } else {
+                    "public_merchant"
+                }
                 val ringNote = ringProof?.let { " | ML-LSAG KeyImage=${it.keyImageSha3.take(12)}..." } ?: ""
-                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LISTING|$itemId|$category|$priceMicro|$isAnon|$ringNote|$now")
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LISTING|$itemId|$category|$priceMicro|$isAnon|$ephemeralKeyId|$ringNote|$now")
                 val zkProof = ringProof?.keyImageSha3?.take(16)
-                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_LIST|$itemId|$category").take(16)
+                    ?: QuantumCryptoEngine.sha3_256Hex("ZK_LIST|$itemId|$ephemeralKeyId").take(16)
 
                 ContractCallOutput(
                     success = true,
-                    returnData = "LISTING_CREATED: $itemId ($category, Price: $priceMicro micro-SAFETH, ZK Anonymous: $isAnon$ringNote)",
+                    returnData = "LISTING_CREATED: $itemId ($category, Price: $priceMicro micro-SAFETH, ZK Anonymous: $isAnon, Key=$ephemeralKeyId$ringNote)",
                     gasUsed = 38_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,
-                    logMessage = "DtraProductMarketV1: item $itemId [$category] listed via Sovereign P2P (ZK Anonymous: $isAnon$ringNote)."
+                    logMessage = "DtraProductMarketV1 (v2.1.0): item $itemId [$category] listed via Sovereign P2P (ZK Anon: $isAnon, EphKey=$ephemeralKeyId$ringNote)."
                 )
             }
             else -> {

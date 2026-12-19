@@ -10,6 +10,10 @@ class DtraCsvSwapContract : DtraSmartContract {
 
     private val seenDatasetDigests = Collections.synchronizedSet(mutableSetOf<String>())
 
+    override fun resetRuntimeState() {
+        seenDatasetDigests.clear()
+    }
+
     override fun execute(input: ContractCallInput): ContractCallOutput {
         val method = input.method
         val args = input.arguments

@@ -3,14 +3,27 @@
   "contractAddress": "0.0.1464649-ZKP",
   "category": "Privacy",
   "networkScope": "dtra-pqc-p2p-mainnet-v1",
-  "transportLayer": "Sovereign P2P TCP + LAN NSD + Dandelion++",
+  "transportLayer": "Sovereign P2P TCP + LAN NSD + Hardened Dandelion++ (Onion/I2P Rendezvous)",
   "copyright": "© Safeth Ministries",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "quantumResistant": {
     "enabled": true,
-    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring"],
+    "signatureAlgorithms": ["NIST FIPS 204 ML-DSA-87", "NIST FIPS 204 ML-DSA-65", "DTRA ML-LSAG DAG Ring v2"],
     "keyEncapsulation": "NIST FIPS 203 ML-KEM-768",
-    "hashFunction": "NIST FIPS 202 SHA3-256"
+    "hashFunction": "NIST FIPS 202 SHA3-256",
+    "hashRingFallback": "DTRA-HASH-RING-FALLBACK-SHA3-V1"
+  },
+  "privacyHardening": {
+    "canonicalPerCoinNullifier": true,
+    "nullifierFormula": "SHA3-256('DTRA-NULLIFIER-V1' || oneTimeOutputPubKey || assetId)",
+    "separatedRingTypes": ["SPEND", "ATTESTATION"],
+    "ringSizeMin": 16,
+    "ringSizeTarget": 32,
+    "spendPoolThreshold": 2000,
+    "decoySampler": "GAMMA-AGE-V1 (shape=19.28, rate=1.61)",
+    "amountPrivacy": "Denomination buckets LIVE; ML-LWE commitment + range proof in testnet spec",
+    "dandelionHardened": "No originPeerId, rotating rendezvousTag, random stem 2..4, hop delay, fixed-bucket padding",
+    "viewKeyDelegationDefault": false
   },
   "encryptedSecurity": {
     "isEncrypted": true,
@@ -18,13 +31,18 @@
     "isUsableWhileEncrypted": true,
     "defaultPrivacyOn": true,
     "ramOnlyEphemeralPgpChat": true,
-    "executionModel": "ML-LSAG DAG Ring Signatures, ML-KEM-768 + AES-256-GCM Blind State & SHA3-256 Commitments"
+    "executionModel": "Canonical ML-LSAG v2 Rings, SHA3 Hash Fallback, Denomination Bucket Conservation & Blind State"
   },
   "abi": [
     {
       "name": "verifyDagRingTransfer",
       "inputs": ["dagRingProofJson", "payloadSha3"],
-      "outputs": ["isVerified", "ringSize", "keyImageSha3", "doubleSpendBlocked", "newEncryptedStateRoot"]
+      "outputs": ["isVerified", "ringType", "ringSize", "canonicalNullifierVerified", "hashFallbackVerified", "poolThresholdMet", "keyImageSha3", "doubleSpendBlocked", "newEncryptedStateRoot"]
+    },
+    {
+      "name": "verifyBucketConservation",
+      "inputs": ["inputBuckets", "outputBuckets", "feeBuckets"],
+      "outputs": ["isConserved", "newEncryptedStateRoot", "zkProofDigest"]
     },
     {
       "name": "verifyEphemeralPgpSession",

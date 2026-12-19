@@ -114,6 +114,9 @@ data class DltUiState(
     val marketEscrowCreatedCount: Int = 0,
     // Sovereign P2P + Privacy Default-ON + Ephemeral PGP Messaging
     val isPrivacyDefaultOn: Boolean = true,
+    val storageSecurityLabel: String = "Local AES-256-GCM",
+    val isHardwareKeystoreBacked: Boolean = false,
+    val viewKeyDelegationEnabled: Boolean = false,
     val availableProfiles: List<SovereignP2pIdentity> = emptyList(),
     val p2pMeshStatus: P2pMeshStatus = P2pMeshStatus(),
     val localP2pInviteUri: String = "",

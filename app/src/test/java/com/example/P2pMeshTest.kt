@@ -77,12 +77,15 @@ class P2pMeshTest {
             assertTrue("Mesh B should bind listening TCP port", portB > 0)
 
             val inviteUri = P2pInviteCodec.encode("127.0.0.1", portB, peerB)
+            assertTrue("Invite URI must NOT leak raw IP", !inviteUri.contains("127.0.0.1"))
             val parsed = P2pInviteCodec.parse(inviteUri)
             assertNotNull(parsed)
-            assertEquals("127.0.0.1", parsed?.host)
-            assertEquals(portB, parsed?.port)
-            assertEquals(peerB.userId, parsed?.peer?.userId)
+            assertTrue("Invite host must be .onion rendezvous", parsed!!.host.endsWith(".onion"))
+            assertTrue(parsed.isRendezvousTransport)
+            assertEquals(portB, parsed.port)
+            assertEquals(peerB.userId, parsed.peer.userId)
 
+            meshA.registerLanRendezvous(parsed.host, "127.0.0.1", portB)
             val connected = meshA.connectToPeer(inviteUri).getOrThrow()
             assertEquals(peerB.userId, connected.userId)
             repoA.upsertPeerWallet(connected)

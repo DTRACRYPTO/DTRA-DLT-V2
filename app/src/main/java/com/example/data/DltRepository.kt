@@ -8,6 +8,7 @@ import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import com.example.crypto.SealedNftImage
+import com.example.crypto.TrackingCommitment
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
@@ -476,7 +477,13 @@ class DltRepository(
         dao.upsertNft(mintedNft.toEntity())
         val itemId = "mkt_${UUID.randomUUID().toString().take(8)}"
         val pubName = if (isAnonymous) "Anonymous ZK Peer" else sellerName.trim()
-        val pubAddr = if (isAnonymous) anonymousZkSellerAddress(sellerUid.ifBlank { itemId }) else sellerAddress.trim()
+        val pubAddr = if (isAnonymous) anonymousZkSellerAddress(itemId) else sellerAddress.trim()
+        // P2-9: Fresh per-trade ephemeral signing identity for anonymous listings
+        val listingPgpKeyId = if (isAnonymous) {
+            PgpEscrowEngine.generatePgpStyleKeyPair("trade_$itemId").keyId
+        } else {
+            sellerPgpKeyId
+        }
         val item = MarketplaceItem(
             id = itemId,
             title = title.trim(),
@@ -485,7 +492,7 @@ class DltRepository(
             priceMicroSafeth = priceMicroSafeth,
             sellerName = pubName,
             sellerAddress = pubAddr,
-            sellerPgpKeyId = sellerPgpKeyId,
+            sellerPgpKeyId = listingPgpKeyId,
             nftTokenId = mintedNft.tokenId,
             nftImagePath = sealedImage.internalPath,
             nftImageSha3 = sealedImage.sha3Digest,
@@ -500,8 +507,9 @@ class DltRepository(
 
         val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-        var nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer, txAddress = txAddress)
-        var listingRec = DltConsensusEngine.createMarketListingRecord(item, signer, txAddress = txAddress)
+        val ledgerTxAddr = if (isAnonymous) pubAddr else txAddress
+        var nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer, txAddress = ledgerTxAddr)
+        var listingRec = DltConsensusEngine.createMarketListingRecord(item, signer, txAddress = ledgerTxAddr)
         if (isAnonymous && ringKeyPair != null) {
             val blocks = loadCurrentBlocksAsc()
             val lastBlock = blocks.lastOrNull()
@@ -644,6 +652,8 @@ class DltRepository(
         val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.firstOrNull()
         if (signer != null) {
+            val saltHex = TrackingCommitment.generateSaltHex()
+            val trackingHash = TrackingCommitment.commitSha3(updated.trackingNumber, saltHex)
             val trackRec = DltConsensusEngine.createEscrowTrackingRecord(
                 escrowId = escrowId,
                 itemTitle = entity.itemTitle,
@@ -651,7 +661,9 @@ class DltRepository(
                 trackingNumber = updated.trackingNumber,
                 trackingStatus = updated.trackingStatus,
                 signerNode = signer,
-                timestampMillis = now
+                timestampMillis = now,
+                saltHex = saltHex,
+                trackingHashSha3 = trackingHash
             )
             settleInstantRecord(trackRec, signer, nodes)
         }
@@ -810,6 +822,10 @@ class DltRepository(
             status = EscrowStatus.RELEASED_SETTLED,
             buyerArmoredApproval = armoredApproval,
             settlementBlockIndex = sealedBlock?.index,
+            trackingCarrier = "",
+            trackingNumber = "",
+            trackingStatus = DltConsensusEngine.TRACKING_DELETED_STATUS,
+            deliveredAtMillis = 0L,
             feedbackRating = ratingStr,
             feedbackStars = stars.coerceIn(1, 5),
             feedbackComment = comment.trim(),
@@ -817,10 +833,31 @@ class DltRepository(
             updatedAtMillis = now
         )
         dao.upsertEscrow(updated.toEntity())
+        purgeEscrowTrackingRecords(escrow.id)
         dao.getMarketplaceItemById(escrow.itemId)?.let { itemEntity ->
             dao.upsertMarketplaceItem(itemEntity.copy(status = ListingStatus.SOLD.name))
         }
         Result.success(updated to sealedBlock)
+    }
+
+    private suspend fun purgeEscrowTrackingRecords(escrowId: String) {
+        val pattern = "%escrow=$escrowId;%"
+        dao.deletePendingEscrowTrackingRecords(pattern)
+        val sealedTrackingRows = dao.getEscrowTrackingRecordsForEscrow(pattern)
+        if (sealedTrackingRows.isNotEmpty()) {
+            val purged = sealedTrackingRows.map { row ->
+                row.copy(
+                    subject = "Tracking Deleted (Positive Feedback)",
+                    payload = "escrow=$escrowId;carrier=;tracking_hash=;status=${DltConsensusEngine.TRACKING_DELETED_STATUS}",
+                    sanitizedColumns = "",
+                    encryptedPayload = null
+                )
+            }
+            dao.insertRecords(purged)
+        }
+        com.example.dlt.contracts.DtraContractRegistry.allContracts
+            .filterIsInstance<com.example.dlt.contracts.DtraEscrowFeedbackContract>()
+            .forEach { it.purgeTrackingForEscrow(escrowId) }
     }
 
     suspend fun approveAndReleaseEscrowWithPgp(
@@ -1323,13 +1360,22 @@ class DltRepository(
                     val preservedArmored = existing?.buyerArmoredPublicKey.orEmpty()
                     val preservedPreimage = existing?.htlcPreimage?.ifBlank { mergedDomain.htlcPreimage }
                         ?: mergedDomain.htlcPreimage
+                    val isTrackingPurged = mergedDomain.status == EscrowStatus.RELEASED_SETTLED ||
+                        mergedDomain.trackingStatus == DltConsensusEngine.TRACKING_DELETED_STATUS
                     dao.upsertEscrow(
                         mergedDomain.copy(
                             buyerPgpPrivateKeyBase64 = preservedPriv,
                             buyerArmoredPublicKey = preservedArmored,
-                            htlcPreimage = preservedPreimage
+                            htlcPreimage = preservedPreimage,
+                            trackingCarrier = if (isTrackingPurged) "" else mergedDomain.trackingCarrier,
+                            trackingNumber = if (isTrackingPurged) "" else mergedDomain.trackingNumber,
+                            trackingStatus = if (isTrackingPurged) DltConsensusEngine.TRACKING_DELETED_STATUS else mergedDomain.trackingStatus,
+                            deliveredAtMillis = if (isTrackingPurged) 0L else mergedDomain.deliveredAtMillis
                         ).toEntity()
                     )
+                    if (isTrackingPurged) {
+                        purgeEscrowTrackingRecords(escDto.id)
+                    }
                 }
             }
         }
@@ -1360,6 +1406,17 @@ class DltRepository(
             return@withLock null
         }
 
+        // P0-1: Enforce global key-image uniqueness before committing any round
+        val existingKeyImages = dao.getAllRecordsOnce()
+            .filter { it.blockIndex >= 0 && !it.keyImage.isNullOrBlank() }
+            .mapNotNull { it.keyImage }
+            .toMutableSet()
+        val dedupedBatch = records.filter { rec ->
+            val ki = rec.keyImage
+            if (ki.isNullOrBlank()) true else existingKeyImages.add(ki)
+        }
+        if (dedupedBatch.isEmpty()) return@withLock null
+
         val lastBlock = dao.getBlocksAscOnce().maxByOrNull { it.index } ?: return@withLock null
         val proposer = if (signer.isOnline) signer else onlineNodes.first()
         val peerGossip = onlineNodes.firstOrNull { it.id != proposer.id } ?: proposer
@@ -1371,11 +1428,11 @@ class DltRepository(
             nextIndex = lastBlock.index + 1,
             previousHash = lastBlock.blockHash,
             otherParentHash = otherParentHash,
-            pendingRecords = records,
+            pendingRecords = dedupedBatch,
             proposer = proposer,
             allNodes = nodes
         ).getOrNull() ?: run {
-            dao.insertRecords(records.map { it.toEntity() })
+            dao.insertRecords(dedupedBatch.map { it.toEntity() })
             return@withLock null
         }
 

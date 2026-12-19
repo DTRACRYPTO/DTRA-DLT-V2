@@ -2,8 +2,11 @@ package com.example.dlt
 
 import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.MerkleTree
+import com.example.crypto.MoneroParityGate
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
+import com.example.crypto.RingType
+import com.example.crypto.TrackingCommitment
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -200,12 +203,12 @@ object DltConsensusEngine {
         return createSignedRecord(
             recordType = RecordType.CONTRACT_LAUNCH,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "Deploy Encrypted Contract: $contractName ($contractAddress)",
-            payload = "contract=$contractName;addr=$contractAddress;purpose=$purpose;pqc=NIST_ML_DSA;encrypted=true;cipher=ML-KEM-768+AES-256-GCM;usable_encrypted=true;security=HOMOMORPHIC_BLIND_EVAL;copyright=$COPYRIGHT_SAFETH_MINISTRIES",
+            subject = "Deploy v2.1.0 Contract: $contractName ($contractAddress)",
+            payload = "contract=$contractName;addr=$contractAddress;version=2.1.0;purpose=$purpose;pqc=NIST_ML_DSA;nullifier=canonical_per_coin;ring_sep=SPEND_ATTESTATION;buckets=LIVE_MLLWE_TESTNET;tracking=SHA3_SALTED_KEM;transport=ONION_DANDELION_V2;encrypted=true;cipher=ML-KEM-768+AES-256-GCM;usable_encrypted=true;copyright=$COPYRIGHT_SAFETH_MINISTRIES",
             rowCount = 1,
             dataBytes = 256L,
             contributionCredits = 0L,
-            sanitizedColumns = "contract_name, address, purpose, pqc_cipher, encrypted_execution, copyright",
+            sanitizedColumns = "contract_name, address, version, purpose, privacy_spec, pqc_cipher, copyright",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -390,17 +393,21 @@ object DltConsensusEngine {
         trackingNumber: String,
         trackingStatus: String,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        saltHex: String = TrackingCommitment.generateSaltHex(),
+        trackingHashSha3: String = TrackingCommitment.commitSha3(trackingNumber, saltHex)
     ): LedgerRecord {
+        val hashPrefix = trackingHashSha3.take(16)
+        // P2-8: Plaintext trackingNumber NEVER enters ledger subject or payload.
         return createSignedRecord(
             recordType = RecordType.ESCROW_TRACKING,
             dataSource = DataSourcePlatform.SYSTEM,
-            subject = "Tracking $trackingStatus: $itemTitle ($carrier #$trackingNumber)",
-            payload = "escrow=$escrowId;carrier=$carrier;tracking=$trackingNumber;status=$trackingStatus;hold=AWAITING_POSITIVE_FEEDBACK",
+            subject = "Tracking $trackingStatus: $itemTitle ($carrier commitment:$hashPrefix…)",
+            payload = "escrow=$escrowId;carrier=$carrier;tracking_hash=$trackingHashSha3;status=$trackingStatus;hold=AWAITING_POSITIVE_FEEDBACK",
             rowCount = 1,
             dataBytes = 160L,
             contributionCredits = 0L,
-            sanitizedColumns = "escrow_id, carrier, tracking_number, status",
+            sanitizedColumns = "escrow_id, carrier, tracking_hash_sha3, status",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis
@@ -446,7 +453,7 @@ object DltConsensusEngine {
             recordType = RecordType.ESCROW_RELEASE,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Feedback + PGP Release: $itemTitle (${formatSafeth(microSafethAmount)})",
-            payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3" +
+            payload = "escrow=$escrowId;action=RELEASE;buyer_pgp=$buyerPgpKeyId;preimage=$htlcPreimage;pgp_sha3=$armoredApprovalSha3;tracking=$TRACKING_DELETED_STATUS" +
                 DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
             rowCount = 1,
             dataBytes = 192L,
@@ -497,13 +504,18 @@ object DltConsensusEngine {
         memo: String = "",
         recipientKemPublicKeyBase64: String? = null,
         recipientHint: String = "",
-        spendNonce: String = "utxo_${record.id}"
+        @Suppress("UNUSED_PARAMETER")
+        spendNonce: String = "",
+        ringType: RingType = RingType.ATTESTATION,
+        denominationBucket: Long = 1L
     ): LedgerRecord {
-        val ring = DagRingSignatureEngine.selectDagDecoyRing(
+        val eligiblePoolCount = MoneroParityGate.countLedgerSpendOutputs(blocks)
+        val ring = DagRingSignatureEngine.selectAttestationDecoyRing(
             signerMember = signerMember,
             blocks = blocks,
             validators = validators,
-            peerRingKeys = peerRingKeys
+            peerRingKeys = peerRingKeys,
+            targetRingSize = DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE
         )
         val proof = DagRingSignatureEngine.signDagRing(
             signerKeyPair = signerKeyPair,
@@ -512,12 +524,14 @@ object DltConsensusEngine {
             dagSelfParentHash = dagSelfParentHash,
             dagOtherParentHash = dagOtherParentHash,
             consensusRound = consensusRound,
-            spendNonce = spendNonce,
             amountDisplay = amountDisplay,
             symbol = symbol,
             memo = memo,
             recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
-            recipientHint = recipientHint
+            recipientHint = recipientHint,
+            ringType = ringType,
+            denominationBucket = denominationBucket,
+            eligiblePoolCount = eligiblePoolCount
         )
         return record.copy(
             isPrivate = true,
@@ -526,13 +540,37 @@ object DltConsensusEngine {
         )
     }
 
-    fun verifyRecord(record: LedgerRecord, nodesById: Map<String, ValidatorNode>): Pair<Boolean, String?> {
+    const val TRACKING_DELETED_STATUS = "DELETED_ON_POSITIVE_FEEDBACK"
+
+    fun extractEscrowIdFromPayload(payload: String): String? =
+        Regex("(?:^|;)escrow=([^;]+)").find(payload)?.groupValues?.getOrNull(1)
+
+    fun isPurgedTrackingRecord(record: LedgerRecord): Boolean =
+        record.recordType == RecordType.ESCROW_TRACKING &&
+            record.payload.contains("status=$TRACKING_DELETED_STATUS") &&
+            record.payload.contains("carrier=;") &&
+            record.payload.contains("tracking_hash=;") &&
+            record.encryptedPayload == null
+
+    fun verifyRecord(
+        record: LedgerRecord,
+        nodesById: Map<String, ValidatorNode>,
+        releasedEscrowIds: Set<String> = emptySet()
+    ): Pair<Boolean, String?> {
+        val signer = nodesById[record.signerNodeId]
+            ?: return false to "Unknown signer node ${record.signerNodeId}"
+        if (isPurgedTrackingRecord(record)) {
+            val escrowId = extractEscrowIdFromPayload(record.payload)
+            return if (!escrowId.isNullOrBlank() && escrowId in releasedEscrowIds) {
+                true to null
+            } else {
+                false to "Tracking record purged without a valid signed ESCROW_RELEASE attestation"
+            }
+        }
         val recomputedSha3 = QuantumCryptoEngine.sha3_256Hex(record.payload)
         if (recomputedSha3 != record.payloadSha3) {
             return false to "Payload SHA3-256 mismatch (expected ${record.payloadSha3.take(12)}..., got ${recomputedSha3.take(12)}...)"
         }
-        val signer = nodesById[record.signerNodeId]
-            ?: return false to "Unknown signer node ${record.signerNodeId}"
         val msg = canonicalRecordMessage(
             id = record.id,
             recordType = record.recordType,
@@ -685,6 +723,15 @@ object DltConsensusEngine {
         var totalRingProofs = 0
         var validRingProofs = 0
 
+        // Collect escrow IDs backed by a valid PQC-signed ESCROW_RELEASE record so authorized
+        // post-feedback tracking deletions stay auditable without weakening tamper detection.
+        val releasedEscrowIds = sorted
+            .flatMap { it.records }
+            .filter { it.recordType == RecordType.ESCROW_RELEASE }
+            .filter { verifyRecord(it, nodesById).first }
+            .mapNotNull { extractEscrowIdFromPayload(it.payload) }
+            .toSet()
+
         for (i in sorted.indices) {
             val block = sorted[i]
             val expectedPrev = if (i == 0) "0".repeat(64) else sorted[i - 1].blockHash
@@ -709,7 +756,7 @@ object DltConsensusEngine {
             var blockRingCount = 0
             var blockValidRingCount = 0
             for (rec in block.records) {
-                val (ok, reason) = verifyRecord(rec, nodesById)
+                val (ok, reason) = verifyRecord(rec, nodesById, releasedEscrowIds)
                 if (!rec.dagRingProofJson.isNullOrBlank()) {
                     blockRingCount++
                     totalRingProofs++

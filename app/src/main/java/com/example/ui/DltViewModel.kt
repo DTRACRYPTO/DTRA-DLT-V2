@@ -107,6 +107,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             cloudWalletAddress = activeIdentityFlow.value.mainWalletAddress,
             userPgpKey = activeIdentityFlow.value.toPgpStyleKeyPair(),
             isPrivacyDefaultOn = privacyPrefs.getBoolean(KEY_PRIVACY_DEFAULT_ON, true),
+            storageSecurityLabel = identityManager.storageSecurityLabel,
+            isHardwareKeystoreBacked = identityManager.isHardwareKeystoreBacked,
+            viewKeyDelegationEnabled = activeIdentityFlow.value.viewKeyDelegationEnabled,
             availableProfiles = availableProfilesFlow.value,
             contractState = contractEngine.currentState(),
             purchaseOrderId = TokenPurchaseManager.generateOrderId(),
@@ -356,6 +359,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         userEmail = identity.emailAlias,
                         cloudWalletAddress = identity.mainWalletAddress,
                         userPgpKey = identity.toPgpStyleKeyPair(),
+                        storageSecurityLabel = identityManager.storageSecurityLabel,
+                        isHardwareKeystoreBacked = identityManager.isHardwareKeystoreBacked,
+                        viewKeyDelegationEnabled = identity.viewKeyDelegationEnabled,
                         availableProfiles = availableProfilesFlow.value,
                         knownWalletAddresses = latestKnown,
                         validators = validators,
@@ -1243,7 +1249,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess { (settled, _) ->
                 triggerDandelionBroadcast()
                 val msg = if (isPositive) {
-                    "Positive feedback ($stars★) + PGP release settled ${formatSafeth(settled.amountMicroSafeth)}!"
+                    "Positive feedback ($stars★) + PGP release settled ${formatSafeth(settled.amountMicroSafeth)} — all tracking data deleted!"
                 } else {
                     "Negative feedback recorded — Escrow held in Disputed state."
                 }
@@ -1364,6 +1370,47 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 val msg = err.message ?: "Contract deploy failed"
                 _uiState.update { it.copy(isBusy = false, contractDeployMessage = msg, contractDeployIsError = true, statusMessage = msg) }
+            }
+        }
+    }
+
+    fun resetAndRedeploySmartContracts() {
+        val state = _uiState.value
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    contractDeployMessage = "Resetting contract caches & redeploying 5/5 v2.1.0 smart contracts…",
+                    contractDeployIsError = false
+                )
+            }
+            repository.launchSmartContractsSuite(caller.id).onSuccess { round ->
+                val updated = withContext(Dispatchers.Default) {
+                    contractEngine.resetAndRedeployAllContracts(caller, round.consensusRound)
+                }
+                triggerDandelionBroadcast()
+                val okMsg = "Reset runtime caches & redeployed 5/5 v2.1.0 contracts on Round #${round.consensusRound}."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractState = updated,
+                        statusMessage = okMsg,
+                        contractDeployMessage = okMsg,
+                        contractDeployIsError = false
+                    )
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "Contract reset & redeploy failed"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true,
+                        statusMessage = msg
+                    )
+                }
             }
         }
     }
