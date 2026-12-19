@@ -67,14 +67,35 @@ test("User wallets and escrow_secrets enforce strict single-owner PII & private 
       pgpPublicKeyBase64: "QUxJQ0VfUFVCX0tFWQ==",
       pgpPrivateKeyBase64: "QUxJQ0VfUFJJVl9LRVk=",
       armoredPublicKey: "-----BEGIN DTRA PGP PUBLIC KEY BLOCK-----\nALICE\n-----END DTRA PGP PUBLIC KEY BLOCK-----",
+      knownAddresses: ["dtra-pq1alice8842f19a"],
       createdAt: ts,
       updatedAt: ts,
+    })
+  );
+
+  // Alice can append rotated addresses to knownAddresses; invalid type or >200 fails
+  await assertSucceeds(
+    aliceDb.collection("user_wallets").doc(ALICE_UID).update({
+      knownAddresses: ["dtra-pq1alice8842f19a", "dtra-pq1cee9dd9738c24186"],
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("user_wallets").doc(ALICE_UID).update({
+      knownAddresses: "not-a-list",
+      updatedAt: pastDate(500),
     })
   );
 
   // Bob cannot read or write Alice's wallet
   await assertFails(bobDb.collection("user_wallets").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("user_wallets").doc(ALICE_UID).update({ displayName: "Hacked" }));
+  await assertFails(
+    bobDb.collection("user_wallets").doc(ALICE_UID).update({
+      knownAddresses: ["dtra-pq1hacker000000000"],
+      updatedAt: pastDate(500),
+    })
+  );
 
   // Alice can store private HTLC preimage secret; Bob cannot read it
   await assertSucceeds(

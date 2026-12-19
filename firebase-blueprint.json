@@ -12,6 +12,7 @@
         "pgpPublicKeyBase64": { "type": "string", "description": "ML-DSA-65 public key Base64." },
         "pgpPrivateKeyBase64": { "type": "string", "description": "Owner-private ML-DSA-65 signing key Base64." },
         "armoredPublicKey": { "type": "string", "description": "ASCII-armored PGP public key block." },
+        "knownAddresses": { "type": "array", "description": "All historical and rotated dtra-pq1 addresses owned by this user." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },

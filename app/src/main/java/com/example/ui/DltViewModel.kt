@@ -62,6 +62,7 @@ import com.example.dlt.TreasuryDistributionItem
 import com.example.dlt.TreasuryPurchaseConfig
 import com.example.dlt.TreasurySendValidationResult
 import com.example.dlt.ValidatorNode
+import com.example.dlt.WalletDagActivityItem
 import com.example.dlt.formatSafeth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -128,7 +129,8 @@ data class DltUiState(
     val localPrivateDirectReserveCount: Int = 0,
     val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
     val peerWallets: List<PeerWalletSummary> = emptyList(),
-    val activeDepositAlert: DepositAlert? = null
+    val activeDepositAlert: DepositAlert? = null,
+    val walletDagActivity: List<WalletDagActivityItem> = emptyList()
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -375,6 +377,8 @@ class DltViewModel(
     private val knownWalletAddressesFlow: MutableStateFlow<Set<String>> by lazy {
         MutableStateFlow(loadAndEnsureKnownAddresses())
     }
+    @Volatile
+    private var lastSyncedCloudAddresses: Set<String> = emptySet()
 
     private val _uiState = MutableStateFlow(
         DltUiState(
@@ -506,15 +510,44 @@ class DltViewModel(
                 val buyerPkgs = withContext(Dispatchers.Default) {
                     DltConsensusEngine.buildBuyerPackages(blocks)
                 }
-                val cloudAddr = (wallet as? CloudUserWallet)?.walletAddress.orEmpty().trim()
+                val cloudWallet = wallet as? CloudUserWallet
+                val cloudAddr = cloudWallet?.walletAddress.orEmpty().trim()
                 val persistedMainAddr = walletAddrPrefs.getString(KEY_MAIN_ADDRESS, "").orEmpty().trim()
                 val effectiveMainAddr = cloudAddr.ifBlank { persistedMainAddr }
                 if (cloudAddr.isNotBlank() && cloudAddr != persistedMainAddr) {
                     walletAddrPrefs.edit().putString(KEY_MAIN_ADDRESS, cloudAddr).apply()
-                    rememberKnownAddresses(cloudAddr)
                 }
+                val myOwnedNodeIds = validators
+                    .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
+                    .map { it.id }
+                    .toSet()
+
+                val harvestedAddresses = harvestOwnedAddresses(
+                    cloudWallet = cloudWallet,
+                    effectiveMainAddr = effectiveMainAddr,
+                    blocks = blocks,
+                    myOwnedNodeIds = myOwnedNodeIds,
+                    peerWallets = _uiState.value.peerWallets
+                )
+                rememberKnownAddresses(*harvestedAddresses.toTypedArray())
+
                 val currentActiveRand = activeRandomAddressFlow.value
                 val latestKnownAddrs = knownWalletAddressesFlow.value
+                if (cloudWallet != null) {
+                    val remoteKnown = cloudWallet.knownAddresses
+                        .map { it.trim().lowercase(Locale.US) }
+                        .filter { it.isNotEmpty() }
+                        .toSet()
+                    val fullKnown = (latestKnownAddrs + effectiveMainAddr.trim().lowercase(Locale.US) + currentActiveRand.trim().lowercase(Locale.US))
+                        .filter { it.startsWith("dtra-pq1") }
+                        .toSet()
+                    if (!fullKnown.all { it in remoteKnown } && fullKnown != lastSyncedCloudAddresses) {
+                        lastSyncedCloudAddresses = fullKnown
+                        viewModelScope.launch {
+                            cloudRepository.syncKnownWalletAddresses(fullKnown)
+                        }
+                    }
+                }
 
                 val adminWalletAddresses = collectAdminWalletAddresses(
                     validators = validators,
@@ -538,20 +571,25 @@ class DltViewModel(
                 val receivedBalances = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveReceivedTokenBalances(blocks, walletTargets)
                 }
+                val isAdminUser = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+                val walletActivity = withContext(Dispatchers.Default) {
+                    DtraTokenRegistry.deriveWalletDagActivity(
+                        blocks = blocks,
+                        walletAddresses = walletTargets,
+                        ownedNodeIds = myOwnedNodeIds,
+                        isAdmin = isAdminUser
+                    )
+                }
                 contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
                 val normalizedTargets = walletTargets.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
-                val myOwnedNodeIds = validators
-                    .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
-                    .map { it.id }
-                    .toSet()
                 val newlyArrivedAlert = if (effectiveMainAddr.isNotBlank()) {
                     detectAndPersistNewDeposits(
                         blocks = blocks,
                         normalizedTargets = normalizedTargets,
                         myNodeIds = myOwnedNodeIds,
-                        isAdmin = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+                        isAdmin = isAdminUser
                     )
                 } else {
                     null
@@ -568,7 +606,7 @@ class DltViewModel(
                         isInitializing = false,
                         cloudWalletAddress = effectiveMainAddr.ifBlank { curr.cloudWalletAddress },
                         knownWalletAddresses = latestKnownAddrs,
-                        userPgpKey = (wallet as? CloudUserWallet)?.pgpKey ?: curr.userPgpKey,
+                        userPgpKey = cloudWallet?.pgpKey ?: curr.userPgpKey,
                         validators = validators,
                         blocks = blocks,
                         pendingRecords = emptyList(),
@@ -579,6 +617,7 @@ class DltViewModel(
                         nativeTokenStates = tokenStates,
                         recentTreasurySends = treasurySends,
                         receivedTokenBalances = receivedBalances,
+                        walletDagActivity = walletActivity,
                         activeDepositAlert = newlyArrivedAlert ?: curr.activeDepositAlert,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
@@ -751,15 +790,21 @@ class DltViewModel(
 
         // Route launched native token sends from the Admin Control Wallet treasury so the
         // admin can distribute ANY amount of minted SFT (21M), DTRA (10M), or SAFETH Cash (3.14B+).
-        if (state.isTokenAdmin && !isPrivate) {
-            val wholeAmount = DtraTokenRegistry.parsePositiveWholeAmount(cleanedNumberText)
-            if (tokenState?.isLaunched == true && wholeAmount != null) {
+        val wholeAmountNormalized = DtraTokenRegistry.parseWholeOrZeroDecimalAmount(cleanedNumberText)
+        if (state.isTokenAdmin) {
+            if (tokenState?.isLaunched == true && wholeAmountNormalized != null) {
+                val effectiveMemo = if (isPrivate) {
+                    "[ZK-Shielded] ${memo.ifBlank { "Private $symbol distribution" }}"
+                } else {
+                    memo.ifBlank { "Direct $symbol distribution" }
+                }
                 sendFromAdminTreasuryControlWallet(
                     symbol = symbol,
-                    rawAmountText = wholeAmount.toString(),
+                    rawAmountText = wholeAmountNormalized.toString(),
                     recipientAddress = cleanRecipient,
-                    paymentRef = "Wallet Send ($selectedTokenName)",
-                    memo = memo.ifBlank { "Direct $symbol distribution" }
+                    paymentRef = if (isPrivate) "ZK Wallet Send ($selectedTokenName)" else "Wallet Send ($selectedTokenName)",
+                    memo = effectiveMemo,
+                    executeZkPrivacy = isPrivate
                 )
                 return
             }
@@ -775,31 +820,36 @@ class DltViewModel(
         }
 
         // Route non-admin whole-unit transfers of received SFT, DTRA, or SAFETH Cash
-        // over the shared DAG as signed peer-to-peer TOKEN_TRANSFER records.
-        if (!state.isTokenAdmin && !isPrivate) {
-            val wholeAmount = DtraTokenRegistry.parsePositiveWholeAmount(cleanedNumberText)
+        // over the shared DAG as signed peer-to-peer TOKEN_TRANSFER records (including when ZK-shielded).
+        if (!state.isTokenAdmin) {
             val receivedForSymbol = state.receivedTokenBalances[symbol] ?: java.math.BigInteger.ZERO
             val shouldRoutePeerToken = symbol != DtraTokenRegistry.SAFETH_CASH.symbol ||
-                (wholeAmount != null && receivedForSymbol >= wholeAmount)
+                (wholeAmountNormalized != null && receivedForSymbol >= wholeAmountNormalized)
             if (shouldRoutePeerToken) {
-                if (wholeAmount == null) {
+                if (wholeAmountNormalized == null) {
                     val msg = "Enter a whole number amount (1 or more) to send from your ${DtraTokenRegistry.formatWholeUnits(receivedForSymbol)} $symbol balance."
                     _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
                     return
                 }
+                val effectiveMemo = if (isPrivate) {
+                    "[ZK-Shielded] ${memo.ifBlank { "Private P2P $symbol transfer" }}"
+                } else {
+                    memo.ifBlank { "Peer-to-peer $symbol transfer" }
+                }
                 sendPeerTokens(
                     symbol = symbol,
-                    rawAmountText = wholeAmount.toString(),
+                    rawAmountText = wholeAmountNormalized.toString(),
                     recipientAddress = cleanRecipient,
-                    memo = memo.ifBlank { "Peer-to-peer $symbol transfer" }
+                    memo = effectiveMemo,
+                    executeZkPrivacy = isPrivate
                 )
                 return
             }
         }
 
         val parsedAmount = cleanedNumberText.toDoubleOrNull()
-        if (cleanRecipient.isBlank() || parsedAmount == null || parsedAmount <= 0.0) {
-            val msg = "Enter a valid recipient address and $symbol amount."
+        if (!DtraTransactionPolicy.isValidDtraAddress(cleanRecipient) || parsedAmount == null || parsedAmount <= 0.0) {
+            val msg = "Enter a valid recipient DTRA address (dtra-pq1...) and $symbol amount."
             _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
             return
         }
@@ -829,82 +879,53 @@ class DltViewModel(
             return
         }
         val txAddr = state.activeRandomDtraAddress
+        val effectiveMemo = if (isPrivate) {
+            "[ZK-Shielded] ${memo.ifBlank { "Private SAFETH transfer" }}"
+        } else {
+            memo.ifBlank { "Instant SAFETH micropayment" }
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
             val t0 = System.nanoTime()
-            if (isPrivate) {
+            val result = cloudRepository.submitAndSettleMicropaymentInstant(
+                recipientAddress = cleanRecipient,
+                microSafethAmount = microAmount,
+                memo = effectiveMemo,
+                localValidators = localNodes,
+                signerNodeId = signerNode.id,
+                txAddress = txAddr
+            )
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            result.onSuccess { (record, sealedBlock) ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
-                        kind = ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT,
+                        kind = if (isPrivate) ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT else ContractCallKind.WALLET_TOKEN_TRANSFER,
                         caller = signerNode,
-                        samplePayloadSha3 = QuantumCryptoEngine.sha3_256Hex("ZK_XFER|$txAddr|$microAmount|$recipientAddress")
+                        samplePayloadSha3 = record.payloadSha3
                     )
                 }
-                val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-                val sentToReserve = DtraTransactionPolicy.isTeamReserveAddress(cleanRecipient)
-                val okMsg = if (sentToReserve) {
-                    "ZK private transfer of ${formatSafeth(microAmount)} added to Safeth Team Reserve • ${DtraTransactionPolicy.TEAM_FEE_LABEL} auto-fee recorded (${"%.1f".format(elapsedMs)} ms)."
-                } else {
-                    "ZK private transfer of ${formatSafeth(microAmount)} from ${txAddr.take(16)}… routed via DtraZkPrivacyV1 • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
-                }
-                _uiState.update { curr ->
-                    val newPrivateCount = curr.localPrivateTxCount + 1
-                    val newPrivateUnits = curr.localPrivateFeeTenThousandths + DtraTransactionPolicy.TEAM_FEE_TEN_THOUSANDTHS
-                    val newDirectUnits = curr.localPrivateDirectReserveUnits + if (sentToReserve) microAmount * 10L else 0L
-                    val newDirectCount = curr.localPrivateDirectReserveCount + if (sentToReserve) 1 else 0
-                    curr.copy(
+                val modeLabel = if (isPrivate) "ZK-shielded transfer" else "Sent"
+                val okMsg = "$modeLabel ${formatSafeth(microAmount)} to ${cleanRecipient.take(18)}… on DAG Round #${sealedBlock.consensusRound} • ${DtraTransactionPolicy.TEAM_FEE_LABEL} team reserve (${"%.1f".format(elapsedMs)} ms)."
+                _uiState.update {
+                    it.copy(
                         isBusy = false,
                         contractState = updatedContract,
-                        localPrivateTxCount = newPrivateCount,
-                        localPrivateFeeTenThousandths = newPrivateUnits,
-                        localPrivateDirectReserveUnits = newDirectUnits,
-                        localPrivateDirectReserveCount = newDirectCount,
-                        teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
-                            blocks = curr.blocks,
-                            pendingRecords = curr.pendingRecords,
-                            localPrivateFeeUnits = newPrivateUnits,
-                            localPrivateTxCount = newPrivateCount,
-                            localDirectSafethUnits = newDirectUnits,
-                            localDirectDepositCount = newDirectCount
-                        ),
-                        activeRandomDtraAddress = rotateAndPersistRandomAddress(curr.activeRandomDtraAddress),
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
                         knownWalletAddresses = knownWalletAddressesFlow.value,
                         statusMessage = okMsg,
                         walletSendMessage = okMsg,
                         walletSendIsError = false
                     )
                 }
-            } else {
-                val result = cloudRepository.submitAndSettleMicropaymentInstant(
-                    recipientAddress = recipientAddress,
-                    microSafethAmount = microAmount,
-                    memo = memo.ifBlank { "Instant SAFETH micropayment" },
-                    localValidators = localNodes,
-                    signerNodeId = signerNode.id,
-                    txAddress = txAddr
-                )
-                val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
-                result.onSuccess { (record, sealedBlock) ->
-                    val updatedContract = withContext(Dispatchers.Default) {
-                        contractEngine.executeContractCall(
-                            kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
-                            caller = signerNode,
-                            samplePayloadSha3 = record.payloadSha3
-                        )
-                    }
-                    _uiState.update {
-                        it.copy(
-                            isBusy = false,
-                            contractState = updatedContract,
-                            activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
-                            knownWalletAddresses = knownWalletAddressesFlow.value,
-                            statusMessage = "Sent ${formatSafeth(microAmount)} via DtraWalletVaultV1 (Round #${sealedBlock.consensusRound}) • ${DtraTransactionPolicy.TEAM_FEE_LABEL} set aside for team (${"%.1f".format(elapsedMs)} ms)."
-                        )
-                    }
-                }.onFailure { err ->
-                    _uiState.update {
-                        it.copy(isBusy = false, statusMessage = extractFriendlyFirestoreMessage(err))
-                    }
+            }.onFailure { err ->
+                val errMsg = "Send failed: ${extractFriendlyFirestoreMessage(err)}"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = errMsg,
+                        walletSendMessage = errMsg,
+                        walletSendIsError = true
+                    )
                 }
             }
         }
@@ -1759,6 +1780,45 @@ class DltViewModel(
         knownWalletAddressesFlow.value = updated
     }
 
+    private fun harvestOwnedAddresses(
+        cloudWallet: CloudUserWallet?,
+        effectiveMainAddr: String,
+        blocks: List<LedgerBlock>,
+        myOwnedNodeIds: Set<String>,
+        peerWallets: List<PeerWalletSummary>
+    ): Set<String> = buildSet {
+        if (effectiveMainAddr.isNotBlank()) add(effectiveMainAddr.trim().lowercase(Locale.US))
+        cloudWallet?.knownAddresses?.forEach { addr ->
+            val clean = addr.trim().lowercase(Locale.US)
+            if (clean.startsWith("dtra-pq1")) add(clean)
+        }
+        peerWallets.find { it.userId == currentUid }?.walletAddress
+            ?.trim()
+            ?.lowercase(Locale.US)
+            ?.takeIf { it.startsWith("dtra-pq1") }
+            ?.let(::add)
+
+        if (myOwnedNodeIds.isNotEmpty()) {
+            for (block in blocks) {
+                for (rec in block.records) {
+                    if (rec.isTampered || rec.signerNodeId !in myOwnedNodeIds) continue
+                    DtraTransactionPolicy.parseTxAddress(rec)
+                        ?.trim()
+                        ?.lowercase(Locale.US)
+                        ?.takeIf { it.startsWith("dtra-pq1") }
+                        ?.let(::add)
+                    if (rec.recordType == RecordType.TOKEN_TRANSFER) {
+                        DtraTokenRegistry.parsePayloadField(rec.payload, "from")
+                            ?.trim()
+                            ?.lowercase(Locale.US)
+                            ?.takeIf { it.startsWith("dtra-pq1") }
+                            ?.let(::add)
+                    }
+                }
+            }
+        }
+    }
+
     private fun rotateAndPersistRandomAddress(
         currentActive: String = activeRandomAddressFlow.value
     ): String {
@@ -1774,6 +1834,12 @@ class DltViewModel(
             .apply()
         activeRandomAddressFlow.value = next
         knownWalletAddressesFlow.value = updatedSet
+        if (updatedSet != lastSyncedCloudAddresses) {
+            lastSyncedCloudAddresses = updatedSet
+            viewModelScope.launch {
+                cloudRepository.syncKnownWalletAddresses(updatedSet)
+            }
+        }
         return next
     }
 
@@ -1908,7 +1974,8 @@ class DltViewModel(
                 .putBoolean("baseline_initialized", true)
                 .putStringSet("seen_deposit_ids", storedIds)
                 .apply()
-            return null
+            val recentCutoffMs = System.currentTimeMillis() - 10 * 60_000L
+            return matchingAlerts.lastOrNull { it.timestampMillis >= recentCutoffMs }
         }
 
         if (matchingAlerts.isEmpty()) return null
@@ -2018,7 +2085,8 @@ class DltViewModel(
         rawAmountText: String,
         recipientAddress: String,
         paymentRef: String,
-        memo: String
+        memo: String,
+        executeZkPrivacy: Boolean = false
     ) {
         val state = _uiState.value
         val adminWalletAddresses = collectAdminWalletAddresses(
@@ -2071,14 +2139,15 @@ class DltViewModel(
             res.onSuccess { round ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
-                        kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
+                        kind = if (executeZkPrivacy) ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT else ContractCallKind.WALLET_TOKEN_TRANSFER,
                         caller = caller,
                         samplePayloadSha3 = round.blockHash
                     )
                 }
                 val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
                 val remainStr = DtraTokenRegistry.formatWholeUnits(allowed.remainingTreasuryBalance)
-                val okMsg = "Sent $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
+                val prefix = if (executeZkPrivacy) "ZK-shielded send:" else "Sent"
+                val okMsg = "$prefix $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -2108,12 +2177,24 @@ class DltViewModel(
         symbol: String,
         rawAmountText: String,
         recipientAddress: String,
-        memo: String
+        memo: String,
+        executeZkPrivacy: Boolean = false
     ) {
         val state = _uiState.value
         val permanentAddr = state.walletAddress
-        val requestedWhole = DtraTokenRegistry.parsePositiveWholeAmount(rawAmountText)
+        val requestedWhole = DtraTokenRegistry.parseWholeOrZeroDecimalAmount(rawAmountText)
         val cleanSymbol = symbol.trim().uppercase(Locale.US)
+        val spec = DtraTokenRegistry.findBySymbol(cleanSymbol) ?: run {
+            val msg = "Unknown token symbol '$symbol'."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
+        val cleanRecipient = recipientAddress.trim()
+        if (!DtraTransactionPolicy.isValidDtraAddress(cleanRecipient)) {
+            val msg = "Enter a valid recipient DTRA address starting with dtra-pq1..."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
         val candidateAddresses = buildList {
             if (permanentAddr.isNotBlank()) add(permanentAddr)
             if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
@@ -2123,52 +2204,70 @@ class DltViewModel(
             .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase(Locale.US) }
 
+        if (candidateAddresses.any { it.equals(cleanRecipient, ignoreCase = true) }) {
+            val msg = "Cannot send to your own wallet address."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
+        if (requestedWhole == null) {
+            val msg = "Enter a positive whole number amount to send."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
+        }
+
         val addressBalances = candidateAddresses.map { addr ->
             val bal = DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[cleanSymbol]
                 ?: BigInteger.ZERO
             addr to bal
-        }
+        }.filter { it.second > BigInteger.ZERO }
+
         val totalAvailable = DtraTokenRegistry.deriveReceivedTokenBalances(
             state.blocks,
             candidateAddresses.toSet()
         )[cleanSymbol] ?: BigInteger.ZERO
 
-        val chosenFromAddress = if (requestedWhole != null) {
-            addressBalances.firstOrNull { (_, bal) -> bal >= requestedWhole }?.first
-                ?: addressBalances.maxByOrNull { it.second }?.first
-                ?: permanentAddr
-        } else {
-            addressBalances.maxByOrNull { it.second }?.first ?: permanentAddr
+        if (requestedWhole > totalAvailable || addressBalances.isEmpty()) {
+            val msg = "Insufficient ${spec.symbol} balance (${DtraTokenRegistry.formatWholeUnits(totalAvailable)} available)."
+            _uiState.update { it.copy(statusMessage = msg, walletSendMessage = msg, walletSendIsError = true) }
+            return
         }
 
-        val effectiveBalances = DtraTokenRegistry.deriveReceivedTokenBalances(
-            state.blocks,
-            setOf(chosenFromAddress)
-        )
+        // Prefer single source if one address holds enough; otherwise assemble multi-source legs in one DAG round.
+        val singleSource = addressBalances.firstOrNull { (_, bal) -> bal >= requestedWhole }
+        val transferLegs: List<Pair<String, BigInteger>> = if (singleSource != null) {
+            listOf(singleSource.first to requestedWhole)
+        } else {
+            val legs = mutableListOf<Pair<String, BigInteger>>()
+            var remainingToCover: BigInteger = requestedWhole
+            for ((addr, bal) in addressBalances.sortedByDescending { it.second }) {
+                if (remainingToCover <= BigInteger.ZERO) break
+                val takeAmt = bal.min(remainingToCover)
+                if (takeAmt > BigInteger.ZERO) {
+                    legs.add(addr to takeAmt)
+                    remainingToCover = remainingToCover.subtract(takeAmt)
+                }
+            }
+            legs
+        }
+
+        val primaryFrom = transferLegs.firstOrNull()?.first ?: permanentAddr
         val validation = DtraTokenRegistry.validatePeerTokenTransferRequest(
             symbol = cleanSymbol,
-            rawAmountText = rawAmountText,
-            fromAddress = chosenFromAddress,
-            recipientAddress = recipientAddress,
-            ownedBalances = effectiveBalances
+            rawAmountText = transferLegs.firstOrNull()?.second?.toString() ?: requestedWhole.toString(),
+            fromAddress = primaryFrom,
+            recipientAddress = cleanRecipient,
+            ownedBalances = mapOf(cleanSymbol to (transferLegs.firstOrNull()?.second ?: BigInteger.ZERO))
         )
         if (validation is PeerTokenSendValidationResult.Rejected) {
-            val maxSingleBal = addressBalances.maxOfOrNull { it.second } ?: BigInteger.ZERO
-            val splitNotice = if (requestedWhole != null && totalAvailable >= requestedWhole && maxSingleBal < requestedWhole) {
-                "Your $cleanSymbol balance is split across multiple receiving tags (largest single tag holds ${DtraTokenRegistry.formatWholeUnits(maxSingleBal)} $cleanSymbol). Send up to ${DtraTokenRegistry.formatWholeUnits(maxSingleBal)} $cleanSymbol per transaction."
-            } else {
-                validation.reason
-            }
             _uiState.update {
                 it.copy(
-                    statusMessage = splitNotice,
-                    walletSendMessage = splitNotice,
+                    statusMessage = validation.reason,
+                    walletSendMessage = validation.reason,
                     walletSendIsError = true
                 )
             }
             return
         }
-        val allowed = validation as PeerTokenSendValidationResult.Allowed
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: run {
             val msg = "Local validator nodes are still syncing. Please wait a moment and try again."
@@ -2178,11 +2277,10 @@ class DltViewModel(
         val txAddr = state.activeRandomDtraAddress
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
-            val res = cloudRepository.sendPeerTokens(
-                spec = allowed.spec,
-                amount = allowed.amount,
-                fromAddress = allowed.fromAddress,
-                recipientAddress = allowed.recipientAddress,
+            val res = cloudRepository.sendPeerTokensMultiSource(
+                spec = spec,
+                transferLegs = transferLegs,
+                recipientAddress = cleanRecipient,
                 memo = memo,
                 localValidators = localNodes,
                 signerNodeId = caller.id,
@@ -2191,15 +2289,16 @@ class DltViewModel(
             res.onSuccess { round ->
                 val updatedContract = withContext(Dispatchers.Default) {
                     contractEngine.executeContractCall(
-                        kind = ContractCallKind.WALLET_TOKEN_TRANSFER,
+                        kind = if (executeZkPrivacy) ContractCallKind.CONFIDENTIAL_ZK_SETTLEMENT else ContractCallKind.WALLET_TOKEN_TRANSFER,
                         caller = caller,
                         samplePayloadSha3 = round.blockHash
                     )
                 }
-                val sentStr = DtraTokenRegistry.formatWholeUnits(allowed.amount)
-                val totalRemain = totalAvailable.subtract(allowed.amount).coerceAtLeast(BigInteger.ZERO)
+                val sentStr = DtraTokenRegistry.formatWholeUnits(requestedWhole)
+                val totalRemain = totalAvailable.subtract(requestedWhole).coerceAtLeast(BigInteger.ZERO)
                 val remainStr = DtraTokenRegistry.formatWholeUnits(totalRemain)
-                val okMsg = "Sent $sentStr ${allowed.spec.symbol} to ${allowed.recipientAddress.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${allowed.spec.symbol})."
+                val prefix = if (executeZkPrivacy) "ZK-shielded P2P send:" else "Sent"
+                val okMsg = "$prefix $sentStr ${spec.symbol} to ${cleanRecipient.take(18)}… (Round #${round.consensusRound} • Remaining: $remainStr ${spec.symbol})."
                 _uiState.update {
                     it.copy(
                         isBusy = false,

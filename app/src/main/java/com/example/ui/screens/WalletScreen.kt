@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -63,6 +64,7 @@ import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.TokenPurchaseOrder
+import com.example.dlt.WalletDagActivityItem
 import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
 import com.example.ui.components.AdminTreasuryControlCard
@@ -70,6 +72,7 @@ import com.example.ui.components.BuyTokensCard
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TokenomicsLaunchCard
+import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldContainer
@@ -93,7 +96,7 @@ fun WalletScreen(
 ) {
     val context = LocalContext.current
     var selectedToken by remember { mutableStateOf("SAFETH Cash") }
-    var recipient by remember { mutableStateOf("dtra-pq1buyer7739a40c") }
+    var recipient by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf(if (uiState.isTokenAdmin) "1000" else "0.050") }
     var memo by remember { mutableStateOf("Instant DLT transfer") }
     var isZeroKnowledgePrivate by remember { mutableStateOf(false) }
@@ -102,8 +105,8 @@ fun WalletScreen(
     val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken)
     val selectedLaunchedState = uiState.launchedTokenState(selectedSymbol)
     val peerWholeBal = uiState.receivedTokenBalances[selectedSymbol] ?: java.math.BigInteger.ZERO
-    val usingAdminTreasury = uiState.isTokenAdmin && !isZeroKnowledgePrivate && selectedLaunchedState?.isLaunched == true
-    val usingPeerTokenBalance = !uiState.isTokenAdmin && !isZeroKnowledgePrivate &&
+    val usingAdminTreasury = uiState.isTokenAdmin && selectedLaunchedState?.isLaunched == true
+    val usingPeerTokenBalance = !uiState.isTokenAdmin &&
         (selectedSymbol != DtraTokenRegistry.SAFETH_CASH.symbol || peerWholeBal > java.math.BigInteger.ZERO)
     val presets = when {
         usingAdminTreasury -> listOf("100", "1000", "10000", "100000", "1000000")
@@ -160,8 +163,7 @@ fun WalletScreen(
                                     text = uiState.walletAddress.ifBlank { "Syncing permanent address..." },
                                     style = MaterialTheme.typography.titleMedium,
                                     color = EmeraldVerified,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
                                     modifier = Modifier.testTag("receiving_wallet_address")
                                 )
                                 Text(
@@ -267,6 +269,8 @@ fun WalletScreen(
                                 text = when {
                                     uiState.isTokenAdmin && cashState?.isLaunched == true ->
                                         "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL"
+                                    cashUserBal > java.math.BigInteger.ZERO && (uiState.availableSafethTenThousandths % 10_000L) != 0L ->
+                                        "SAFETH: ${DtraTransactionPolicy.formatBigTenThousandths(java.math.BigInteger.valueOf(uiState.availableSafethTenThousandths))} BAL"
                                     cashUserBal > java.math.BigInteger.ZERO ->
                                         "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} BAL"
                                     else -> "SAFETH: ${uiState.availableSafethExactFormatted}"
@@ -412,8 +416,7 @@ fun WalletScreen(
                                                 text = peer.walletAddress,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = QuantumTeal,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                maxLines = 2
                                             )
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -451,6 +454,12 @@ fun WalletScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                WalletDagActivityCard(
+                    items = uiState.walletDagActivity
+                )
             }
 
             if (uiState.isTokenAdmin) {
@@ -691,6 +700,24 @@ fun WalletScreen(
                             }
                         }
 
+                        if (uiState.otherPeerWallets.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.otherPeerWallets.forEach { peer ->
+                                    FilterChip(
+                                        selected = recipient.equals(peer.walletAddress, ignoreCase = true),
+                                        onClick = { recipient = peer.walletAddress },
+                                        label = { Text("Node #${uiState.nodeNumberFor(peer.userId)}: ${peer.displayName.take(14)}") },
+                                        modifier = Modifier.testTag("wallet_peer_chip_${peer.userId.take(8)}")
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -757,7 +784,7 @@ fun WalletScreen(
                                             style = MaterialTheme.typography.titleSmall
                                         )
                                         Text(
-                                            text = if (isZeroKnowledgePrivate) "Hidden from public DAG ledger & observers (ML-KEM-768 encrypted locally)"
+                                            text = if (isZeroKnowledgePrivate) "Shielded ZK-memo settlement on shared DTRA DAG (arrives in receiver wallet)"
                                             else "Broadcast to shared public DLT network",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -820,6 +847,135 @@ fun WalletScreen(
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletDagActivityCard(
+    items: List<WalletDagActivityItem>,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.55f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("wallet_dag_activity_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SwapHoriz,
+                        contentDescription = "Wallet DAG Activity",
+                        tint = EmeraldVerified
+                    )
+                    Column {
+                        Text(
+                            text = "My Wallet DAG Activity",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Settled incoming & outgoing token transfers on DTRA-DLT",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                StatusPill(
+                    text = "${items.size} TX",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+            }
+
+            if (items.isEmpty()) {
+                Text(
+                    text = "No wallet token transfers settled yet. Incoming and outgoing SFT, DTRA, and SAFETH Cash transactions appear here automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                items.take(15).forEach { item ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (item.isIncoming) EmeraldVerified.copy(alpha = 0.45f)
+                            else AmberWarning.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallet_dag_activity_item_${item.recordId}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    StatusPill(
+                                        text = if (item.isIncoming) "RECEIVED" else "SENT",
+                                        containerColor = if (item.isIncoming) EmeraldContainer else AmberContainer,
+                                        contentColor = if (item.isIncoming) EmeraldVerified else AmberWarning
+                                    )
+                                    Text(
+                                        text = "Round #${item.roundNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = if (item.isIncoming) {
+                                        "From: ${item.counterpartyAddress}"
+                                    } else {
+                                        "To: ${item.counterpartyAddress}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = QuantumTeal,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    text = "${item.memo} • ${formatTimestamp(item.timestampMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            StatusPill(
+                                text = "${if (item.isIncoming) "+" else "-"}${item.amountFormatted} ${item.symbol}",
+                                containerColor = if (item.isIncoming) EmeraldContainer else AmberContainer,
+                                contentColor = if (item.isIncoming) EmeraldVerified else AmberWarning
+                            )
                         }
                     }
                 }

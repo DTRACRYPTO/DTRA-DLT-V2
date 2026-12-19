@@ -185,7 +185,7 @@ fun LedgerScreen(
 
             when (activeTab) {
                 LedgerSubTab.ROUNDS -> {
-                    items(uiState.blocks, key = { it.index }) { block ->
+                    items(uiState.blocks, key = { "${it.index}_${it.blockHash}" }) { block ->
                         val blockAudit = uiState.auditReport?.blockResults?.find { it.blockIndex == block.index }
                         DagRoundCard(
                             block = block,

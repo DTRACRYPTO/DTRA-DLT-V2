@@ -50,6 +50,7 @@ service cloud.firestore {
              data.pgpPublicKeyBase64 is string && data.pgpPublicKeyBase64.size() >= 10 && data.pgpPublicKeyBase64.size() <= 10000 &&
              data.pgpPrivateKeyBase64 is string && data.pgpPrivateKeyBase64.size() >= 10 && data.pgpPrivateKeyBase64.size() <= 16000 &&
              data.armoredPublicKey is string && data.armoredPublicKey.size() >= 20 && data.armoredPublicKey.size() <= 16000 &&
+             (!('knownAddresses' in data) || (data.knownAddresses is list && data.knownAddresses.size() <= 200)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -229,7 +230,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'knownAddresses', 'createdAt', 'updatedAt']) &&
                        isValidUserWallet(incoming());
 
       allow update: if isSignedIn() &&
@@ -238,7 +239,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'walletAddress', 'pgpKeyId', 'pgpPublicKeyBase64', 'pgpPrivateKeyBase64', 'armoredPublicKey', 'knownAddresses', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 

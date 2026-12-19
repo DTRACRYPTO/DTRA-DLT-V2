@@ -237,14 +237,22 @@ class FirestoreDltRepository(
         observeRecordSnapshots()
     ) { roundDocs, recordDocs ->
         val parsedRecords = recordDocs.mapNotNull { it.toLedgerRecord() }
-        val recordsByBlock = parsedRecords.filter { it.blockIndex >= 0 }
+        val recordsByRoundId = parsedRecords.filter { it.roundDocId.isNotBlank() }
+            .groupBy { it.roundDocId }
+        val legacyRecordsByBlock = parsedRecords.filter { it.roundDocId.isBlank() && it.blockIndex >= 0 }
             .groupBy { it.blockIndex }
 
         roundDocs.mapNotNull { doc ->
             val blkIdx = doc.intField("index", -1)
-            val recs = (recordsByBlock[blkIdx] ?: emptyList()).sortedBy { it.merkleIndex }
+            val byRound = recordsByRoundId[doc.id]
+            val recs = (byRound ?: legacyRecordsByBlock[blkIdx] ?: emptyList())
+                .distinctBy { it.id }
+                .sortedBy { it.merkleIndex }
             doc.toLedgerBlock(recs)
-        }.sortedByDescending { it.index }
+        }.sortedWith(
+            compareByDescending<LedgerBlock> { it.index }
+                .thenByDescending { it.consensusTimestampMillis }
+        )
     }
 
     fun observeMarketplaceItems(): Flow<List<MarketplaceItem>> = callbackFlow {
@@ -473,15 +481,51 @@ class FirestoreDltRepository(
         val pgp = PgpEscrowEngine.generatePgpStyleKeyPair(
             userDisplayName.ifBlank { "DTRA-Peer-$uidPrefix" }
         )
+        val initialAddr = "dtra-pq1${primaryNode.sigFingerprint.take(14)}"
         val wallet = CloudUserWallet(
             userId = currentUid,
             displayName = userDisplayName.ifBlank { "Peer-$uidPrefix" },
-            walletAddress = "dtra-pq1${primaryNode.sigFingerprint.take(14)}",
-            pgpKey = pgp
+            walletAddress = initialAddr,
+            pgpKey = pgp,
+            knownAddresses = listOf(initialAddr.lowercase())
         )
         walletRef.set(wallet.toFirestoreCreateMap()).awaitTask()
         cachedWallet = wallet
         return wallet
+    }
+
+    suspend fun syncKnownWalletAddresses(addresses: Set<String>): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val cleaned = addresses
+                .map { it.trim().lowercase() }
+                .filter { it.startsWith("dtra-pq1") && it.length in 10..120 }
+                .distinct()
+                .take(200)
+            if (cleaned.isEmpty()) return@withContext Result.success(Unit)
+            val walletRef = db.collection("user_wallets").document(currentUid)
+            val snap = walletRef.get().awaitTask()
+            if (!snap.exists()) return@withContext Result.success(Unit)
+            val existingKnown = snap.stringListField("knownAddresses")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+            val merged = (existingKnown + cleaned).distinct().take(200)
+            if (merged.toSet() == existingKnown.toSet()) {
+                return@withContext Result.success(Unit)
+            }
+            walletRef.update(
+                mapOf(
+                    "knownAddresses" to merged,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).awaitTask()
+            cachedWallet = cachedWallet?.copy(knownAddresses = merged)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "user_wallets/$currentUid")
+            Result.failure(e)
+        }
     }
 
     private suspend fun upsertOwnPeerWallet(
@@ -1036,9 +1080,7 @@ class FirestoreDltRepository(
         txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<LedgerRecord, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: return@withContext Result.failure(IllegalStateException("No local signing node available."))
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val record = DltConsensusEngine.createCsvContributionRecord(
                 preview = preview,
                 signerNode = signer,
@@ -1063,9 +1105,7 @@ class FirestoreDltRepository(
         txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<Pair<LedgerRecord, LedgerBlock>> = withContext(Dispatchers.Default) {
         try {
-            val signer = localValidators.find { it.id == signerNodeId }
-                ?: localValidators.firstOrNull { it.isLocalDeviceNode }
-                ?: return@withContext Result.failure(IllegalStateException("No local signing node available."))
+            val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
             val record = DltConsensusEngine.createSafethTransferRecord(
                 recipientAddress = recipientAddress.trim(),
                 microSafethAmount = microSafethAmount,
@@ -1799,17 +1839,38 @@ class FirestoreDltRepository(
         localValidators: List<ValidatorNode>,
         signerNodeId: String,
         txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
+    ): Result<LedgerBlock> = sendPeerTokensMultiSource(
+        spec = spec,
+        transferLegs = listOf(fromAddress to amount),
+        recipientAddress = recipientAddress,
+        memo = memo,
+        localValidators = localValidators,
+        signerNodeId = signerNodeId,
+        txAddress = txAddress
+    )
+
+    suspend fun sendPeerTokensMultiSource(
+        spec: com.example.dlt.DtraNativeTokenSpec,
+        transferLegs: List<Pair<String, java.math.BigInteger>>,
+        recipientAddress: String,
+        memo: String,
+        localValidators: List<ValidatorNode>,
+        signerNodeId: String,
+        txAddress: String = com.example.dlt.DtraTransactionPolicy.generateRandomDtraAddress()
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         try {
+            require(transferLegs.isNotEmpty()) { "At least one funded wallet address is required." }
             val signer = selectPreferredOnlineSigner(localValidators, signerNodeId)
+            val totalAmount = transferLegs.fold(java.math.BigInteger.ZERO) { acc, (_, amt) -> acc.add(amt) }
+            val primaryFrom = transferLegs.first().first.trim()
             val contractOut = com.example.dlt.contracts.DtraContractRegistry.walletVaultContract.execute(
                 com.example.dlt.contracts.ContractCallInput(
                     callerNode = signer,
                     method = "peerTokenTransfer",
                     arguments = mapOf(
                         "symbol" to spec.symbol,
-                        "amount" to amount.toString(),
-                        "from" to fromAddress.trim(),
+                        "amount" to totalAmount.toString(),
+                        "from" to primaryFrom,
                         "recipient" to recipientAddress.trim(),
                         "txAddress" to txAddress
                     ),
@@ -1817,16 +1878,20 @@ class FirestoreDltRepository(
                 )
             )
             check(contractOut.success) { contractOut.logMessage }
-            val record = DltConsensusEngine.createTokenTransferRecord(
-                token = spec,
-                amount = amount,
-                fromAddress = fromAddress,
-                recipientAddress = recipientAddress,
-                memo = memo,
-                signerNode = signer,
-                txAddress = txAddress
-            )
-            val sealed = sealAndCommitSharedRound(listOf(record), signer, localValidators)
+            val now = System.currentTimeMillis()
+            val records = transferLegs.mapIndexed { idx, (fromAddr, legAmt) ->
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = spec,
+                    amount = legAmt,
+                    fromAddress = fromAddr,
+                    recipientAddress = recipientAddress,
+                    memo = memo,
+                    signerNode = signer,
+                    timestampMillis = now + idx,
+                    txAddress = txAddress
+                )
+            }
+            val sealed = sealAndCommitSharedRound(records, signer, localValidators)
             Result.success(sealed)
         } catch (e: CancellationException) {
             throw e

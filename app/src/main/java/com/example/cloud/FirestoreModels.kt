@@ -31,7 +31,8 @@ data class CloudUserWallet(
     val userId: String,
     val displayName: String,
     val walletAddress: String,
-    val pgpKey: PgpStyleKeyPair
+    val pgpKey: PgpStyleKeyPair,
+    val knownAddresses: List<String> = emptyList()
 )
 
 internal fun DocumentSnapshot.longField(key: String, default: Long = 0L): Long =
@@ -46,6 +47,9 @@ internal fun DocumentSnapshot.stringField(key: String, default: String = ""): St
 internal fun DocumentSnapshot.boolField(key: String, default: Boolean = false): Boolean =
     getBoolean(key) ?: default
 
+internal fun DocumentSnapshot.stringListField(key: String): List<String> =
+    (get(key) as? List<*>)?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } } ?: emptyList()
+
 internal fun DocumentSnapshot.toCloudWallet(): CloudUserWallet? {
     val uid = stringField("userId").ifBlank { id }
     val pub = stringField("pgpPublicKeyBase64")
@@ -54,6 +58,7 @@ internal fun DocumentSnapshot.toCloudWallet(): CloudUserWallet? {
     val keyId = stringField("pgpKeyId")
     val addr = stringField("walletAddress")
     if (uid.isBlank() || pub.isBlank() || priv.isBlank() || keyId.isBlank()) return null
+    val known = stringListField("knownAddresses")
     return CloudUserWallet(
         userId = uid,
         displayName = stringField("displayName", "DTRA Peer"),
@@ -65,21 +70,30 @@ internal fun DocumentSnapshot.toCloudWallet(): CloudUserWallet? {
             publicKeyBase64 = pub,
             privateKeyBase64 = priv,
             armoredPublicKey = armored
-        )
+        ),
+        knownAddresses = known
     )
 }
 
-internal fun CloudUserWallet.toFirestoreCreateMap(): Map<String, Any> = mapOf(
-    "userId" to userId,
-    "displayName" to displayName.take(80),
-    "walletAddress" to walletAddress.take(120),
-    "pgpKeyId" to pgpKey.keyId.take(64),
-    "pgpPublicKeyBase64" to pgpKey.publicKeyBase64,
-    "pgpPrivateKeyBase64" to pgpKey.privateKeyBase64,
-    "armoredPublicKey" to pgpKey.armoredPublicKey,
-    "createdAt" to FieldValue.serverTimestamp(),
-    "updatedAt" to FieldValue.serverTimestamp()
-)
+internal fun CloudUserWallet.toFirestoreCreateMap(): Map<String, Any> = buildMap {
+    put("userId", userId)
+    put("displayName", displayName.take(80))
+    put("walletAddress", walletAddress.take(120))
+    put("pgpKeyId", pgpKey.keyId.take(64))
+    put("pgpPublicKeyBase64", pgpKey.publicKeyBase64)
+    put("pgpPrivateKeyBase64", pgpKey.privateKeyBase64)
+    put("armoredPublicKey", pgpKey.armoredPublicKey)
+    val mergedKnown = (knownAddresses + walletAddress)
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(200)
+    if (mergedKnown.isNotEmpty()) {
+        put("knownAddresses", mergedKnown)
+    }
+    put("createdAt", FieldValue.serverTimestamp())
+    put("updatedAt", FieldValue.serverTimestamp())
+}
 
 data class PeerWalletSummary(
     val userId: String,
@@ -242,7 +256,8 @@ internal fun DocumentSnapshot.toLedgerRecord(): LedgerRecord? {
         signatureBase64 = stringField("signatureBase64"),
         timestampMillis = longField("timestampMillis", 0L),
         merkleIndex = intField("merkleIndex", 0),
-        isTampered = false
+        isTampered = false,
+        roundDocId = stringField("roundDocId")
     )
 }
 

@@ -840,4 +840,137 @@ class DtraTokenRegistryTest {
         assertEquals(BigInteger("7500"), cynthiaFinal["SAFETH"])
         assertEquals(BigInteger("2500"), thirdPeerFinal["SAFETH"])
     }
+
+    @Test
+    fun parseWholeOrZeroDecimalAmount_acceptsZeroPaddedDecimalsAndRejectsFractional() {
+        assertEquals(BigInteger("1000"), DtraTokenRegistry.parseWholeOrZeroDecimalAmount("1000"))
+        assertEquals(BigInteger("1000"), DtraTokenRegistry.parseWholeOrZeroDecimalAmount("1000.00"))
+        assertEquals(BigInteger("1000"), DtraTokenRegistry.parseWholeOrZeroDecimalAmount("1,000.0000"))
+        assertNull(DtraTokenRegistry.parseWholeOrZeroDecimalAmount("1000.5"))
+        assertNull(DtraTokenRegistry.parseWholeOrZeroDecimalAmount("0.050"))
+        assertNull(DtraTokenRegistry.parseWholeOrZeroDecimalAmount("0.00"))
+    }
+
+    @Test
+    fun multiSourceSplitSpend_andWalletDagActivity_creditReceiverAndShowFeed() {
+        val nodes = makeValidators()
+        val adminNode = nodes[0]
+        val cynthiaNode = nodes[1]
+        val receiverNode = nodes[2]
+
+        val cynthiaAddr1 = "dtra-pq1cynthiamain0001"
+        val cynthiaAddr2 = "dtra-pq1cynthiarot0002"
+        val receiverAddr = "dtra-pq1receiver000003"
+        val cynthiaAddrs = setOf(cynthiaAddr1, cynthiaAddr2)
+
+        val launchRecords = DtraTokenRegistry.allSpecs.mapIndexed { idx, spec ->
+            DltConsensusEngine.createTokenLaunchRecord(spec, adminNode, timestampMillis = 1_000L + idx)
+        }
+        val r0 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("SPLIT_R0"),
+            pendingRecords = launchRecords,
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 2_000L
+        ).getOrThrow()
+
+        // Admin sends 6,000 SAFETH to Addr1 and 5,000 SAFETH to Addr2 (ZK memo tagged)
+        val r1 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = r0.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("SPLIT_R1"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("6000"),
+                    recipientAddress = cynthiaAddr1,
+                    paymentRef = "Batch 1",
+                    memo = "Batch 1 deposit",
+                    signerNode = adminNode,
+                    timestampMillis = 3_000L
+                ),
+                DltConsensusEngine.createTreasurySendRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("5000"),
+                    recipientAddress = cynthiaAddr2,
+                    paymentRef = "ZK-Shielded",
+                    memo = "[ZK-Shielded] Batch 2 deposit",
+                    signerNode = adminNode,
+                    timestampMillis = 3_001L
+                )
+            ),
+            proposer = adminNode,
+            allNodes = nodes,
+            timestampMillis = 4_000L
+        ).getOrThrow()
+
+        // Cynthia spends 9,000 SAFETH in a single round split across Addr1 (6,000) and Addr2 (3,000)
+        val r2 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 2,
+            previousHash = r1.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("SPLIT_R2"),
+            pendingRecords = listOf(
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("6000"),
+                    fromAddress = cynthiaAddr1,
+                    recipientAddress = receiverAddr,
+                    memo = "Split leg 1",
+                    signerNode = cynthiaNode,
+                    timestampMillis = 5_000L
+                ),
+                DltConsensusEngine.createTokenTransferRecord(
+                    token = DtraTokenRegistry.SAFETH_CASH,
+                    amount = BigInteger("3000"),
+                    fromAddress = cynthiaAddr2,
+                    recipientAddress = receiverAddr,
+                    memo = "Split leg 2",
+                    signerNode = cynthiaNode,
+                    timestampMillis = 5_001L
+                ),
+                DltConsensusEngine.createSafethTransferRecord(
+                    recipientAddress = receiverAddr,
+                    microSafethAmount = 250L,
+                    memo = "Micro tip",
+                    signerNode = cynthiaNode,
+                    txAddress = cynthiaAddr1,
+                    timestampMillis = 5_002L
+                )
+            ),
+            proposer = receiverNode,
+            allNodes = nodes,
+            timestampMillis = 6_000L
+        ).getOrThrow()
+
+        val chain = listOf(r0, r1, r2)
+        val cynthiaBal = DtraTokenRegistry.deriveReceivedTokenBalances(chain, cynthiaAddrs)
+        val receiverBal = DtraTokenRegistry.deriveReceivedTokenBalances(chain, setOf(receiverAddr))
+
+        assertEquals(BigInteger("2000"), cynthiaBal["SAFETH"])
+        assertEquals(BigInteger("9000"), receiverBal["SAFETH"])
+
+        val receiverActivity = DtraTokenRegistry.deriveWalletDagActivity(
+            blocks = chain,
+            walletAddresses = setOf(receiverAddr),
+            ownedNodeIds = setOf(receiverNode.id),
+            isAdmin = false
+        )
+        assertEquals(3, receiverActivity.size)
+        assertTrue(receiverActivity.all { it.isIncoming })
+        assertEquals("0.250", receiverActivity[0].amountFormatted)
+        assertEquals(BigInteger("3000"), DtraTokenRegistry.parsePositiveWholeAmount(receiverActivity[1].amountFormatted))
+
+        val cynthiaActivity = DtraTokenRegistry.deriveWalletDagActivity(
+            blocks = chain,
+            walletAddresses = cynthiaAddrs,
+            ownedNodeIds = setOf(cynthiaNode.id),
+            isAdmin = false
+        )
+        // 2 incoming from Admin + 3 outgoing to Receiver
+        assertEquals(5, cynthiaActivity.size)
+        assertEquals(2, cynthiaActivity.count { it.isIncoming })
+        assertEquals(3, cynthiaActivity.count { !it.isIncoming })
+    }
 }

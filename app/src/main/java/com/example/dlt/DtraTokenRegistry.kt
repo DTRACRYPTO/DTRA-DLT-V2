@@ -50,6 +50,18 @@ data class TreasuryDistributionItem(
     val amountFormatted: String get() = DtraTokenRegistry.formatWholeUnits(amount)
 }
 
+data class WalletDagActivityItem(
+    val recordId: String,
+    val symbol: String,
+    val amountFormatted: String,
+    val isIncoming: Boolean,
+    val counterpartyAddress: String,
+    val memo: String,
+    val roundNumber: Long,
+    val timestampMillis: Long,
+    val recordType: RecordType
+)
+
 sealed interface MintValidationResult {
     data class Allowed(
         val spec: DtraNativeTokenSpec,
@@ -154,6 +166,28 @@ object DtraTokenRegistry {
         return if (parsed > BigInteger.ZERO) parsed else null
     }
 
+    /**
+     * Parses whole integers (e.g. "1000") AND whole numbers entered with zero fractional digits
+     * (e.g. "1000.0", "1000.00") so users typing decimal-padded whole amounts don't accidentally
+     * fall back to micro-SAFETH transfers.
+     */
+    fun parseWholeOrZeroDecimalAmount(rawText: String): BigInteger? {
+        val cleaned = rawText.trim().replace(",", "").replace("_", "")
+        if (cleaned.isEmpty()) return null
+        val parts = cleaned.split('.')
+        return when (parts.size) {
+            1 -> parsePositiveWholeAmount(parts[0])
+            2 -> {
+                val intPart = parts[0]
+                val fracPart = parts[1]
+                if (intPart.isEmpty() || !intPart.all { it.isDigit() }) return null
+                if (fracPart.isEmpty() || !fracPart.all { it == '0' }) return null
+                parsePositiveWholeAmount(intPart)
+            }
+            else -> null
+        }
+    }
+
     fun buildLaunchPayload(spec: DtraNativeTokenSpec): String {
         val capStr = spec.maxSupply?.toString() ?: "UNLIMITED"
         return "symbol=${spec.symbol};name=${spec.displayName};contract=${spec.contractAddress};" +
@@ -217,7 +251,11 @@ object DtraTokenRegistry {
         adminWalletAddresses: Set<String> = emptySet()
     ): List<LaunchedTokenState> {
         // Walk oldest -> newest so genesis happens before any mint or treasury distribution deltas.
-        val sortedBlocks = blocks.sortedBy { it.index }
+        val sortedBlocks = blocks.sortedWith(
+            compareBy<LedgerBlock> { it.index }
+                .thenBy { it.consensusTimestampMillis }
+                .thenBy { it.blockHash }
+        )
         val normalizedAdmin = adminWalletAddresses
             .map { it.trim().lowercase(Locale.US) }
             .filter { it.isNotEmpty() }
@@ -367,7 +405,12 @@ object DtraTokenRegistry {
 
         // Track balances across all addresses so P2P hops (Admin -> Phone2 -> Phone3) verify cleanly.
         val ledgerBalances = mutableMapOf<Pair<String, String>, BigInteger>()
-        for (block in blocks.sortedBy { it.index }) {
+        val chronologicalBlocks = blocks.sortedWith(
+            compareBy<LedgerBlock> { it.index }
+                .thenBy { it.consensusTimestampMillis }
+                .thenBy { it.blockHash }
+        )
+        for (block in chronologicalBlocks) {
             for (rec in block.records.sortedBy { it.merkleIndex }) {
                 if (rec.isTampered) continue
                 when (rec.recordType) {
@@ -408,6 +451,155 @@ object DtraTokenRegistry {
             }
         }
         return totals
+    }
+
+    fun deriveWalletDagActivity(
+        blocks: List<LedgerBlock>,
+        walletAddresses: Set<String>,
+        ownedNodeIds: Set<String>,
+        isAdmin: Boolean
+    ): List<WalletDagActivityItem> {
+        val normalizedTargets = walletAddresses
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val seenIds = HashSet<String>()
+        val items = mutableListOf<WalletDagActivityItem>()
+
+        val newestFirst = blocks.sortedWith(
+            compareByDescending<LedgerBlock> { it.index }
+                .thenByDescending { it.consensusTimestampMillis }
+        )
+        for (block in newestFirst) {
+            for (rec in block.records.sortedByDescending { it.merkleIndex }) {
+                if (rec.isTampered || !seenIds.add(rec.id)) continue
+                when (rec.recordType) {
+                    RecordType.TREASURY_SEND -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (amount <= BigInteger.ZERO) continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim().orEmpty()
+                        val toNorm = toAddr.lowercase(Locale.US)
+                        val memo = parsePayloadField(rec.payload, "memo").orEmpty()
+                        val sentByMe = isAdmin || rec.signerNodeId in ownedNodeIds
+                        val receivedByMe = toNorm in normalizedTargets && !isAdmin
+                        if (receivedByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(amount),
+                                    isIncoming = true,
+                                    counterpartyAddress = DtraTransactionPolicy.parseTxAddress(rec) ?: "Admin Treasury",
+                                    memo = memo.ifBlank { "Treasury Distribution" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        } else if (sentByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(amount),
+                                    isIncoming = false,
+                                    counterpartyAddress = toAddr,
+                                    memo = memo.ifBlank { "Treasury Send" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    RecordType.TOKEN_TRANSFER -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (amount <= BigInteger.ZERO) continue
+                        val fromAddr = parsePayloadField(rec.payload, "from")?.trim().orEmpty()
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim().orEmpty()
+                        val fromNorm = fromAddr.lowercase(Locale.US)
+                        val toNorm = toAddr.lowercase(Locale.US)
+                        val memo = parsePayloadField(rec.payload, "memo").orEmpty()
+                        val receivedByMe = toNorm in normalizedTargets && fromNorm !in normalizedTargets
+                        val sentByMe = fromNorm in normalizedTargets || rec.signerNodeId in ownedNodeIds
+                        if (receivedByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(amount),
+                                    isIncoming = true,
+                                    counterpartyAddress = fromAddr,
+                                    memo = memo.ifBlank { "P2P Token Transfer" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        } else if (sentByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(amount),
+                                    isIncoming = false,
+                                    counterpartyAddress = toAddr,
+                                    memo = memo.ifBlank { "P2P Token Transfer" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    RecordType.SAFETH_TRANSFER -> {
+                        if (rec.contributionCredits <= 0L) continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim().orEmpty()
+                        val toNorm = toAddr.lowercase(Locale.US)
+                        val txAddr = DtraTransactionPolicy.parseTxAddress(rec) ?: "DTRA Peer"
+                        val memo = parsePayloadField(rec.payload, "memo").orEmpty()
+                        val amountText = String.format(Locale.US, "%.3f", rec.contributionCredits / 1000.0)
+                        val sentByMe = rec.signerNodeId in ownedNodeIds
+                        val receivedByMe = toNorm in normalizedTargets && !sentByMe
+                        if (receivedByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = SAFETH_CASH.symbol,
+                                    amountFormatted = amountText,
+                                    isIncoming = true,
+                                    counterpartyAddress = txAddr,
+                                    memo = memo.ifBlank { "SAFETH Transfer" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        } else if (sentByMe) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = SAFETH_CASH.symbol,
+                                    amountFormatted = amountText,
+                                    isIncoming = false,
+                                    counterpartyAddress = toAddr,
+                                    memo = memo.ifBlank { "SAFETH Transfer" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        return items
     }
 
     fun validatePeerTokenTransferRequest(
