@@ -1,5 +1,6 @@
 package com.example.dlt.contracts
 
+import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.QuantumCryptoEngine
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.DtraContractModule
@@ -11,6 +12,34 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
         val method = input.method
         val args = input.arguments
         val now = System.currentTimeMillis()
+        val ringProofJson = args["dagRingProofJson"]
+        val payloadDigest = args["payloadSha3"] ?: input.encryptedPayloadDigest
+
+        if (!ringProofJson.isNullOrBlank() && !payloadDigest.isNullOrBlank()) {
+            val proof = DagRingSignatureEngine.decodeProof(ringProofJson)
+            val verification = proof?.let { DagRingSignatureEngine.verifyDagRing(it, payloadDigest) }
+            if (verification == null || !verification.isValid) {
+                return ContractCallOutput(
+                    success = false,
+                    returnData = "DAG_RING_PROOF_REJECTED: ${verification?.failureReason ?: "Malformed proof"}",
+                    gasUsed = 12_000L,
+                    newEncryptedStateRoot = "",
+                    proofDigest = "",
+                    logMessage = "DtraConfidentialPrivacyV1: rejected invalid ML-LSAG DAG ring signature."
+                )
+            }
+            val newRoot = QuantumCryptoEngine.sha3_256Hex(
+                "$contractAddress|DAG_RING|${proof.keyImageSha3}|${proof.dagAnchorSha3}|$now"
+            )
+            return ContractCallOutput(
+                success = true,
+                returnData = "DAG_RING_PROOF_VERIFIED: ${verification.ringSize}-member PQ ring (${verification.livePeerCount} live peer, ${verification.validatorCoverCount} validator cover), KeyImage=${proof.keyImageSha3.take(14)}...",
+                gasUsed = 46_000L,
+                newEncryptedStateRoot = newRoot,
+                proofDigest = proof.keyImageSha3.take(20),
+                logMessage = "DtraConfidentialPrivacyV1: verified ML-LSAG DAG ring & key-image nullifier."
+            )
+        }
 
         return when (method) {
             "verifyAnonymousSaleProof" -> {
@@ -30,7 +59,7 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
             }
             "executeHomomorphicBlindTransition" -> {
                 val operation = args["operation"] ?: "Confidential State Transition"
-                val encryptedCiphertext = args["ciphertext"] ?: input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("CIPHERTEXT_$now")
+                val encryptedCiphertext = args["ciphertext"] ?: payloadDigest ?: QuantumCryptoEngine.sha3_256Hex("CIPHERTEXT_$now")
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|BLIND_TRANSITION|$encryptedCiphertext|$now")
                 val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_EVAL_PROOF|$encryptedCiphertext").take(20)
 
@@ -44,9 +73,9 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                 )
             }
             else -> {
-                val payloadDigest = input.encryptedPayloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_ZKP_$now")
-                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$payloadDigest|$now")
-                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_ZKP_EXEC|$payloadDigest").take(20)
+                val digest = payloadDigest ?: QuantumCryptoEngine.sha3_256Hex("BLIND_ZKP_$now")
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|$digest|$now")
+                val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_ZKP_EXEC|$digest").take(20)
 
                 ContractCallOutput(
                     success = true,

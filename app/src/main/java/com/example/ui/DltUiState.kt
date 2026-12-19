@@ -1,0 +1,343 @@
+package com.example.ui
+
+import com.example.crypto.BenchmarkResult
+import com.example.crypto.EphemeralPlaintextBuffer
+import com.example.crypto.MerkleProof
+import com.example.crypto.PgpStyleKeyPair
+import com.example.crypto.SealedNftImage
+import com.example.data.TokenPurchaseEntity
+import com.example.dlt.AdaptiveContractState
+import com.example.dlt.BuyerDatasetPackage
+import com.example.dlt.BuyerEncryptedBundleResult
+import com.example.dlt.ChainAuditReport
+import com.example.dlt.DataSourcePlatform
+import com.example.dlt.DtraContractModule
+import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraPriceOracleState
+import com.example.dlt.DtraTokenRegistry
+import com.example.dlt.DtraTransactionPolicy
+import com.example.dlt.EscrowStatus
+import com.example.dlt.EscrowTransaction
+import com.example.dlt.KemHandshakeResult
+import com.example.dlt.LaunchedTokenState
+import com.example.dlt.LedgerBlock
+import com.example.dlt.LedgerRecord
+import com.example.dlt.LiveSpotQuotes
+import com.example.dlt.MarketplaceItem
+import com.example.dlt.RecordType
+import com.example.dlt.TeamReserveSummary
+import com.example.dlt.TokenPurchaseManager
+import com.example.dlt.TreasuryDistributionItem
+import com.example.dlt.TreasuryPurchaseConfig
+import com.example.dlt.ValidatorNode
+import com.example.dlt.WalletDagActivityItem
+import com.example.notifications.DepositAlert
+import com.example.p2p.P2pMeshStatus
+import com.example.p2p.PeerWalletSummary
+import com.example.p2p.SovereignP2pIdentity
+import java.math.BigInteger
+import java.util.Locale
+
+data class EphemeralPgpMessageUi(
+    val messageId: String,
+    val peerId: String,
+    val peerAlias: String,
+    val senderPgpKeyId: String,
+    val isOutgoing: Boolean,
+    val pgpSignatureVerified: Boolean,
+    val sentAtMillis: Long,
+    val ttlMillis: Long,
+    val expiresAtMillis: Long,
+    val remainingSeconds: Long,
+    val burnAfterRead: Boolean,
+    val isRead: Boolean,
+    val buffer: EphemeralPlaintextBuffer
+)
+
+data class DltUiState(
+    val isInitializing: Boolean = true,
+    val currentUid: String = "",
+    val userDisplayName: String = "",
+    val userEmail: String = "",
+    val cloudWalletAddress: String = "",
+    val cloudError: String? = null,
+    val validators: List<ValidatorNode> = emptyList(),
+    val blocks: List<LedgerBlock> = emptyList(),
+    val pendingRecords: List<LedgerRecord> = emptyList(),
+    val selectedPlatform: DataSourcePlatform = DataSourcePlatform.AMAZON,
+    val selectedSignerNodeId: String = "",
+    val csvPreview: CsvParsePreviewPlaceholder? = null,
+    val buyerPackages: List<BuyerDatasetPackage> = emptyList(),
+    val lastBuyerBundleResult: BuyerEncryptedBundleResult? = null,
+    val marketplaceItems: List<MarketplaceItem> = emptyList(),
+    val escrows: List<EscrowTransaction> = emptyList(),
+    val userPgpKey: PgpStyleKeyPair? = null,
+    val capturedItemImage: SealedNftImage? = null,
+    val activeProtectedNft: DtraDataNft? = null,
+    val contractState: AdaptiveContractState = AdaptiveContractState(),
+    val auditReport: ChainAuditReport? = null,
+    val kemHandshakeResult: KemHandshakeResult? = null,
+    val benchmarks: List<BenchmarkResult> = emptyList(),
+    val isBenchmarkRunning: Boolean = false,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val activeMerkleVerification: Pair<LedgerRecord, MerkleProof>? = null,
+    val purchaseOrderId: String = "",
+    val treasuryConfig: TreasuryPurchaseConfig = TreasuryPurchaseConfig(),
+    val purchaseSpotQuotes: LiveSpotQuotes = LiveSpotQuotes(),
+    val isRefreshingPurchaseQuotes: Boolean = false,
+    val isVerifyingPurchaseTx: Boolean = false,
+    val purchaseFeedbackMessage: String? = null,
+    val purchaseFeedbackIsError: Boolean = false,
+    val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
+    val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
+    val recentTreasurySends: List<TreasuryDistributionItem> = emptyList(),
+    val receivedTokenBalances: Map<String, BigInteger> = emptyMap(),
+    val contractDeployMessage: String? = null,
+    val contractDeployIsError: Boolean = false,
+    val walletSendMessage: String? = null,
+    val walletSendIsError: Boolean = false,
+    val activeRandomDtraAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+    val knownWalletAddresses: Set<String> = emptySet(),
+    val localPrivateTxCount: Int = 0,
+    val localPrivateFeeTenThousandths: Long = 0L,
+    val localPrivateDirectReserveUnits: Long = 0L,
+    val localPrivateDirectReserveCount: Int = 0,
+    val teamReserveSummary: TeamReserveSummary = TeamReserveSummary(),
+    val peerWallets: List<PeerWalletSummary> = emptyList(),
+    val activeDepositAlert: DepositAlert? = null,
+    val walletDagActivity: List<WalletDagActivityItem> = emptyList(),
+    val priceOracle: DtraPriceOracleState = DtraPriceOracleState(),
+    val marketFeedbackMessage: String? = null,
+    val marketFeedbackIsError: Boolean = false,
+    val marketListingCreatedCount: Int = 0,
+    val marketEscrowCreatedCount: Int = 0,
+    // Sovereign P2P + Privacy Default-ON + Ephemeral PGP Messaging
+    val isPrivacyDefaultOn: Boolean = true,
+    val availableProfiles: List<SovereignP2pIdentity> = emptyList(),
+    val p2pMeshStatus: P2pMeshStatus = P2pMeshStatus(),
+    val localP2pInviteUri: String = "",
+    val ephemeralMessages: List<EphemeralPgpMessageUi> = emptyList(),
+    val selectedChatPeerId: String = "",
+    val selectedChatTtlMillis: Long = 30_000L,
+    val chatBurnAfterRead: Boolean = false,
+    val chatStatusMessage: String? = null,
+    val chatStatusIsError: Boolean = false
+) {
+    private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
+        return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
+    }
+
+    val unreadChatCount: Int
+        get() = ephemeralMessages.count { !it.isOutgoing && !it.isRead && !it.buffer.isWiped }
+
+    val myNodeIds: Set<String>
+        get() = validators
+            .filter { it.isLocalDeviceNode || (currentUid.isNotBlank() && it.ownerUid == currentUid) }
+            .map { it.id }
+            .toSet()
+
+    val myWalletAddresses: Set<String>
+        get() = buildSet {
+            if (cloudWalletAddress.isNotBlank()) add(cloudWalletAddress.trim().lowercase(Locale.US))
+            if (activeRandomDtraAddress.isNotBlank()) add(activeRandomDtraAddress.trim().lowercase(Locale.US))
+            knownWalletAddresses.forEach { addr ->
+                val clean = addr.trim().lowercase(Locale.US)
+                if (clean.isNotEmpty()) add(clean)
+            }
+            val fallbackAddr = walletAddress
+            if (fallbackAddr.isNotBlank()) add(fallbackAddr.trim().lowercase(Locale.US))
+        }
+
+    val totalDataCredits: Long
+        get() {
+            val nodes = myNodeIds
+            val confirmed = blocks.flatMap { it.records }
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.CSV_CONTRIBUTION &&
+                        it.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(it)
+                }
+                .sumOf { it.contributionCredits }
+            val pending = pendingRecords
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.CSV_CONTRIBUTION &&
+                        it.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(it)
+                }
+                .sumOf { it.contributionCredits }
+            return confirmed + pending
+        }
+
+    val receivedSafethWhole: BigInteger
+        get() = receivedTokenBalances["SAFETH"] ?: BigInteger.ZERO
+
+    val totalSafethTransferredOut: Long
+        get() {
+            val nodes = myNodeIds
+            return (blocks.flatMap { it.records } + pendingRecords)
+                .filter {
+                    !it.isTampered &&
+                        it.recordType == RecordType.SAFETH_TRANSFER &&
+                        it.signerNodeId in nodes
+                }
+                .sumOf { it.contributionCredits }
+        }
+
+    val totalSafethReceivedMicro: Long
+        get() {
+            val nodes = myNodeIds
+            val targets = myWalletAddresses
+            if (targets.isEmpty()) return 0L
+            return (blocks.flatMap { it.records } + pendingRecords)
+                .filter { rec ->
+                    if (rec.isTampered || rec.recordType != RecordType.SAFETH_TRANSFER) return@filter false
+                    if (rec.signerNodeId in nodes) return@filter false
+                    val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
+                    toAddr != null && toAddr in targets
+                }
+                .sumOf { it.contributionCredits }
+        }
+
+    val lockedInEscrowMicro: Long
+        get() = escrows.filter {
+            it.buyerUid == currentUid && (
+                it.status == EscrowStatus.FUNDED_LOCKED ||
+                    it.status == EscrowStatus.DELIVERED_AWAITING_PGP ||
+                    it.status == EscrowStatus.DISPUTED
+                )
+        }.sumOf { it.amountMicroSafeth }
+
+    val releasedEscrowSpentMicro: Long
+        get() = escrows.filter {
+            it.buyerUid == currentUid && it.status == EscrowStatus.RELEASED_SETTLED
+        }.sumOf { it.amountMicroSafeth }
+
+    val releasedEscrowEarnedMicro: Long
+        get() = escrows.filter {
+            it.sellerUid == currentUid && it.buyerUid != currentUid && it.status == EscrowStatus.RELEASED_SETTLED
+        }.sumOf { it.amountMicroSafeth }
+
+    val myMicroFeeTenThousandths: Long
+        get() {
+            val nodes = myNodeIds
+            val recordFees = (blocks.flatMap { it.records } + pendingRecords)
+                .filter { rec ->
+                    !rec.isTampered &&
+                        rec.signerNodeId in nodes &&
+                        !isSeededGenesisRecord(rec) &&
+                        rec.recordType in setOf(
+                            RecordType.CSV_CONTRIBUTION,
+                            RecordType.SAFETH_TRANSFER,
+                            RecordType.ESCROW_LOCK,
+                            RecordType.ESCROW_RELEASE,
+                            RecordType.ESCROW_REFUND,
+                            RecordType.MARKET_LISTING,
+                            RecordType.NFT_MINT,
+                            RecordType.NFT_TRANSFER,
+                            RecordType.BUYER_LICENSE,
+                            RecordType.TOKEN_TRANSFER
+                        )
+                }
+                .sumOf { DtraTransactionPolicy.parseTeamFeeUnits(it) }
+            return recordFees + localPrivateFeeTenThousandths
+        }
+
+    val availableSafethTenThousandths: Long
+        get() {
+            val microNetTenThousandths =
+                (totalDataCredits + totalSafethReceivedMicro + releasedEscrowEarnedMicro -
+                    totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
+                    myMicroFeeTenThousandths
+            val cashState = launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
+            val wholeUnitsBig = when {
+                isTokenAdmin && cashState?.isLaunched == true -> cashState.treasuryBalance
+                isTokenAdmin -> BigInteger.ZERO
+                else -> receivedSafethWhole
+            }
+            val maxWholeUnits = BigInteger.valueOf(90_000_000_000L)
+            val wholeTenThousandths = wholeUnitsBig.min(maxWholeUnits).toLong() * 10_000L
+            return (microNetTenThousandths + wholeTenThousandths).coerceAtLeast(0L)
+        }
+
+    val availableSafethMicro: Long
+        get() = (availableSafethTenThousandths / 10L).coerceAtLeast(0L)
+
+    val availableSafethExactFormatted: String
+        get() = DtraTransactionPolicy.formatTenThousandths(availableSafethTenThousandths)
+
+    val walletAddress: String
+        get() {
+            if (cloudWalletAddress.isNotBlank()) return cloudWalletAddress
+            val fp = validators.firstOrNull { it.id == selectedSignerNodeId }?.sigFingerprint
+                ?: validators.firstOrNull { it.isLocalDeviceNode }?.sigFingerprint
+                ?: ""
+            return if (fp.isNotBlank()) "dtra-pq1${fp.take(14)}" else ""
+        }
+
+    val totalRowsContributed: Int
+        get() = blocks.sumOf { it.totalRows } + pendingRecords.sumOf { it.rowCount }
+
+    val totalBytesContributed: Long
+        get() = blocks.sumOf { it.totalDataBytes } + pendingRecords.sumOf { it.dataBytes }
+
+    val onlineValidatorCount: Int
+        get() = validators.count { it.isOnline }
+
+    val sharedPeerCount: Int
+        get() = (peerWallets.map { it.userId } + validators.map { it.ownerUid } + listOf(currentUid))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .size
+            .coerceAtLeast(1)
+
+    val orderedPeerUids: List<String>
+        get() = (peerWallets.map { it.userId } + validators.map { it.ownerUid } + listOf(currentUid))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+
+    val myNodeNumber: Int
+        get() = (orderedPeerUids.indexOf(currentUid) + 1).coerceAtLeast(1)
+
+    fun nodeNumberFor(userId: String): Int =
+        (orderedPeerUids.indexOf(userId) + 1).coerceAtLeast(1)
+
+    val otherPeerWallets: List<PeerWalletSummary>
+        get() = peerWallets
+            .filter { it.userId != currentUid }
+            .sortedWith(
+                compareByDescending<PeerWalletSummary> { it.isDirectTcpConnected }
+                    .thenByDescending { it.isOnline }
+                    .thenBy { nodeNumberFor(it.userId) }
+            )
+
+    val isTokenAdmin: Boolean
+        get() = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+
+    fun launchedTokenState(symbol: String): LaunchedTokenState? =
+        nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
+
+    fun displayWholeBalanceForSymbol(symbol: String): BigInteger {
+        val clean = symbol.trim().uppercase(Locale.US)
+        return if (isTokenAdmin) {
+            launchedTokenState(clean)?.takeIf { it.isLaunched }?.treasuryBalance
+                ?: BigInteger.ZERO
+        } else {
+            receivedTokenBalances[clean] ?: BigInteger.ZERO
+        }
+    }
+
+    val liveDeployedContractAddresses: Set<String>
+        get() = blocks.flatMap { it.records }
+            .filter { !it.isTampered && it.recordType == RecordType.CONTRACT_LAUNCH }
+            .mapNotNull { rec -> DtraTransactionPolicy.parsePayloadField(rec.payload, "addr") }
+            .toSet()
+
+    val areAllContractsLiveOnDag: Boolean
+        get() = DtraContractModule.entries.all { it.contractAddress in liveDeployedContractAddresses }
+}
+
+typealias CsvParsePreviewPlaceholder = com.example.dlt.CsvParsePreview

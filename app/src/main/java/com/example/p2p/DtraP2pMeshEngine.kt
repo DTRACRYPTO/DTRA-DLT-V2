@@ -1,0 +1,547 @@
+package com.example.p2p
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import com.example.crypto.ArmoredPgpEncryptedMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Collections
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+data class P2pMeshStatus(
+    val isListening: Boolean = false,
+    val listeningPort: Int = 0,
+    val localIpAddress: String = "127.0.0.1",
+    val connectedPeerCount: Int = 0,
+    val dandelionMode: String = "Ready (Stem + Fluff)",
+    val lastRelayNote: String = "Direct peer-to-peer mesh ready",
+    val nsdActive: Boolean = false,
+    val totalPacketsRelayed: Int = 0
+)
+
+/**
+ * Sovereign P2P Mesh + Dandelion++ relay engine over direct TCP sockets + LAN NSD.
+ * Zero centralized servers or cloud relays. Ephemeral PGP chat packets are pushed strictly to
+ * live RAM SharedFlows and NEVER saved to disk or SQLite.
+ */
+class DtraP2pMeshEngine(
+    private val context: Context,
+    private val snapshotProvider: suspend () -> P2pNetworkSnapshot,
+    private val snapshotMerger: suspend (P2pNetworkSnapshot) -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        classDiscriminator = "wireType"
+    }
+
+    private val _meshStatus = MutableStateFlow(P2pMeshStatus())
+    val meshStatus: StateFlow<P2pMeshStatus> = _meshStatus.asStateFlow()
+
+    private val _discoveredPeers = MutableStateFlow<List<PeerWalletSummary>>(emptyList())
+    val discoveredPeers: StateFlow<List<PeerWalletSummary>> = _discoveredPeers.asStateFlow()
+
+    private val _incomingChatFlow = MutableSharedFlow<ArmoredPgpEncryptedMessage>(extraBufferCapacity = 64)
+    val incomingChatFlow: SharedFlow<ArmoredPgpEncryptedMessage> = _incomingChatFlow.asSharedFlow()
+
+    private val _incomingWipeFlow = MutableSharedFlow<ChatWipeSignal>(extraBufferCapacity = 32)
+    val incomingWipeFlow: SharedFlow<ChatWipeSignal> = _incomingWipeFlow.asSharedFlow()
+
+    private val seenPacketIds = Collections.synchronizedSet(linkedSetOf<String>())
+    private val peerMap = ConcurrentHashMap<String, PeerWalletSummary>()
+
+    @Volatile
+    private var localIdentityPeer: PeerWalletSummary? = null
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var isStarted = false
+
+    private var nsdManager: NsdManager? = null
+    private var regListener: NsdManager.RegistrationListener? = null
+    private var discListener: NsdManager.DiscoveryListener? = null
+
+    fun start(localPeer: PeerWalletSummary) {
+        localIdentityPeer = localPeer
+        if (isStarted) {
+            return
+        }
+        isStarted = true
+
+        scope.launch {
+            runCatching {
+                val socket = ServerSocket(0)
+                serverSocket = socket
+                val port = socket.localPort
+                val ip = resolveLocalIpv4Address()
+                localIdentityPeer = localPeer.copy(host = ip, port = port, isDirectTcpConnected = true)
+                _meshStatus.update {
+                    it.copy(
+                        isListening = true,
+                        listeningPort = port,
+                        localIpAddress = ip,
+                        lastRelayNote = "Listening on $ip:$port"
+                    )
+                }
+                startNsd(port = port, peerId = localPeer.userId)
+
+                while (!socket.isClosed && isStarted) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    launch { handleIncomingSocket(client) }
+                }
+            }.onFailure { err ->
+                _meshStatus.update {
+                    it.copy(
+                        isListening = false,
+                        lastRelayNote = "TCP listener idle: ${err.message ?: "offline"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateLocalPeerInfo(localPeer: PeerWalletSummary) {
+        val currentStatus = _meshStatus.value
+        localIdentityPeer = localPeer.copy(
+            host = currentStatus.localIpAddress,
+            port = currentStatus.listeningPort,
+            isDirectTcpConnected = true
+        )
+    }
+
+    fun currentInviteUri(): String {
+        val status = _meshStatus.value
+        val peer = localIdentityPeer ?: return ""
+        if (status.listeningPort <= 0) return ""
+        return P2pInviteCodec.encode(
+            host = status.localIpAddress.ifBlank { "127.0.0.1" },
+            port = status.listeningPort,
+            peer = peer
+        )
+    }
+
+    suspend fun connectToPeer(rawEndpointOrUri: String): Result<PeerWalletSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val parsed = P2pInviteCodec.parse(rawEndpointOrUri)
+                ?: error("Enter a valid dtra-peer:// link or ip:port endpoint.")
+            val remoteInfo = sendAndAwaitHandshake(parsed.host, parsed.port, parsed.peer)
+            registerConnectedPeer(remoteInfo)
+            runCatching {
+                val localSnap = snapshotProvider()
+                sendEnvelopeOnce(parsed.host, parsed.port, P2pWireEnvelope.SnapshotResponse(localSnap))
+            }
+            remoteInfo
+        }
+    }
+
+    fun refreshLanDiscovery() {
+        val port = _meshStatus.value.listeningPort
+        val peerId = localIdentityPeer?.userId ?: return
+        if (port > 0) {
+            stopNsd()
+            startNsd(port, peerId)
+        }
+    }
+
+    suspend fun broadcastSnapshotWithDandelion(snapshot: P2pNetworkSnapshot): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val livePeers = peerMap.values.filter { it.host.isNotBlank() && it.port > 0 }
+            if (livePeers.isEmpty()) {
+                _meshStatus.update {
+                    it.copy(
+                        dandelionMode = "Standalone Local DAG",
+                        lastRelayNote = "Committed to sovereign local DAG (0 TCP peers paired)"
+                    )
+                }
+                return@runCatching "Committed locally (no remote TCP peers connected yet)"
+            }
+            val packetId = "pkt_${UUID.randomUUID().toString().take(12)}"
+            markPacketSeen(packetId)
+            if (livePeers.size >= 2) {
+                val stemPeer = livePeers.random()
+                val stemEnvelope = P2pWireEnvelope.DandelionStemRelay(
+                    packetId = packetId,
+                    remainingStemHops = 2,
+                    originPeerId = snapshot.senderPeerId,
+                    snapshot = snapshot
+                )
+                sendEnvelopeOnce(stemPeer.host, stemPeer.port, stemEnvelope)
+                _meshStatus.update {
+                    it.copy(
+                        dandelionMode = "Dandelion++ Stem -> Fluff",
+                        lastRelayNote = "Stemmed block to ${stemPeer.displayName} (${stemPeer.host}:${stemPeer.port})",
+                        totalPacketsRelayed = it.totalPacketsRelayed + 1
+                    )
+                }
+                "Dandelion++ stem sent via ${stemPeer.displayName} across ${livePeers.size} P2P peers"
+            } else {
+                val fluffEnvelope = P2pWireEnvelope.FluffLedgerBroadcast(packetId = packetId, snapshot = snapshot)
+                livePeers.forEach { peer ->
+                    runCatching { sendEnvelopeOnce(peer.host, peer.port, fluffEnvelope) }
+                }
+                _meshStatus.update {
+                    it.copy(
+                        dandelionMode = "Direct Fluff Broadcast",
+                        lastRelayNote = "Broadcasted snapshot to ${livePeers.size} P2P peer",
+                        totalPacketsRelayed = it.totalPacketsRelayed + 1
+                    )
+                }
+                "Broadcasted over TCP to ${livePeers.size} connected P2P peer"
+            }
+        }
+    }
+
+    /**
+     * Direct ephemeral PGP encrypted message delivery over peer-to-peer TCP socket.
+     * Never writes message payloads to disk or cloud servers.
+     */
+    suspend fun sendEncryptedPgpMessage(
+        recipientPeerId: String,
+        armoredMessage: ArmoredPgpEncryptedMessage
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val packetId = "chat_${armoredMessage.messageId}"
+            val envelope = P2pWireEnvelope.EncryptedChatMessage(
+                packetId = packetId,
+                armoredMessage = armoredMessage
+            )
+            // Support sending directly to peer by TCP host:port, or self-test loopback if recipient is own peer
+            val targetPeer = peerMap[recipientPeerId]
+                ?: _discoveredPeers.value.find { it.userId == recipientPeerId }
+
+            if (targetPeer != null && targetPeer.host.isNotBlank() && targetPeer.port > 0) {
+                sendEnvelopeOnce(targetPeer.host, targetPeer.port, envelope)
+                _meshStatus.update {
+                    it.copy(
+                        lastRelayNote = "PGP P2P msg delivered directly to ${targetPeer.displayName} (0 server traces)",
+                        totalPacketsRelayed = it.totalPacketsRelayed + 1
+                    )
+                }
+                "Delivered directly over TCP to ${targetPeer.displayName} (ephemeral RAM-only)"
+            } else {
+                val status = _meshStatus.value
+                if (status.isListening && status.listeningPort > 0 && recipientPeerId == localIdentityPeer?.userId) {
+                    sendEnvelopeOnce("127.0.0.1", status.listeningPort, envelope)
+                    "Delivered via encrypted local loopback"
+                } else {
+                    error("Peer ${recipientPeerId.take(12)} is not currently reachable over direct TCP. Pair their dtra-peer:// link in Nodes first.")
+                }
+            }
+        }
+    }
+
+    suspend fun sendChatWipeSignal(signal: ChatWipeSignal) = withContext(Dispatchers.IO) {
+        val targetPeer = peerMap[signal.recipientPeerId]
+            ?: _discoveredPeers.value.find { it.userId == signal.recipientPeerId }
+            ?: return@withContext
+        if (targetPeer.host.isNotBlank() && targetPeer.port > 0) {
+            runCatching {
+                sendEnvelopeOnce(targetPeer.host, targetPeer.port, P2pWireEnvelope.ChatWipe(signal))
+            }
+        }
+    }
+
+    fun shutdown() {
+        isStarted = false
+        stopNsd()
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        scope.cancel()
+    }
+
+    private suspend fun handleIncomingSocket(client: Socket) {
+        client.use { sock ->
+            sock.soTimeout = 10_000
+            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
+            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
+            val line = reader.readLine() ?: return
+            val remoteIp = sock.inetAddress?.hostAddress ?: "127.0.0.1"
+            val envelope = runCatching { json.decodeFromString<P2pWireEnvelope>(line) }.getOrNull() ?: return
+
+            when (envelope) {
+                is P2pWireEnvelope.Hello -> {
+                    val peerWithHost = envelope.peer.copy(
+                        host = envelope.peer.host.ifBlank { remoteIp },
+                        port = envelope.listenPort.takeIf { it > 0 } ?: envelope.peer.port,
+                        isOnline = true,
+                        isDirectTcpConnected = true,
+                        lastSeenMillis = System.currentTimeMillis()
+                    )
+                    registerConnectedPeer(peerWithHost)
+                    val mySnap = snapshotProvider()
+                    val replyPeer = localIdentityPeer ?: PeerWalletSummary(
+                        userId = mySnap.senderPeerId,
+                        displayName = mySnap.senderLabel,
+                        walletAddress = "",
+                        pgpKeyId = "",
+                        host = _meshStatus.value.localIpAddress,
+                        port = _meshStatus.value.listeningPort,
+                        isDirectTcpConnected = true
+                    )
+                    val reply = P2pWireEnvelope.Hello(
+                        peer = replyPeer,
+                        listenPort = _meshStatus.value.listeningPort
+                    )
+                    writer.write(json.encodeToString<P2pWireEnvelope>(reply))
+                    writer.newLine()
+                    writer.flush()
+                }
+                is P2pWireEnvelope.SnapshotRequest -> {
+                    val snap = snapshotProvider()
+                    writer.write(json.encodeToString<P2pWireEnvelope>(P2pWireEnvelope.SnapshotResponse(snap)))
+                    writer.newLine()
+                    writer.flush()
+                }
+                is P2pWireEnvelope.SnapshotResponse -> {
+                    snapshotMerger(envelope.snapshot)
+                    envelope.snapshot.peerWallets.forEach { pw ->
+                        if (pw.userId != localIdentityPeer?.userId && pw.host.isNotBlank() && pw.port > 0) {
+                            registerConnectedPeer(pw)
+                        }
+                    }
+                    _meshStatus.update {
+                        it.copy(
+                            lastRelayNote = "Synced DAG snapshot from ${envelope.snapshot.senderLabel}",
+                            totalPacketsRelayed = it.totalPacketsRelayed + 1
+                        )
+                    }
+                }
+                is P2pWireEnvelope.DandelionStemRelay -> {
+                    if (!markPacketSeen(envelope.packetId)) return
+                    snapshotMerger(envelope.snapshot)
+                    val peers = peerMap.values.filter {
+                        it.userId != envelope.originPeerId && it.host.isNotBlank() && it.port > 0
+                    }
+                    if (envelope.remainingStemHops > 1 && peers.isNotEmpty()) {
+                        val nextPeer = peers.random()
+                        runCatching {
+                            sendEnvelopeOnce(
+                                nextPeer.host,
+                                nextPeer.port,
+                                envelope.copy(remainingStemHops = envelope.remainingStemHops - 1)
+                            )
+                        }
+                    } else {
+                        val fluff = P2pWireEnvelope.FluffLedgerBroadcast(
+                            packetId = envelope.packetId,
+                            snapshot = envelope.snapshot
+                        )
+                        peers.forEach { peer ->
+                            runCatching { sendEnvelopeOnce(peer.host, peer.port, fluff) }
+                        }
+                    }
+                    _meshStatus.update {
+                        it.copy(
+                            dandelionMode = "Dandelion++ Relay Active",
+                            lastRelayNote = "Relayed stem packet ${envelope.packetId}",
+                            totalPacketsRelayed = it.totalPacketsRelayed + 1
+                        )
+                    }
+                }
+                is P2pWireEnvelope.FluffLedgerBroadcast -> {
+                    if (!markPacketSeen(envelope.packetId)) return
+                    snapshotMerger(envelope.snapshot)
+                    peerMap.values
+                        .filter { it.userId != envelope.snapshot.senderPeerId && it.host.isNotBlank() && it.port > 0 }
+                        .forEach { peer ->
+                            runCatching { sendEnvelopeOnce(peer.host, peer.port, envelope) }
+                        }
+                    _meshStatus.update {
+                        it.copy(
+                            lastRelayNote = "Merged fluff block from ${envelope.snapshot.senderLabel}",
+                            totalPacketsRelayed = it.totalPacketsRelayed + 1
+                        )
+                    }
+                }
+                is P2pWireEnvelope.EncryptedChatMessage -> {
+                    if (!markPacketSeen(envelope.packetId)) return
+                    // Ephemeral RAM-only emit; never written to Room or files
+                    _incomingChatFlow.emit(envelope.armoredMessage)
+                }
+                is P2pWireEnvelope.ChatWipe -> {
+                    _incomingWipeFlow.emit(envelope.signal)
+                }
+            }
+        }
+    }
+
+    private fun sendAndAwaitHandshake(
+        host: String,
+        port: Int,
+        fallbackPeer: PeerWalletSummary
+    ): PeerWalletSummary {
+        Socket(host, port).use { sock ->
+            sock.soTimeout = 7_000
+            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
+            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
+            val myPeer = localIdentityPeer ?: PeerWalletSummary(
+                userId = "local_peer",
+                displayName = "DTRA Peer",
+                walletAddress = "",
+                pgpKeyId = ""
+            )
+            val hello = P2pWireEnvelope.Hello(
+                peer = myPeer,
+                listenPort = _meshStatus.value.listeningPort
+            )
+            writer.write(json.encodeToString<P2pWireEnvelope>(hello))
+            writer.newLine()
+            writer.flush()
+
+            val replyLine = reader.readLine()
+            val reply = replyLine?.let { runCatching { json.decodeFromString<P2pWireEnvelope>(it) }.getOrNull() }
+            return if (reply is P2pWireEnvelope.Hello) {
+                reply.peer.copy(
+                    host = host,
+                    port = reply.listenPort.takeIf { it > 0 } ?: port,
+                    isOnline = true,
+                    isDirectTcpConnected = true,
+                    lastSeenMillis = System.currentTimeMillis()
+                )
+            } else {
+                fallbackPeer.copy(host = host, port = port, isOnline = true, isDirectTcpConnected = true)
+            }
+        }
+    }
+
+    private fun sendEnvelopeOnce(host: String, port: Int, envelope: P2pWireEnvelope) {
+        Socket(host, port).use { sock ->
+            sock.soTimeout = 7_000
+            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
+            writer.write(json.encodeToString<P2pWireEnvelope>(envelope))
+            writer.newLine()
+            writer.flush()
+        }
+    }
+
+    private fun registerConnectedPeer(peer: PeerWalletSummary) {
+        if (peer.userId == localIdentityPeer?.userId) return
+        peerMap[peer.userId] = peer.copy(
+            isOnline = true,
+            isDirectTcpConnected = true,
+            lastSeenMillis = System.currentTimeMillis()
+        )
+        val sorted = peerMap.values.sortedByDescending { it.lastSeenMillis }
+        _discoveredPeers.value = sorted
+        _meshStatus.update { it.copy(connectedPeerCount = sorted.size) }
+    }
+
+    private fun markPacketSeen(packetId: String): Boolean {
+        synchronized(seenPacketIds) {
+            if (!seenPacketIds.add(packetId)) return false
+            if (seenPacketIds.size > 512) {
+                val first = seenPacketIds.firstOrNull()
+                if (first != null) seenPacketIds.remove(first)
+            }
+            return true
+        }
+    }
+
+    private fun startNsd(port: Int, peerId: String) {
+        runCatching {
+            val mgr = context.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            nsdManager = mgr
+            val info = NsdServiceInfo().apply {
+                serviceName = "dtra-${peerId.takeLast(8)}"
+                serviceType = NSD_SERVICE_TYPE
+                setPort(port)
+            }
+            val rListener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(nsdServiceInfo: NsdServiceInfo) {
+                    _meshStatus.update { it.copy(nsdActive = true) }
+                }
+
+                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+                override fun onServiceUnregistered(arg0: NsdServiceInfo) = Unit
+                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            }
+            regListener = rListener
+            mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, rListener)
+
+            val dListener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(regType: String) = Unit
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    if (service.serviceType.contains("_dtra-pqc") && !service.serviceName.endsWith(peerId.takeLast(8))) {
+                        runCatching {
+                            @Suppress("DEPRECATION")
+                            mgr.resolveService(service, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+                                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                    @Suppress("DEPRECATION")
+                                    val host = serviceInfo.host?.hostAddress ?: return
+                                    val resolvedPort = serviceInfo.port
+                                    if (resolvedPort > 0) {
+                                        scope.launch {
+                                            connectToPeer("$host:$resolvedPort")
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                    }
+                }
+
+                override fun onServiceLost(service: NsdServiceInfo) = Unit
+                override fun onDiscoveryStopped(serviceType: String) = Unit
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            }
+            discListener = dListener
+            mgr.discoverServices(NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, dListener)
+        }
+    }
+
+    private fun stopNsd() {
+        val mgr = nsdManager ?: return
+        regListener?.let { runCatching { mgr.unregisterService(it) } }
+        discListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
+        regListener = null
+        discListener = null
+    }
+
+    private fun resolveLocalIpv4Address(): String {
+        return runCatching {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback) continue
+                for (addr in Collections.list(intf.inetAddresses)) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress
+                        if (!ip.isNullOrBlank()) return@runCatching ip
+                    }
+                }
+            }
+            "127.0.0.1"
+        }.getOrDefault("127.0.0.1")
+    }
+
+    companion object {
+        const val NSD_SERVICE_TYPE = "_dtra-pqc._tcp."
+    }
+}

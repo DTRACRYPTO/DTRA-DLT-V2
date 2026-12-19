@@ -1,12 +1,12 @@
-# DTRA Quantum: Post-Quantum DAG Distributed Ledger, Encrypted Smart Contracts, Multi-Token Wallet, and Privacy-Preserving Escrow
+# DTRA Quantum: Sovereign P2P Post-Quantum DAG Ledger, ML-LSAG Ring Signatures, Encrypted Smart Contracts, and Ephemeral PGP Commerce
 
-**Technical White Paper — Version 13.0 (Protocol v3)**  
-**Author:** Rev. Joseph W. Lathus  
+**Technical White Paper — Version 14.0 (Protocol v3 • App v26.0)**  
+**Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
 **Organization:** Safeth Ministries  
 **Copyright:** © 2026 Safeth Ministries. All Rights Reserved.  
-**Date:** December 18, 2026  
-**Repository Identifier:** `com.aistudio.dtraquantum.vqxkzm` (`dtra_mainnet_v3`)  
-**Platform Anchor:** `SAFETH Cash (0.0.1464649)` • `SAFETH Token` • `DTRA Token`
+**Date:** December 19, 2026  
+**Repository Identifier:** `com.aistudio.dtraquantum.vqxkzm` (`dtra-pqc-p2p-mainnet-v1`)  
+**Platform Anchor:** `SAFETH Cash (0.0.1464649)` • `SAFETH Token (SFT)` • `DTRA Token (DTRA)`
 
 ---
 
@@ -14,76 +14,77 @@
 
 1. [Executive Summary](#1-executive-summary)
 2. [Vision, Problem Statement, and Design Principles](#2-vision-problem-statement-and-design-principles)
-3. [System Architecture Overview](#3-system-architecture-overview)
+3. [Sovereign P2P System Architecture](#3-sovereign-p2p-system-architecture)
 4. [Post-Quantum Cryptographic Foundation](#4-post-quantum-cryptographic-foundation)
-5. [DAG-Style Multi-Node Consensus Protocol](#5-dag-style-multi-node-consensus-protocol)
-6. [DTRA Smart Contract Suite & Adaptive Defense Engine](#6-dtra-smart-contract-suite--adaptive-defense-engine)
-7. [Tokenomics, Multi-Token Wallet & Zero-Knowledge Privacy](#7-tokenomics-multi-token-wallet--zero-knowledge-privacy)
-8. [CSV-to-SAFETH Data Contribution & Buyer Exchange](#8-csv-to-safeth-data-contribution--buyer-exchange)
-9. [Anonymous Marketplace & Protected Product Image NFTs](#9-anonymous-marketplace--protected-product-image-nfts)
-10. [Tracking-Gated, Feedback-Verified PGP + HTLC Escrow](#10-tracking-gated-feedback-verified-pgp--htlc-escrow)
-11. [Cloud Synchronization & Zero-Trust Security Architecture](#11-cloud-synchronization--zero-trust-security-architecture)
-12. [Mobile Performance Engineering & Cryptographic Benchmarks](#12-mobile-performance-engineering--cryptographic-benchmarks)
-13. [Full Security Audits, Integrity Checks & Remediation Log](#13-full-security-audits-integrity-checks--remediation-log)
-14. [Deployment & Platform Stress Test Results](#14-deployment--platform-stress-test-results)
+5. [Custom DAG-Style ML-LSAG Ring Signatures & Stealth Addressing](#5-custom-dag-style-ml-lsag-ring-signatures--stealth-addressing)
+6. [DAG-Style Multi-Node Consensus & Dandelion++ P2P Mesh](#6-dag-style-multi-node-consensus--dandelion-p2p-mesh)
+7. [RAM-Only Ephemeral PGP-Encrypted P2P Messaging (`FLAG_SECURE`)](#7-ram-only-ephemeral-pgp-encrypted-p2p-messaging-flag_secure)
+8. [DTRA Smart Contract Suite & Adaptive Defense Engine](#8-dtra-smart-contract-suite--adaptive-defense-engine)
+9. [Tokenomics, Live Price Oracle, Multi-Token Wallet & Default-ON Privacy](#9-tokenomics-live-price-oracle-multi-token-wallet--default-on-privacy)
+10. [Real CSV-to-SAFETH Data Contribution & Direct Token Purchase Rails](#10-real-csv-to-safeth-data-contribution--direct-token-purchase-rails)
+11. [Anonymous Marketplace, Custom Categories & Protected Image NFTs](#11-anonymous-marketplace-custom-categories--protected-image-nfts)
+12. [Tracking-Gated, Feedback-Verified PGP + HTLC Escrow](#12-tracking-gated-feedback-verified-pgp--htlc-escrow)
+13. [Anonymity Analysis vs. Monero & Zcash — Local Verification vs. External Scale](#13-anonymity-analysis-vs-monero--zcash--local-verification-vs-external-scale)
+14. [Mobile Performance, Audits, Cross-Platform Builds & Test Results](#14-mobile-performance-audits-cross-platform-builds--test-results)
 15. [Application Modules & Source Code Map](#15-application-modules--source-code-map)
 16. [Honest Architectural Disclosures & Threat Model Scope](#16-honest-architectural-disclosures--threat-model-scope)
-17. [Roadmap & Future Enhancements](#17-roadmap--future-enhancements)
+17. [Roadmap & Independent Verification Plan](#17-roadmap--independent-verification-plan)
 18. [Standards, References & Attribution](#18-standards-references--attribution)
 
 ---
 
 ## 1. Executive Summary
 
-**DTRA Quantum** is a mobile-native, post-quantum distributed ledger platform built for Android (Kotlin, Jetpack Compose, Material Design 3) by **Safeth Ministries**. It combines standardized NIST post-quantum cryptography with a DAG-style multi-node consensus engine, an encrypted smart contract suite capable of operating on blinded state commitments, a multi-token wallet with zero-knowledge privacy toggles, a PII-redacting CSV data exchange, an anonymous peer-to-peer product marketplace with OS-level screenshot-protected Product Image NFTs, and a delivery-tracked, positive-feedback-gated PGP + HTLC escrow system.
+**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, build `v26.0`), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build pipelines and dual-OS GitHub Actions CI.
 
-Unlike conventional mobile wallets that rely solely on Shor-vulnerable classical elliptic-curve cryptography (`ECDSA P-256` / `secp256k1`) and defer all ledger operations to centralized RPC servers, every DTRA Quantum installation contributes **four active post-quantum validator nodes** (`ML-DSA-65`, `ML-DSA-65`, `ML-DSA-87`, and `SLH-DSA-128f`, each paired with `ML-KEM-768` key encapsulation) to the shared `dtra_mainnet_v3` network.
+In **Version 14.0**, DTRA Quantum eliminates all centralized cloud infrastructure—removing Firebase, Cloud Firestore, and Google Sign-In completely—and replaces them with a **zero-server Sovereign P2P TCP + LAN NSD + Dandelion++ mesh** paired with **custom post-quantum DAG-style linkable ring signatures (`ML-LSAG`)**, **Default-ON privacy**, and **RAM-only timed self-destructing PGP messaging**.
 
-Key milestones verified as of **Version 13.0** (`versionCode = 13`):
+Every participating device operates **four active post-quantum validator nodes** (`ML-DSA-65`, `ML-DSA-65`, `ML-DSA-87`, and `SLH-DSA-128f`, each paired with `ML-KEM-768` key encapsulation) synchronized directly peer-to-peer across `dtra-pqc-p2p-mainnet-v1`.
 
-- **100% NIST Post-Quantum Primitive Coverage:** FIPS 202 (`SHA3-256`, `SHAKE-256`), FIPS 203 (`ML-KEM-768`), FIPS 204 (`ML-DSA-65` / `ML-DSA-87`, with `ML-DSA-44` benchmarked), and FIPS 205 (`SLH-DSA-128f`) powered by BouncyCastle `1.80`.
-- **5 Modular Encrypted Smart Contracts + Custom Deployment:** Deployed from `/contracts/` manifests and `DtraContractRegistry`, operating under `ML-KEM-768 + AES-256-GCM + SHA3-256` envelopes with adaptive exploit defense.
-- **Zero-Trust Cloud Security Rules Deployed:** Default-deny Cloud Firestore rules governing 7 core collections and private buyer-secret subcollections, verified and updated to support anonymous zero-knowledge marketplace listings without weakening ownership or escrow settlement checks.
-- **14 / 14 Automated Unit & Robolectric Stress Tests Passing** (`0` failures, `0` errors), including a **16-validator multi-device cluster**, **24 cross-node `ML-KEM-768` handshakes**, **10 deployed encrypted contracts**, **70 contract calls**, **20 exploit-probe waves**, **20 consensus rounds / 100 PQC-signed records**, and full end-to-end anonymous marketplace, dispute, PGP/HTLC release, and timelock refund cycles.
-- **Mobile-First Latency:** Everyday lattice cryptography executes in **0.21–3.55 ms** per operation off the main UI thread, preserving responsive scrolling and interaction on Android devices.
+Key engineering milestones verified as of **December 19, 2026**:
+
+- **Zero Centralized Servers or Cloud Auth:** Boots directly into `P2pIdentityManager` (multi-profile post-quantum Identity Vault) and `DtraP2pMeshEngine` (TCP `ServerSocket` + Android `NsdManager` + `dtra-peer://` invite links + Dandelion++ stem/fluff propagation + Room SQLite v6).
+- **Custom DAG-Style `ML-LSAG` Linkable Ring Signatures (`DagRingSignatureEngine`):** Module-lattice ring signatures over $R_q = \mathbb{Z}_q[X]/(X^{64}+1)$ ($q = 8{,}380{,}417$, $m = 2$, $k = 3$) with statistical-ZK rejection sampling ($\|z_j\|_\infty \le 32{,}739$), cross-round DAG decoy selection ($\ge 11$ ring members), deterministic `SHA3-256` double-spend Key Images, and `ML-KEM-768` one-time stealth outputs with 2-byte view tags.
+- **Default-ON Privacy Policy:** Wallet transfers and marketplace listings enforce `ML-LSAG` ring signatures, stealth addressing, and seller masking by default (`isPrivacyDefaultOn = true`, persisted locally), requiring an explicit opt-out toggle with an amber linkability warning.
+- **RAM-Only Ephemeral PGP P2P Messaging (`PgpMessageEngine`, `MessagesScreen`):** `ML-KEM-768 + AES-256-GCM` envelopes wrapping `ML-DSA-65` ASCII-armored PGP messages, held exclusively in `CharArray`-backed volatile buffers zero-filled with `\u0000` on TTL expiry (`10s–15m`), **Burn on View** (`5s`), manual/panic wipe, or remote `ChatWipeSignal`, protected by OS-level `FLAG_SECURE` and verified to leave zero database or disk traces.
+- **Live Supply-and-Demand Price Oracle & Multi-Token Vault:** Tracks `SAFETH` (`$0.10`), `SFT` (`$1.00`), and dynamic `DTRA` (`$10.00` base, `$1.00–$100.00` bounds), alongside Cash App (`$Safeth`), BTC, HBAR, ETH, and MoonPay purchase rails, deposit notifications, and cash-register audio alerts.
+- **Real-CSV-Only Data Ingestion & Custom-Category Commerce:** Accepts only genuine user CSV uploads (`Amazon`, `eBay`, `Temu`, `Facebook`) with `SHA3-256` PII redaction (sample shortcuts removed), custom dynamic marketplace categories via dropdown menus, `FLAG_SECURE` Product Image NFTs, and PGP + HTLC escrow.
+- **46 / 46 Automated Unit & Robolectric Tests Passing (`0` failures, `0` errors, `0` skipped)** across 11 suites plus verified `:app:assembleDebug` compilation.
 
 ---
 
 ## 2. Vision, Problem Statement, and Design Principles
 
-### 2.1 The Problem
+### 2.1 Challenges Addressed
 
-Modern digital commerce, consumer data monetization, and decentralized finance face four converging risks:
-
-1. **The Quantum Harvest-Now, Decrypt-Later Threat:** Most production blockchains and wallet protocols depend on RSA or elliptic-curve signatures (`ECDSA` / `Ed25519`), which are vulnerable to polynomial-time attacks via Shor's algorithm on cryptographically relevant quantum computers.
-2. **Uncompensated & Privacy-Violating Consumer Data:** Retail platforms collect high-value purchase and behavioral histories (Amazon, eBay, Temu, Facebook) while exposing raw personally identifiable information (PII) and returning zero direct economic value to the individual.
-3. **Counterparty Fraud & Asset Copying in P2P Marketplaces:** Peer-to-peer commerce lacks trustworthy cryptographic linkage between physical carrier delivery confirmation, buyer satisfaction, escrow release, and verified digital product proof-of-ownership.
-4. **Heavyweight Cryptographic Friction on Mobile:** Traditional homomorphic encryption (FHE) and zero-knowledge SNARK provers consume excessive CPU, memory, and battery on consumer smartphones, discouraging adoption outside desktop/server environments.
+1. **The Quantum "Harvest Now, Decrypt Later" Threat:** Elliptic-curve protocols (`secp256k1`, `Ed25519`, Curve25519, pairing SNARKs) risk key recovery, signature forgery, and retrospective ring/graph de-anonymization under Shor's algorithm.
+2. **Cloud Relay & Metadata Leakage:** Mobile crypto tools that rely on Firebase, central REST APIs, or OAuth providers leak social graphs, IP-to-wallet links, and listing metadata to infrastructure operators.
+3. **Optional Privacy Leakage:** Systems where privacy is opt-in (such as transparent vs. shielded pool splits) suffer from minimal anonymity adoption and inadvertent plaintext exposure.
+4. **Forensic Traces in P2P Trade Coordination:** Traditional messaging persists plaintext chat logs in SQLite databases or cloud push servers long after an escrow trade concludes.
 
 ### 2.2 DTRA Quantum Design Principles
 
 | Principle | Architectural Implementation |
 |---|---|
-| **Quantum Resistance by Default** | Every node identity, record signature, quorum vote, PGP escrow approval, and peer gossip envelope uses NIST post-quantum standards (FIPS 202/203/204/205). |
-| **Algorithmic Diversity** | Consensus combines lattice-based (`ML-DSA-65`, `ML-DSA-87`) and stateless hash-based (`SLH-DSA-128f`) validators so a mathematical break in one family cannot unilaterally forge quorum. |
-| **Privacy by Choice & Default Redaction** | Automatic `SHA3-256` PII column redaction on CSV ingestion, optional Zero-Knowledge private wallet transfers, and anonymous ZK merchant listing masks. |
-| **Human-Centered Escrow Safety** | Buyer funds remain cryptographically held in HTLC escrow until carrier tracking confirms `DELIVERED` *and* the buyer submits positive feedback (`4–5★`) with a PGP-style `ML-DSA-65` signature. |
-| **Zero-Trust Persistence** | Local Room database caching paired with default-deny Cloud Firestore security rules, owner-only private key vaults, immutable ledger rounds, and atomic settlement `WriteBatch` rules. |
-| **Practical Mobile Performance** | Lattice math runs off the main thread via Kotlin Coroutines (`Dispatchers.Default` / `Dispatchers.IO`), paired with lightweight cryptographic commitments rather than multi-second mobile FHE provers. |
+| **Post-Quantum Native** | Every validator key, DAG record, quorum vote, ring signature (`ML-LSAG`), stealth output, PGP escrow approval, and chat envelope uses NIST PQC or module-lattice primitives (`ML-DSA`, `SLH-DSA`, `ML-KEM`, `SHA3-256`). |
+| **Zero-Server Sovereignty** | Direct TCP sockets, LAN NSD (`_dtra-pqc._tcp.`), `dtra-peer://` invite URIs, local Identity Vault profiles, and Dandelion++ stem/fluff gossip remove cloud servers completely. |
+| **Default-ON Anonymity** | `isPrivacyDefaultOn = true` applies `ML-LSAG` DAG ring proofs (`>= 11` decoys), stealth outputs, and masked seller identities automatically unless explicitly toggled off. |
+| **Zero-Trace Ephemeral Comms** | Private PGP messages live only inside `CharArray` RAM buffers wiped with `\u0000` on expiry or burn, never touching SQLite or disk, shielded by `FLAG_SECURE`. |
+| **Algorithmic Diversity** | Consensus pairs lattice (`ML-DSA-65/87`) and hash-based (`SLH-DSA-128f`) validators so a single cryptanalytic break cannot forge finality. |
+| **Intellectual Honesty** | `AuditScreen` and this paper separate verified local math/tests from real-world global node scale and external academic peer review. |
 
 ---
 
-## 3. System Architecture Overview
+## 3. Sovereign P2P System Architecture
 
-DTRA Quantum uses a layered MVVM architecture on Android (`minSdk = 24`, `targetSdk = 37`, `compileSdk = 37`) with Jetpack Compose Material Design 3, adaptive `NavigationBar` / `NavigationRail` chrome, dual local-and-cloud persistence, and modular cryptographic/contract engines.
+DTRA Quantum follows a clean MVVM + Repository architecture on Android (`minSdk = 24`, `targetSdk = 37`, `compileSdk = 37`) with adaptive `NavigationBar` (compact) and `NavigationRail` (medium/expanded) chrome:
 
 ```text
 +-----------------------------------------------------------------------------+
 |                        JETPACK COMPOSE M3 UI LAYER                          |
-|  AuthScreen  |  UploadScreen  |  MarketEscrowScreen  |  LedgerScreen        |
-|              |  WalletScreen  |  AuditScreen         |  NodesScreen         |
-|  Components: StatusPill, MerkleProofDialog, ProtectedImageNftDialog         |
-|              (OS-level WindowManager.LayoutParams.FLAG_SECURE)              |
+|  UploadScreen  |  MarketEscrowScreen  |  LedgerScreen  |  WalletScreen      |
+|  AuditScreen   |  MessagesScreen (FLAG_SECURE) | IdentityVaultScreen        |
+|  NodesScreen   |  Components: BuyTokensCard, DepositBanner, ImageNftDialog  |
 +-----------------------------------------------------------------------------+
                                       |
                            StateFlow / Coroutines
@@ -91,451 +92,256 @@ DTRA Quantum uses a layered MVVM architecture on Android (`minSdk = 24`, `target
 +-----------------------------------------------------------------------------+
 |                          VIEWMODEL ORCHESTRATION                            |
 |                             DltViewModel.kt                                 |
-|  Balances • CSV Workflow • Anonymous Listings • Escrow • Audits • Metrics  |
+|  P2P Lifecycle • ML-LSAG Ring Signing • RAM-Only Chat Timers • Price Oracle |
 +-----------------------------------------------------------------------------+
-           |                          |                          |
-           v                          v                          v
-+---------------------+   +-----------------------+   +-----------------------+
-|  DtraSmartContract  |   |   DltConsensusEngine  |   |   Cryptographic Core  |
-|       Engine        |   |                       |   |                       |
-| - Adaptive Defense  |   | - DAG Event Linking   |   | - QuantumCryptoEngine |
-| - 5 Core Contracts  |   | - Virtual Voting BFT  |   | - MerkleTree (SHA3)   |
-| - Custom Encrypted  |   | - Buyer KEM Bundles   |   | - PgpEscrowEngine     |
-|   Deployments       |   | - Chain Audit Report  |   | - ImageNftVault       |
-+---------------------+   +-----------------------+   +-----------------------+
-           |                          |                          |
-           +--------------------------+--------------------------+
-                                      |
-                 +--------------------+--------------------+
-                 v                                         v
-+---------------------------------+     +-------------------------------------+
-|     LOCAL PERSISTENCE (Room)    |     |   CLOUD SYNC (Firebase / Auth)      |
-|  DltDatabase (SQLite via KSP)   |     | - Google Sign-In (CredentialMgr)    |
-|  Validators, Blocks, Records,   |     | - FirestoreDltRepository            |
-|  Marketplace, Escrows, NFTs     |     | - Network: dtra_mainnet_v3          |
-|  Private filesDir/nft_images/   |     | - Zero-Trust firestore.rules        |
-+---------------------------------+     +-------------------------------------+
+       |                       |                       |                 |
+       v                       v                       v                 v
++--------------+    +--------------------+    +----------------+   +----------+
+| Sovereign    |    |  Cryptographic &   |    | Consensus &    |   | Smart    |
+| P2P Mesh     |    |  Privacy Core      |    | Tokenomics     |   | Contract |
+|              |    |                    |    |                |   | Engine   |
+| - DtraP2pMesh|    | - QuantumCryptoEng |    | - DltConsensus |   |          |
+|   Engine     |    | - DagRingSignature |    | - DtraPrice    |   | - 5 Core |
+| - P2pIdentity|    |   Engine (ML-LSAG) |    |   Oracle       |   | - Custom |
+|   Manager    |    | - PgpMessageEngine |    | - TokenRegistry|   | - Defense|
+| - Dandelion++|    | - PgpEscrowEngine  |    | - TxPolicy     |   |          |
+|   Stem/Fluff |    | - MerkleTree       |    | - CsvProcessor |   |          |
++--------------+    +--------------------+    +----------------+   +----------+
+       |                                              |
+       +----------------------+-----------------------+
+                              v
++-----------------------------------------------------------------------------+
+|                     LOCAL PERSISTENCE (Room SQLite v6)                      |
+|  DltDatabase: validators, blocks, records, marketplace_items, escrows,      |
+|               nfts, token_purchases, p2p_peers                              |
+|  Private filesDir/nft_images/ (Zero SQLite/disk tables for private chat)    |
++-----------------------------------------------------------------------------+
 ```
 
-### Primary User-Facing Navigation Routes (Type-Safe Navigation Compose)
+### Navigation Routes (`MainActivity.kt`, `@Serializable` Navigation Compose)
 
-1. **`UploadRoute` (`UploadScreen`):** Select retail/social CSV export source (`Amazon`, `eBay`, `Temu`, `Facebook`), preview PII redaction & `SAFETH Cash` reward calculation, sign with `ML-DSA`/`SLH-DSA`, submit to DAG, and manage local/network validator nodes (`NodesScreen`).
-2. **`MarketRoute` (`MarketEscrowScreen`):** Browse and publish physical/digital products (`Electronics`, `TVs`, `Books`, `Games`, `Audio`, `Appliances`, `Collectibles`), toggle **Zero-Knowledge Anonymous Listing**, upload or capture product photos sealed into `ImageNftVault` (`FLAG_SECURE`), purchase with HTLC escrow, submit carrier tracking, post positive/negative feedback, release via PGP signature, or trigger timelock refunds.
-3. **`LedgerRoute` (`LedgerScreen`):** Inspect sealed DAG consensus rounds, parent hash links (`selfParentHash` & `otherParentHash`), quorum signatures, individual signed records, interactive **Merkle Inclusion Proofs**, and **Protected Product Image NFTs** (with the redundant "SAFETH & Buyers" sub-tab removed for clarity and streamlined into dedicated Wallet/Exchange flows).
-4. **`WalletRoute` (`WalletScreen`):** Dedicated multi-token wallet supporting **SAFETH Cash (`0.0.1464649`)**, **SAFETH Token**, and **DTRA Token**, featuring copyable post-quantum wallet address (`dtra-pq1...`), quick amount presets (`0.005`, `0.050`, `0.250`, `1.000`), recipient paste/send form, and **Zero-Knowledge Private Transfer Toggle** to hide transfers from the public DAG ledger.
-5. **`AuditRoute` (`AuditScreen`):** Execute full cryptographic chain audits, tamper-injection & restoration verification, `ML-KEM-768` peer gossip handshake diagnostics, live on-device PQC algorithm benchmarks vs. legacy `ECDSA P-256`, smart contract suite deployment & custom encrypted contract launch, and adaptive exploit defense probes.
+1. **`UploadRoute` (`UploadScreen`):** Import **real CSV files only** (`Amazon`, `eBay`, `Temu`, `Facebook`) via Android SAF picker, preview `SHA3-256` PII redaction & `SAFETH Cash` rewards, sign into DAG, and inspect `NodesScreen` P2P/Dandelion++ status.
+2. **`MarketRoute` (`MarketEscrowScreen`):** Browse and list products using **dropdown category filtering & on-the-fly custom category creation**, Default-ON ZK seller masking + `ML-LSAG` proof, `FLAG_SECURE` Image NFTs, HTLC escrow purchase, tracking updates, positive PGP release, or timelock refund.
+3. **`LedgerRoute` (`LedgerScreen`):** Inspect DAG consensus rounds, `previousHash`/`otherParentHash` links, `ML-LSAG` ring proofs & key images, Merkle inclusion proofs (`MerkleProofDialog`), and Protected Image NFTs (`ProtectedImageNftDialog`).
+4. **`WalletRoute` (`WalletScreen`):** Manage `SAFETH Cash`, `SAFETH Token`, and `DTRA Token` with live USD quotes from `DtraPriceOracle`, **Default-ON ML-LSAG privacy toggle** (explicit opt-out warning), rotating `dtra-pq1...` privacy tags, `BuyTokensCard` rails (`$Safeth`, BTC, HBAR, ETH, MoonPay), and Treasury controls (`AdminTreasuryControlCard` for `JoeTattooski@gmail.com` alias).
+5. **`MessagesRoute` (`MessagesScreen`):** `FLAG_SECURE`-locked ephemeral PGP private messaging over direct P2P TCP sockets with countdown timers (`10s–15m`), **Burn on View**, remote wipe signals, and **Panic Wipe All**.
+6. **`AuditRoute` (`AuditScreen`):** Execute full chain + ring-signature + key-image audits, tamper injection/restoration, `ML-KEM-768` P2P handshakes, live PQC vs. ECDSA benchmarks, smart-contract exploit probes, and **Honest Monero Comparison** verification.
+7. **`IdentityVaultRoute` (`AuthScreen.kt` -> `IdentityVaultScreen`):** Switch local P2P identities, configure display/email aliases, rotate post-quantum keys, copy `dtra-peer://` invite URIs, and export offline JSON identity backups.
 
 ---
 
 ## 4. Post-Quantum Cryptographic Foundation
 
-All cryptographic primitives reside in `app/src/main/java/com/example/crypto/` and are implemented using **BouncyCastle `1.80`** (`bcprov-jdk18on` and `bcpkix-jdk18on`) alongside Android JCA `AES/GCM/NoPadding`.
+Implemented in `app/src/main/java/com/example/crypto/` using BouncyCastle `1.80` (`bcprov-jdk18on`, `bcpkix-jdk18on`) and JCA `AES/GCM/NoPadding`:
 
-### 4.1 Cryptographic Primitive Inventory
-
-| Layer | Standard | Algorithm | Security Basis | Role in DTRA Quantum |
-|---|---|---|---|---|
-| **Hashing** | NIST FIPS 202 | `SHA3-256` | Sponge (Keccak) | Record digests, DAG headers, Merkle trees, HTLC hashlocks, PII redaction, key fingerprints |
-| **XOF / KDF** | NIST FIPS 202 | `SHAKE-256` | Sponge (Keccak) | Deriving 256-bit `AES-GCM` symmetric keys from `ML-KEM-768` shared secrets |
-| **Key Encapsulation** | NIST FIPS 203 | `ML-KEM-768` | Module-LWE (Lattice) | Peer gossip replication envelopes, encrypted buyer dataset bundles, contract encryption envelopes |
-| **Symmetric AEAD** | NIST SP 800-38D | `AES-256-GCM` | Authenticated Cipher | 12-byte random IV, 128-bit GCM auth tag for encapsulated payloads |
-| **Primary Signatures** | NIST FIPS 204 | `ML-DSA-65` | Module-LWE / SIS (Cat 3, 192-bit PQ) | Validator nodes Alpha/Beta, PGP-style escrow approvals, contract & NFT signing |
-| **High-Security Signatures** | NIST FIPS 204 | `ML-DSA-87` | Module-LWE / SIS (Cat 5, 256-bit PQ) | Arbitrator Validator Node Gamma, confidential contract verification |
-| **Backup Signatures** | NIST FIPS 205 | `SLH-DSA-128f` | Stateless Hash-Based (`SHA2-128f`) | Edge Relay Node Delta; defense-in-depth against lattice cryptanalysis |
-| **Classical Baseline** | FIPS 186-4 | `ECDSA P-256` | Elliptic Curve (Broken by Shor) | Benchmark comparison only — **never used for ledger security** |
-
-### 4.2 Domain-Separated SHA3-256 Merkle Trees (`MerkleTree.kt`)
-
-To prevent second-preimage attacks between leaves and internal nodes, `MerkleTree` uses RFC-style single-byte domain separation prefixes:
-
-- **Leaf hash:** $\text{Leaf}(h) = \text{SHA3-256}(\mathtt{0x00} \mathbin{\|} h)$
-- **Internal node hash:** $\text{Parent}(L, R) = \text{SHA3-256}(\mathtt{0x01} \mathbin{\|} L \mathbin{\|} R)$
-- **Odd-node promotion:** When a tree level contains an odd number of nodes, the trailing node is paired with itself (`right = left`).
-- **Empty tree sentinel:** $\text{SHA3-256}(\text{"DTRA\_EMPTY\_MERKLE\_TREE"})$.
-
-Every sealed record stores its `merkleIndex`, allowing instant client-side generation and verification of `MerkleProof` inclusion paths inside `MerkleProofDialog`.
-
-### 4.3 Hybrid `ML-KEM-768` + `AES-256-GCM` Envelope Flow
-
-```text
-Sender (Node A)                                         Receiver (Node B)
----------------                                         -----------------
-1. ML-KEM-768 Encapsulate(B.kemPublicKey)
-   -> (sharedSecret, encapsulation [1,088 B])
-2. aesKey = SHAKE-256(sharedSecret, 32 bytes)
-3. iv = SecureRandom(12 bytes)
-4. ciphertext = AES-256-GCM-Encrypt(aesKey, iv, payload)
-5. Transmit {encapsulation, iv, ciphertext,
-             sharedSecretSha3}  ---------------------->  6. ML-KEM-768 Extract(B.kemPrivateKey, encapsulation)
-                                                            -> sharedSecret
-                                                         7. aesKey = SHAKE-256(sharedSecret, 32 bytes)
-                                                         8. plaintext = AES-256-GCM-Decrypt(aesKey, iv, ciphertext)
-                                                            (Authenticated GCM tag verifies integrity)
-```
-
----
-
-## 5. DAG-Style Multi-Node Consensus Protocol
-
-Implemented in `DltConsensusEngine.kt`, DTRA Quantum replaces slow, energy-intensive proof-of-work with a **DAG-style Gossip-About-Gossip + Virtual Voting BFT** model designed for multi-device participation.
-
-### 5.1 Four-Node-Per-Device Validator Topology
-
-Each authenticated Android device provisions four distinct validator slots synced to `dtra_mainnet_v3`:
-
-| Slot ID | Node Name | Role | Signature Algorithm | Key Encapsulation |
-|---|---|---|---|---|
-| `node_alpha` | `Node-Alpha` | Primary Gossip Proposer | `ML-DSA-65` (FIPS 204) | `ML-KEM-768` (FIPS 203) |
-| `node_beta` | `Node-Beta` | Virtual Voting Witness | `ML-DSA-65` (FIPS 204) | `ML-KEM-768` (FIPS 203) |
-| `node_gamma` | `Node-Gamma` | Escrow Arbitrator | `ML-DSA-87` (FIPS 204) | `ML-KEM-768` (FIPS 203) |
-| `node_delta` | `Node-Delta` | Hash-Sig Edge Relay | `SLH-DSA-128f` (FIPS 205) | `ML-KEM-768` (FIPS 203) |
-
-### 5.2 Canonical Serialization & Round Header Format
-
-- **Canonical Record Preimage:**
-  ```text
-  DTRA-DAG-REC-V3|<id>|<recordType>|<dataSource>|<subject>|<payloadSha3>|<rowCount>|<dataBytes>|<contributionCredits>|<signerNodeId>|<timestampMillis>
-  ```
-- **Canonical DAG Event / Block Header:**
-  ```text
-  DTRA-DAG-EVT-V3|<index>|<consensusRound>|<previousHash>|<otherParentHash>|<merkleRoot>|<proposerNodeId>|<consensusTimestampMillis>
-  ```
-  where `blockHash = SHA3-256(header)`.
-
-### 5.3 Consensus Sealing Steps
-
-1. **Quorum Gate:** Requires at least `BFT_MIN_QUORUM = 3` online validators.
-2. **Pre-Seal Record Verification:** Every pending record undergoes `SHA3-256` payload recomputation and PQC signature verification against its signer node's public key before inclusion.
-3. **Merkle Commitment:** All record `payloadSha3` leaves are indexed and reduced to `merkleRoot`.
-4. **DAG Parent Linking:** Links `previousHash` (self-parent) and `otherParentHash` (peer gossip parent derived from prior Merkle root + peer signature fingerprint + round index).
-5. **Virtual Voting Median Timestamp:** Computes a deterministic consensus timestamp from the sorted median of validator sighting timestamps (`timestampMillis + idx * 7L`).
-6. **Multi-Algorithm Quorum Votes:** Every online validator signs `blockHash` using its respective algorithm (`ML-DSA-65`, `ML-DSA-87`, or `SLH-DSA-128f`).
-7. **Post-Quantum Gossip Replication Check:** Proposer encapsulates a `GOSSIP_SYNC` payload using the peer validator's `ML-KEM-768` public key and verifies decapsulation before sealing completes.
-
-### 5.4 Supported On-Chain Record Types (`RecordType`)
-
-| Record Type | Purpose |
-|---|---|
-| `CSV_CONTRIBUTION` | PII-redacted CSV dataset commitment & `SAFETH Cash` mint proof |
-| `SAFETH_TRANSFER` | Peer-to-peer public `SAFETH Cash` transfer |
-| `ESCROW_LOCK` | Bitcoin-style HTLC lock (`ON HOLD`) referencing `htlcHashLockSha3` |
-| `ESCROW_TRACKING` | Carrier tracking update & delivery milestone |
-| `ESCROW_FEEDBACK` | Buyer rating (`POSITIVE` / `NEGATIVE`, `1–5★`) & dispute hold record |
-| `ESCROW_RELEASE` | Positive feedback + PGP approval + revealed HTLC preimage settlement |
-| `ESCROW_REFUND` | Timelock refund returning escrowed value to buyer |
-| `MARKET_LISTING` | Marketplace product listing anchored to `nftTokenId` & image `SHA3-256` |
-| `NFT_MINT` | Product Image NFT provenance mint (`© Safeth Ministries`, `FLAG_SECURE`) |
-| `NFT_TRANSFER` | Post-escrow or direct ownership transfer of a Product NFT |
-| `CONTRACT_LAUNCH` | Smart contract deployment event with PQC/encryption envelope metadata |
-| `BUYER_LICENSE` | Encrypted buyer dataset bundle record |
-| `KEY_ATTESTATION` | Genesis charter & validator key attestation |
-
-### 5.5 Ledger Snapshot Export
-
-`DltConsensusEngine.exportLedgerSnapshotJson()` serializes the full validator registry, round headers, DAG parent links, `ML-KEM` digests, quorum vote counts, and record proofs into portable JSON labeled with protocol version `DTRA-DLT Quantum-Resistant v3 (© Safeth Ministries)`.
-
----
-
-## 6. DTRA Smart Contract Suite & Adaptive Defense Engine
-
-Smart contracts are organized in two synchronized locations:
-- **Portable JSON ABI & Manifest Directory:** `/contracts/` (`README.md` + 5 `.json` contract specs)
-- **Executable Kotlin Implementations:** `app/src/main/java/com/example/dlt/contracts/` (`DtraSmartContract.kt`, `DtraContractRegistry.kt`, and 5 contract classes) plus the orchestrating runtime `DtraSmartContractEngine.kt`.
-
-Every contract enforces the following baseline guarantees:
-- `isQuantumResistant = true` (`NIST ML-DSA-65 / ML-DSA-87 / SLH-DSA-128f` + `ML-KEM-768` + `SHA3-256`)
-- `isEncrypted = true` (`ML-KEM-768 + AES-256-GCM + SHA3-256` envelope)
-- `isUsableWhileEncrypted = true` (`Homomorphic Blind State Evaluation & Zero-Knowledge Verification`)
-- `copyrightOwner = "© Safeth Ministries"`
-
-### 6.1 Core Smart Contract Manifest
-
-| Contract Name | Address | Category | ABI Methods | Key Guarantees |
-|---|---|---|---|---|
-| **`DtraProductMarketV1`** | `0.0.1464649-MKT` | Marketplace | `mintProductImageNft`, `createListing`, `executeEncryptedCall` | Product Image NFT minting (`FLAG_SECURE`), `© Safeth Ministries` stamp, public & ZK anonymous listing flags |
-| **`DtraEscrowTrackFeedbackV1`** | `0.0.1464649-ESC` | Escrow | `lockFundsInEscrow`, `updateTrackingDelivered`, `releaseEscrowOnFeedback`, `refundEscrow` | 2-of-3 HTLC escrow hold, `PACKAGE_DELIVERED` tracking gate, negative feedback (`< 4★`) dispute hold, positive feedback + PGP release |
-| **`DtraCsvSafethSwapV1`** | `0.0.1464649-CSV` | Exchange | `swapCsvForSafeth`, `verifyDatasetAntiReplay` | `SHA3-256` PII redaction attestation, anti-replay digest check, instant `SAFETH Cash` mint accounting |
-| **`DtraWalletVaultV1`** | `0.0.1464649-WLT` | Treasury | `transferToken`, `verifyVaultBalances` | Multi-token support (`SAFETH Cash`, `SAFETH Token`, `DTRA Token`), public/ZK-private transfer toggle |
-| **`DtraConfidentialPrivacyV1`** | `0.0.1464649-ZKP` | Privacy | `verifyAnonymousSaleProof`, `executeHomomorphicBlindTransition` | Anonymous merchant settlement proofs, blinded state-root progression without plaintext disclosure |
-
-### 6.2 Custom Encrypted Contract Deployment
-
-Through `DtraSmartContractEngine.deployCustomEncryptedContract(...)`, authorized validators can deploy additional encrypted contracts directly onto active consensus rounds (e.g., `DtraAssetBridgeV1` at `0.0.1464649-<SUFFIX>`), automatically stamping:
-- `encryptedBytecodeEnvelope` (`SHA3-256` envelope digest tagged `[ML-KEM-768]`)
-- `encryptedStateRootSha3` and `encryptedStateCiphertext`
-- `zkCommitmentHash` (commitment digest)
-- `© Safeth Ministries` provenance metadata
-
-### 6.3 Adaptive Exploit Defense Engine
-
-`DtraSmartContractEngine` maintains an active runtime security policy (`ADAPTIVE_ACTIVE` → `ADAPTIVE_ELEVATED` → `LOCKDOWN_STRICT` when `globalThreatScore >= 50`) with four baseline defense rules:
-1. `CEI + Reentrancy Mutex` (Checks-Effects-Interactions single-entry guard)
-2. `Tracking Delivered + Positive Feedback Gate` (dispute-safe escrow lock)
-3. `ML-DSA Auth & Monotonic Nonce` (signature & strict `+1` nonce checks)
-4. `Homomorphic Blind State Verification` (encrypted-state transition check)
-
-| Exploit Probe Vector | Threat Delta | Severity | Automated Adaptive Response |
-|---|---|---|---|
-| `REENTRANCY_PROBE` | `+32` | Critical | Aborts recursive call, hardens CEI mutex cooldown, reduces gas ceiling by `15%` (floor `80,000`) |
-| `OVERFLOW_PROBE` | `+26` | Elevated | Blocks `Long.MAX_VALUE` wraparound, halves max payload cap (floor `262,144 B` / `256 KB`) |
-| `REPLAY_ATTACK_PROBE` | `+24` | Elevated | Rejects stale nonce / duplicate SHA3 digest, quarantines replay fingerprint |
-| `GAS_DOS_PROBE` | `+29` | Critical | Halts unbounded loop at gas ceiling, lowers adaptive gas ceiling by `20%` (floor `80,000`) |
-
-Legitimate signed calls gradually decay threat score (`-5` for typed valid calls, `-3` for encrypted state calls, floor `4`), returning the engine to nominal operation after baseline recovery.
-
----
-
-## 7. Tokenomics, Multi-Token Wallet & Zero-Knowledge Privacy
-
-### 7.1 Supported Assets
-
-| Token | Identifier / Anchor | Primary Utility |
+| Layer | Standard / Scheme | Role in DTRA Quantum |
 |---|---|---|
-| **SAFETH Cash** | `0.0.1464649` (1,000 micro-units = `1.000 SAFETH`) | Minted from PII-redacted CSV contributions; used for peer transfers, marketplace listings, and HTLC escrow settlement |
-| **SAFETH Token** | Multi-Token Vault (`DtraWalletVaultV1`) | Ecosystem token supported in the multi-token wallet and vault transfer contract |
-| **DTRA Token** | Multi-Token Vault (`DtraWalletVaultV1`) | Native network utility token supported alongside SAFETH assets in the wallet vault |
-
-### 7.2 Balance Accounting Formula (`DltUiState`)
-
-$$\text{availableSafethMicro} = \max\Big(0,\; \text{totalDataCredits} - \text{totalSafethTransferredOut} - \text{lockedInEscrowMicro} - \text{releasedEscrowSpentMicro}\Big)$$
-
-This prevents double-spending funds currently held inside active (`FUNDED_LOCKED`, `DELIVERED_AWAITING_PGP`, `DISPUTED`) or settled (`RELEASED_SETTLED`) escrows.
-
-### 7.3 Dedicated Wallet Tab (`WalletScreen.kt`)
-
-- **Asset Selector Chips:** Switch seamlessly between `SAFETH Cash`, `SAFETH Token`, and `DTRA Token`.
-- **Copyable Post-Quantum Address:** One-tap clipboard copy of the user's `dtra-pq1...` address.
-- **Quick Transfer Presets:** `0.005`, `0.050`, `0.250`, `1.000` plus free-form amount and memo entry.
-- **Zero-Knowledge Privacy Toggle:** Allows users to choose per transaction:
-  - **Public Broadcast (`isPrivate = false`):** Signed by the local validator, settled on the shared DAG ledger in an instant consensus round, and synced across all devices.
-  - **Zero-Knowledge Private (`isPrivate = true`):** Completed locally off the public DAG ledger so transaction metadata is not broadcast publicly, while contract calls track blinded privacy state roots via `DtraWalletVaultV1`.
-
-*(Note: The legacy "SAFETH & Buyers" sub-tab was removed from `LedgerScreen.kt` to give users a dedicated, uncluttered Wallet tab.)*
+| **Hashing** | NIST FIPS 202 (`SHA3-256`) | DAG headers, domain-separated Merkle trees (`0x00`/`0x01`), HTLC hashlocks, PII redaction, Key Images |
+| **XOF / KDF** | NIST FIPS 202 (`SHAKE-256`) | Derives symmetric keys, secret ring vectors, matrix $A$, and ring challenges |
+| **Key Encapsulation** | NIST FIPS 203 (`ML-KEM-768`) | Peer gossip, buyer bundles, smart contract envelopes, stealth outputs, and ephemeral PGP chat |
+| **AEAD Cipher** | NIST SP 800-38D (`AES-256-GCM`) | 12-byte random IV + 128-bit auth tag for all encapsulated payloads |
+| **Primary Signatures** | NIST FIPS 204 (`ML-DSA-65`) | Alpha/Beta validators, PGP escrow approvals, private PGP chat auth, NFTs |
+| **High-Sec Signatures** | NIST FIPS 204 (`ML-DSA-87`) | Arbitrator Validator Gamma (`256-bit` PQ category) |
+| **Backup Signatures** | NIST FIPS 205 (`SLH-DSA-128f`) | Hash-based Edge Relay Delta (`SHA2-128f`) |
+| **DAG Ring Signatures** | Custom `ML-LSAG` (`DagRingSignatureEngine`) | Post-quantum anonymous ring proofs & double-spend Key Images over $R_q$ |
 
 ---
 
-## 8. CSV-to-SAFETH Data Contribution & Buyer Exchange
+## 5. Custom DAG-Style ML-LSAG Ring Signatures & Stealth Addressing
 
-Implemented in `CsvDataProcessor.kt` and `DltConsensusEngine.kt`, users can upload real CSV exports (via Android SAF picker without broad storage permissions) or load built-in sample schemas for **Amazon**, **eBay**, **Temu**, and **Facebook**.
+Implemented in `DagRingSignatureEngine.kt` (`protocol = "DTRA-ML-LSAG-DAG-V1"`), DTRA Quantum eliminates trust in central mixers by embedding ring anonymity directly into the DAG consensus graph.
 
-### 8.1 Automatic PII Detection & SHA3-256 Redaction
+### 5.1 Algebraic Parameters Over Cyclotomic Ring $R_q$
 
-Any header matching sensitive keywords (`email`, `e-mail`, `phone`, `mobile`, `address`, `street`, `zip`, `postal`, `name`, `buyer`, `customer`, `card`, `payment`, `ip`, `ssn`, `account`) has every cell value replaced by:
+- **Polynomial Ring:** $R_q = \mathbb{Z}_q[X] / (X^N + 1)$ with degree $N = 64$ and prime modulus $q = 8{,}380{,}417$ (matching Dilithium-class modular arithmetic).
+- **Module Dimensions:** Matrix $A \in R_q^{M \times K}$ with $M = 2$, $K = 3$, deterministically derived via `SHAKE-256` from `"DTRA-DAG-ML-LSAG-MATRIX-A-V1"` (zero trusted setup).
+- **Short Secret Keys:** Secret vectors $s \in \{-1, 0, 1\}^{K \cdot N}$ map to public keys $P = A \cdot s \pmod q$.
+- **Statistical Zero-Knowledge Rejection Sampling:** Challenges have Hamming weight `CHALLENGE_WEIGHT = 28` ($\pm 1$ coefficients), masks sample uniformly inside `[-MASK_BOUND, MASK_BOUND]` (`32,767`), and signer responses must satisfy $\|z_\pi\|_\infty \le 32{,}739$ (`RESPONSE_NORM_BOUND`) so responses leak zero information about $s$.
 
-```text
-sha3:<first 10 hex characters of SHA3-256(rawValue)>
-```
+### 5.2 Dynamic Cross-Round DAG Decoy Selection
 
-Only the sanitized summary payload, headers, row count, byte count, and dataset `SHA3-256` digest are committed on-chain.
+In a linear chain, recent-coin heuristics narrow down signers. `DagRingSignatureEngine.selectDagDecoyRing()` constructs rings of size **`>= DEFAULT_MIN_RING_SIZE` (`11`)** by combining:
+1. Live discovered peer ring public keys (`peerRingKeys`),
+2. Distinct historical/parallel DAG vertices (`blocks`) across multiple consensus rounds, and
+3. Active multi-algorithm validator cover identities (`validators`).
 
-### 8.2 Contribution Reward Formula
+All three topological anchors—`dagSelfParentHash`, `dagOtherParentHash`, and `consensusRound`—are bound into `dagAnchorSha3` and hashed into every Fiat-Shamir step of the ring closure, preventing signature transplantation across DAG branches.
 
-$$\text{estimatedCredits (micro-SAFETH)} = (\text{rowCount} \times 1{,}250) + \left(\max\left(1, \left\lfloor \frac{\text{dataBytes}}{128} \right\rfloor\right) \times 10\right)$$
+### 5.3 Linkable Key Images & `ML-KEM-768` Stealth Outputs
 
-Equivalently: **1.250 SAFETH per valid row + 0.010 SAFETH per 128 bytes** of export data.
-
-### 8.3 Buyer Dataset Exchange & Encrypted Delivery Bundles
-
-`DltConsensusEngine.buildBuyerPackages()` aggregates verified, non-tampered `CSV_CONTRIBUTION` records by platform (priced at `totalRows * 2.50 + totalBytes / 1024.0` SAFETH). `encryptBuyerBundle()` packages matching record IDs, `SHA3-256` digests, sanitized schemas, and Merkle roots into a hybrid **`ML-KEM-768 + AES-256-GCM`** ciphertext envelope addressed strictly to the buyer node's public KEM key and verifies buyer decapsulation integrity.
-
----
-
-## 9. Anonymous Marketplace & Protected Product Image NFTs
-
-### 9.1 Zero-Knowledge Anonymous Listings
-
-Every product listing in `MarketEscrowScreen.kt` includes an **Anonymous Zero-Knowledge Listing toggle** (`isAnonymous`):
-- When `isAnonymous = true`, public-facing display fields are masked in `FirestoreModels.kt`:
-  - `sellerName` → `"Anonymous ZK Peer"`
-  - `sellerAddress` → `"dtra-pq1zk0000000000"`
-- **Security Rule Compatibility:** The authenticated `sellerUid` field is preserved strictly for Firestore authorization rules so the genuine seller can still attach shipment tracking numbers and buyers can safely link escrows to the listing (see [Section 13.2](#132-critical-pre-deploy-firestore-rules-audit--fix)).
-
-### 9.2 Image NFT Vault & OS-Level Anti-Screenshot Protection (`ImageNftVault.kt` & `ProtectedImageNftDialog.kt`)
-
-When a seller uploads a photo (via Android Photo Picker) or captures a picture while creating a listing:
-1. The image is normalized (`maxDimension = 1080px`) and written strictly to private app-internal storage (`filesDir/nft_images/`), deleting temporary cache captures.
-2. A `SHA3-256` digest is computed over the sealed PNG bytes, and `DtraSmartContractEngine.mintItemImageNft()` mints a `DTRA-IMG-####` Product Image NFT stamped with **`© Safeth Ministries`**, `ML-DSA`/`SLH-DSA` signature prefix, and `screenshotProtected = true`.
-3. Compact remote sync thumbnails (`maxDimension = 480px`, adaptive JPEG compression `≤ 220 KB`) are encoded to Base64 for cross-device Firestore distribution and cached into local private storage.
-4. **Dual-Layer Display Protection:**
-   - Marketplace/ledger cards render heavily **pixelated shielded previews** (`14px` downscale → `220×165` nearest-neighbor upscale) so crisp artwork is never exposed outside the protected viewer.
-   - Opening the full NFT launches `ProtectedImageNftDialog`, which applies **`WindowManager.LayoutParams.FLAG_SECURE`** to **both** the Dialog window and the host Activity window, blocking Android screenshots, screen recordings, and recents-app thumbnails.
+- **Double-Spend Protection:** Key image $I = H_p(pk_{\text{signer}} \mathbin{\|} \text{spendNonce}) \cdot s_{\text{signer}} \pmod q$ (`keyImageSha3`) is deterministic per `(signerSecret, spendNonce)` pair. Submitting two conflicting spends for the same nonce yields an identical `keyImageSha3` flagged immediately by consensus and `AuditScreen`, while distinct nonces yield computationally unlinkable Key Images.
+- **Stealth Outputs + View Tags:** Optional `StealthOutputEnvelope` seals `StealthClaimPayload` (recipient hint, asset symbol, amount, blinding factor, `spendNonce`) via `ML-KEM-768 + AES-256-GCM` alongside a 2-byte `viewTagHex` so recipients filter unmatched outputs in $O(1)$ without full KEM decapsulation.
 
 ---
 
-## 10. Tracking-Gated, Feedback-Verified PGP + HTLC Escrow
+## 6. DAG-Style Multi-Node Consensus & Dandelion++ P2P Mesh
 
-Implemented across `PgpEscrowEngine.kt`, `DltRepository.kt`, `FirestoreDltRepository.kt`, and `firestore.rules`, every marketplace purchase uses a **Bitcoin-style 2-of-3 Hash Time-Locked Contract (HTLC)** coupled with armored **PGP-style `ML-DSA-65`** release authorization.
+### 6.1 Four-Node-Per-Device Validator Topology
 
-### 10.1 Escrow State Machine
+Every device provisions four local validators (`node_alpha`, `node_beta`, `node_gamma`, `node_delta`) prefixed uniquely per peer instance so multi-peer synchronization preserves globally unique validator IDs (`BFT_MIN_QUORUM = 3`). Consensus binds canonical record strings (`DTRA-DAG-REC-V3|...`) into domain-separated `SHA3-256` Merkle roots and canonical round headers (`DTRA-DAG-EVT-V3|<index>|<round>|<previousHash>|<otherParentHash>|<merkleRoot>|<proposer>|<consensusTs>`).
 
-```text
-   [AVAILABLE]
-        |
-        | Buyer locks SAFETH Cash + generates (preimage, SHA3-256 hashLock)
-        v
-  [FUNDED_LOCKED]  ("On Hold • Awaiting Delivery", trackingStatus = AWAITING_SHIPMENT)
-        |   \
-        |    +--- Timelock Refund (Buyer/Seller) ---> [REFUNDED] -> Listing returns [AVAILABLE]
-        |
-        | Seller submits Carrier + Tracking Number (trackingStatus = IN_TRANSIT / DELIVERED)
-        v
-[DELIVERED_AWAITING_PGP]  (trackingStatus = DELIVERED)
-        |   \
-        |    +--- Buyer leaves NEGATIVE feedback (1-3★) ---> [DISPUTED] (Funds STAY ON HOLD)
-        |    |                                                   |
-        |    |                                  Timelock Refund / Positive Resolution
-        |    |                                                   |
-        |    v                                                   v
-        |  Buyer leaves POSITIVE feedback (4-5★)                 |
-        |  + Armored PGP (ML-DSA-65) Signature                   |
-        |  + Reveals HTLC Preimage (SHA3 == hashLock)            |
-        v                                                        |
-[RELEASED_SETTLED] <---------------------------------------------+
-  (Atomic WriteBatch: Escrow -> RELEASED_SETTLED,
-                      Listing -> SOLD,
-                      Product Image NFT -> Transferred to Buyer)
-```
+### 6.2 Sovereign P2P Wire Protocol (`P2pProtocol.kt`, `DtraP2pMeshEngine.kt`)
 
-### 10.2 Armored PGP-Style `ML-DSA-65` Escrow Approval Format
-
-`PgpEscrowEngine` generates armored public keys (`-----BEGIN DTRA PGP PUBLIC KEY BLOCK-----`) and signs clear release statements binding the escrow ID, item title, amount, timestamp, and revealed HTLC preimage:
-
-```text
------BEGIN DTRA PGP SIGNED MESSAGE-----
-Hash: SHA3-256
-Signer-Key-ID: 0x<LAST_16_HEX_OF_SHA3>
-
-ESCROW_ID=<escrowId>|ITEM=<title>|RELEASE=<amount>|HTLC_PREIMAGE=<hex>|TS=<millis>
------BEGIN DTRA PGP SIGNATURE-----
-<Base64 ML-DSA-65 Signature>
------END DTRA PGP SIGNATURE-----
-```
-
-Verification strictly checks four conditions: (1) valid block framing, (2) exact `expectedEscrowId` match, (3) `SHA3-256(preimage) == expectedHashLockSha3`, and (4) valid `ML-DSA-65` signature verification over the exact statement line. Any mismatch or tampering (such as modifying the SAFETH amount) causes immediate rejection.
+- **Transport:** Length/line-delimited JSON frames (`P2pWireMessage`) over direct TCP sockets (`ServerSocket(0)`), plus automatic LAN discovery via Android `NsdManager` (`_dtra-pqc._tcp.`).
+- **Portable Peer Pairing (`P2pInviteCodec`):** Encodes `dtra-peer://<host>:<port>?uid=...&name=...&wallet=...&pgpKeyId=...&kem=...&ring=...` URIs for QR/clipboard pairing across LAN or WAN endpoints.
+- **Dandelion++ Broadcast (`broadcastSnapshotWithDandelion`):**
+  1. **Stem Phase:** Randomizes connected peers and forwards a `P2pRelayPacket` (`phase = STEM`, `ttlHops > 0`, `originMasked = true`) along a linear stem hop before flipping state.
+  2. **Fluff Phase:** Expands packet dissemination (`phase = FLUFF`, `ttlHops = 0`) across connected peers, merging deduplicated packets (`seenPacketIds`) via `DltRepository.mergeRemoteP2pSnapshot()`.
+- **Conflict-Free Deduplicated Snapshot Sync:** `P2pNetworkSnapshot` synchronizes peers, validators, consensus blocks, records, marketplace items, HTLC escrows, NFTs, and key images without any centralized coordinator.
 
 ---
 
-## 11. Cloud Synchronization & Zero-Trust Security Architecture
+## 7. RAM-Only Ephemeral PGP-Encrypted P2P Messaging (`FLAG_SECURE`)
 
-### 11.1 Authentication & Firebase Backend
+Implemented in `PgpMessageEngine.kt` and `MessagesScreen.kt`, private P2P communication enforces strict ephemerality:
 
-- **Identity:** Real Google Sign-In via Jetpack `CredentialManager` (`googleid`) + Firebase Authentication (no anonymous auth).
-- **Database:** Named Cloud Firestore database `ai-studio-android-quantumd-39218106-c616-4943-9820-9fe29fae1cce` inside Firebase project `gen-lang-client-0423432668`.
-- **Shared Network Scope:** `networkId == "dtra_mainnet_v3"` for multi-device synchronization.
-- **Least-Privilege Android Manifest:** Only `INTERNET` and `ACCESS_NETWORK_STATE` permissions are declared; image capture/selection uses Android's `FileProvider` and zero-permission Photo Picker (no broad media/storage permissions).
+1. **Armored Post-Quantum PGP Signing & Sealing (`sealPgpMessage`):**
+   - Plaintext `CharArray` converts cleanly into UTF-8 bytes (intermediate byte arrays zeroed immediately after encoding).
+   - Sender signs `DTRA-PGP-MSG-V1|<id>|<senderPeerId>|<recipientPeerId>|<ttl>|<sentAt>|<bodyB64>` with **`ML-DSA-65`**, formatted into an ASCII-armored `-----BEGIN DTRA PGP PRIVATE MESSAGE-----` / `-----BEGIN DTRA PGP SIGNATURE-----` block.
+   - The entire armored PGP payload is encrypted with the recipient's **`ML-KEM-768`** public key (`SHAKE-256` + `AES-256-GCM`).
+2. **Volatile RAM-Only Storage (`EphemeralPlaintextBuffer`):**
+   - Decrypted messages never enter `DltDatabase`, `SharedPreferences`, or Android `filesDir`.
+   - `EphemeralPgpChatTest` explicitly asserts on `sqlite_master` that zero `chat`, `message`, or `pgp_msg` tables exist in Room.
+3. **Deterministic Destruction:**
+   - Configurable TTL presets: **`10s`**, **`30s`**, **`1m`**, **`5m`**, **`15m`**.
+   - **Burn on View:** Optional switch drops remaining TTL to `5s` the moment the recipient opens/reads the thread.
+   - **Zero-Fill Scrubbing:** `buffer.wipe()` executes `Arrays.fill(chars, '\u0000')` on expiration ticker, **Erase Now**, **Wipe Thread**, **Panic Wipe All**, identity switch, or `DltViewModel.onCleared()`.
+   - **Remote P2P Wipe Signals:** `ChatWipeSignal` instructs the connected peer over TCP to scrub either a single `messageId` or the entire thread from RAM immediately.
+4. **OS-Level Capture Prevention:** Navigating to `MessagesRoute` attaches `WindowManager.LayoutParams.FLAG_SECURE` to the Activity window and automatically restores normal flags when leaving.
 
-### 11.2 Cloud Firestore Collections & Access Matrix (`firestore.rules`)
+---
 
-Default-deny rule (`match /{document=**} { allow read, write: if false; }`) enforces strict access across all collections:
+## 8. DTRA Smart Contract Suite & Adaptive Defense Engine
 
-| Collection | Read Scope | Create Rule | Update Rule | Delete Rule |
+Five portable contract manifests reside in `/contracts/` and execute natively inside `app/src/main/java/com/example/dlt/contracts/`:
+
+| Contract | Address | Category | Key Capabilities |
+|---|---|---|---|
+| **`DtraProductMarketV1`** | `0.0.1464649-MKT` | Marketplace | Dynamic categories, `FLAG_SECURE` Product Image NFT minting, `© Safeth Ministries` provenance, Default-ON anonymous listing + `ML-LSAG` ring tags |
+| **`DtraEscrowTrackFeedbackV1`** | `0.0.1464649-ESC` | Escrow | 2-of-3 `SHA3-256` HTLC lock, seller-only tracking/delivery confirmation, `< 4★` dispute hold, `4–5★` + PGP release |
+| **`DtraCsvSafethSwapV1`** | `0.0.1464649-CSV` | Data Swap | Real CSV ingestion, `SHA3-256` PII column redaction, anti-replay digest guard, `SAFETH Cash` minting |
+| **`DtraWalletVaultV1`** | `0.0.1464649-WLT` | Treasury | Multi-token accounting (`SAFETH`, `SFT`, `DTRA`), Default-ON ring-shielded transfer paths |
+| **`DtraConfidentialPrivacyV1`** | `0.0.1464649-ZKP` | Privacy | `ML-KEM-768 + AES-256-GCM` blinded state roots, `ML-LSAG` verification & anonymous seller proofs |
+
+`DtraSmartContractEngine` additionally supports custom encrypted contract deployment and autonomous threat escalation (`ADAPTIVE_ACTIVE` -> `ADAPTIVE_ELEVATED` -> `LOCKDOWN_STRICT` at threat score $\ge 50$) against `REENTRANCY_PROBE` (`+32`), `OVERFLOW_PROBE` (`+26`), `REPLAY_ATTACK_PROBE` (`+24`), and `GAS_DOS_PROBE` (`+29`), clamping gas ceilings (`80,000` floor) and halving payload caps (`262,144 B` floor) until valid signed traffic restores normal threat baselines (`4` floor).
+
+---
+
+## 9. Tokenomics, Live Price Oracle, Multi-Token Wallet & Default-ON Privacy
+
+### 9.1 Token Registry & Supply Caps (`DtraTokenRegistry.kt`)
+
+| Asset | Identifier | Genesis Supply | Cap Policy | Oracle Valuation |
 |---|---|---|---|---|
-| `user_wallets/{userId}` | Owner only (`auth.uid == userId`) | Owner only + schema & timestamp check | Owner only; `userId`/`createdAt` immutable | Owner only |
-| `user_wallets/{userId}/escrow_secrets/{escrowId}` | Owner only | Owner only (stores private HTLC preimages) | **Denied** (immutable) | Owner only |
-| `network_nodes/{nodeId}` | Signed-in + `networkId` scoped | Owner creates (`ownerUid == auth.uid`) | Owner updates `isOnline`, KEM keys, role, label; signing key immutable | Owner only |
-| `consensus_rounds/{roundDocId}` | Signed-in + `networkId` scoped | Author creates (`authorUid == auth.uid`) | **Denied** (immutable ledger) | **Denied** |
-| `ledger_records/{recordId}` | Signed-in + `networkId` scoped | Author creates (`authorUid == auth.uid`) | **Denied** (immutable ledger) | **Denied** |
-| `marketplace_items/{itemId}` | Signed-in + `networkId` scoped | Seller (`sellerUid == auth.uid`), `status == AVAILABLE`, `buyerUid == ''`, optional `isAnonymous` bool | State-machine transitions only (`AVAILABLE→IN_ESCROW→SOLD`, refund `IN_ESCROW→AVAILABLE`, seller metadata edit while `AVAILABLE`) | Seller while `AVAILABLE` |
-| `escrow_transactions/{escrowId}` | Participants only (`auth.uid in participantUids`) | Buyer creates `FUNDED_LOCKED`, verified against listing `sellerUid` via `get()` | Seller-only tracking; Buyer-only release (requires `DELIVERED` + `POSITIVE` `4–5★` + PGP approval + preimage); Buyer-only negative dispute (`1–3★`); Buyer/Seller refund | **Denied** |
-| `dtra_nfts/{tokenId}` | Signed-in + `networkId` scoped | Owner (`ownerUid == auth.uid`), `lastEscrowId == ''` | Direct owner transfer, OR buyer atomic claim via `getAfter()` verifying escrow is `RELEASED_SETTLED` | Owner while `lastEscrowId == ''` |
+| **Safeth Cash (`SAFETH`)** | `0.0.1464649` | `3,140,000,000` | Admin Mintable (`JoeTattooski@gmail.com`) | **$0.10 USD** (Pegged) |
+| **Safeth Token (`SFT`)** | `DtraWalletVaultV1` | `21,000,000` | Hard Cap (Non-Mintable) | **$1.00 USD** (Fixed) |
+| **DTRA Token (`DTRA`)** | `DtraWalletVaultV1` | `10,000,000` | Hard Cap (Non-Mintable) | **$10.00 USD Base** (`$1.00–$100.00` Dynamic) |
 
-Every write enforces strict key allowlists (`hasAll`/`hasOnly`), type/size bounds, regex ID validation (`^[a-zA-Z0-9_\-]+$`), and server-clock timestamp validation (`ts <= request.time`) to block future-dated or shadow-field injection attacks.
+Every fee-eligible record sets aside `0.0005 SAFETH` (`5` ten-thousandths of a token) to `TEAM_RESERVE_ADDRESS` (`dtra-pq1safeth0005team`) using integer `BigInteger` / `Long` arithmetic with zero floating-point drift (`DtraTransactionPolicy.kt`).
+
+### 9.2 Live DTRA Price Oracle (`DtraPriceOracle.kt`)
+
+`DtraPriceOracle.compute()` reads live DAG state deterministically across all peers:
+- Upward demand regimes (`Balanced Baseline` -> `Rising Demand` -> `High Demand`) track `TREASURY_SEND` distributions, peer `TOKEN_TRANSFER` velocity, and active marketplace/escrow demand.
+- Returns to admin/treasury reserve wallets adjust toward `Treasury Supply Surplus`.
+- Dynamic DTRA pricing stays strictly deterministic across identical ledger snapshots on all phones.
+
+### 9.3 Default-ON Privacy Wallet (`WalletScreen.kt`)
+
+- Persisted preference (`isPrivacyDefaultOn = true` in `SharedPreferences`) automatically signs transfers with **`ML-LSAG` DAG ring proofs**, **`ML-KEM-768` stealth outputs**, and fresh CSPRNG 64-bit **`dtra-pq1...` outgoing tags** while leaving the user's permanent receiving address stable.
+- Opting out requires toggling privacy OFF explicitly, surfacing an amber warning explaining metadata linkability.
+- Incoming token/escrow settlements trigger instant deposit popup banners (`DepositNotificationHelper`) and synthesized cash-register audio alerts (`CashRegisterSoundPlayer`).
 
 ---
 
-## 12. Mobile Performance Engineering & Cryptographic Benchmarks
+## 10. Real CSV-to-SAFETH Data Contribution & Direct Token Purchase Rails
 
-A common question regarding post-quantum blockchains is whether lattice signatures, key encapsulation, and encrypted smart contracts degrade smartphone performance. Real benchmarks executed inside `PlatformStressTest` (host JVM + Robolectric SDK 36, BouncyCastle `1.80`) explain why DTRA Quantum stays responsive on Android:
+- **Real CSV Only (`UploadScreen.kt`, `CsvDataProcessor.kt`):** Sample-data buttons were removed cleanly. Users pick genuine exported CSV files (`Amazon`, `eBay`, `Temu`, `Facebook`) via Android's document picker. PII headers (`email`, `phone`, `address`, `street`, `zip`, `name`, `buyer`, `customer`, `card`, `ip`, `ssn`, `account`) are hashed on device to `sha3:<10-hex-chars>`, minting `(rowCount * 1,250) + (max(1, dataBytes / 128) * 10)` micro-SAFETH.
+- **Direct On-Chain & Fiat Purchase Rails (`BuyTokensCard.kt`, `TokenPurchaseManager.kt`):** Quotes tokens live via `DtraPriceOracle` across **Cash App (`$Safeth`)** (auto-populating memo with buyer `dtra-pq1...` address), **Bitcoin (`BTC`)**, **Hedera (`HBAR`)**, **Ethereum (`ETH`)** public-chain verification queries, and **MoonPay** card checkout.
 
-| Algorithm | Standard | Quantum Resistant | Public Key Size | Sig / Ciphertext Size | KeyGen (ms) | Sign / Encap (ms) | Verify / Decap (ms) |
+---
+
+## 11. Anonymous Marketplace, Custom Categories & Protected Image NFTs
+
+- **Dropdown Category Filter & Custom Categories (`MarketEscrowScreen.kt`):** Replaced static horizontal button chips with clean **Material 3 dropdown menus**. When creating a listing, sellers pick a preset category or select **`+ Create Custom Category`** and enter any custom label—which immediately populates the shared marketplace filter dropdown across peers.
+- **Anonymous ZK Listings + Ring Proofs:** Enabled automatically when `isPrivacyDefaultOn = true`, masking seller display identity (`AnonPeer-<HASH>` / `dtra-pq1zk<HASH>`) and attaching an `ML-LSAG` ring proof while preserving cryptographic peer accountability for shipment updates and dispute resolution.
+- **Image NFT Vault (`ImageNftVault.kt`, `ProtectedImageNftDialog.kt`):** Product photos are normalized (`1080px` local, `480px <= 220 KB` P2P sync thumbnail), stored strictly in app-private `filesDir/nft_images/`, blurred (`14px` pixelation shield) on marketplace cards, and opened full-resolution only inside `ProtectedImageNftDialog` with `WindowManager.LayoutParams.FLAG_SECURE` enabled on both dialog and host windows.
+
+---
+
+## 12. Tracking-Gated, Feedback-Verified PGP + HTLC Escrow
+
+Every trade executes a strict 2-of-3 **Hash Time-Locked Contract (`HTLC`)** verified by `PgpEscrowEngine.kt`:
+
+```text
+[AVAILABLE] --(Buyer locks SAFETH + SHA3-256 hashLock)--> [FUNDED_LOCKED]
+     ^                                                          |    \
+     +---(Timelock Refund -> [REFUNDED])------------------------+     \ (Seller submits carrier
+                                                                |      tracking -> DELIVERED)
+[RELEASED_SETTLED] <--(Buyer 4-5★ + Armored ML-DSA-65 PGP       v
+  (Listing -> SOLD,    + HTLC Preimage reveal)         [DELIVERED_AWAITING_PGP]
+   NFT -> Buyer)                                                |
+                                                       (Buyer 1-3★ negative)
+                                                                v
+                                                           [DISPUTED] (Funds held safely)
+```
+
+---
+
+## 13. Anonymity Analysis vs. Monero & Zcash — Local Verification vs. External Scale
+
+| Dimension | Monero (XMR) | Zcash (ZEC) | DTRA Quantum (`dtra-pqc-p2p-mainnet-v1`) |
+|---|---|---|---|
+| **Cryptographic Hardness** | Pre-quantum `Ed25519` / CLSAG rings / Pedersen | Pre-quantum pairing / Pallas-Vesta zk-SNARKs | Post-quantum `ML-LSAG` rings ($R_q$), `ML-KEM-768`, `ML-DSA-65/87`, `SLH-DSA-128f` |
+| **Privacy Default** | Mandatory on-chain | Optional (`t-addr` vs `z-addr`) | **Default-ON** across transfers & listings; explicit opt-out toggle required |
+| **Network Layer** | P2P + Dandelion++ | P2P + lightwalletd RPC | **Zero-Server P2P TCP + LAN NSD + Dandelion++ stem/fluff** |
+| **Private Messaging** | None native | On-chain 512 B encrypted memos | **RAM-only timed self-destructing PGP P2P chat (`FLAG_SECURE`)** |
+| **Real-World Anonymity Set** | Very large global liquidity & active nodes | Shielded pool subset + peer-reviewed math | Growing P2P cluster; self-verified software stack (**46/46** tests) |
+
+### Honest Assessment of External Verification & Network Scale
+
+1. **What DTRA Verifies Locally:** Every cryptographic primitive (`ML-LSAG` signing/verification, Key Image double-spend determinism, `ML-KEM-768` stealth scanning, Dandelion++ TCP loopback snapshot propagation, and RAM-only `CharArray` zeroing) executes deterministically inside automated unit/Robolectric tests and live `AuditScreen` diagnostics.
+2. **What Requires Real-World Growth & External Auditors:** Cryptographic anonymity strength in practice depends heavily on the size of the live global user/node anonymity set (where Monero currently holds a major real-world lead) and **independent third-party academic cryptanalysis & external security audits**. Self-authored test suites cannot replace formal external peer review prior to institutional mainnet capital deployment.
+
+---
+
+## 14. Mobile Performance, Audits, Cross-Platform Builds & Test Results
+
+### 14.1 PQC Algorithm Benchmarks (BouncyCastle `1.80`, Robolectric SDK 36)
+
+| Algorithm | Standard | PQ Safe | Public Key | Sig / CT | KeyGen (ms) | Sign / Encap (ms) | Verify / Decap (ms) |
 |---|---|---|---|---|---|---|---|
-| `ECDSA P-256` *(Legacy baseline)* | FIPS 186-4 *(Broken by Shor)* | No | `91 B` | `71 B` | `6.61` | `2.45` | `0.12` |
-| **`ML-DSA-44`** | NIST FIPS 204 (Cat 2) | **Yes** | `1,312 B` | `2,420 B` | `0.22` | `3.55` | `0.75` |
-| **`ML-DSA-65`** *(Primary)* | NIST FIPS 204 (Cat 3) | **Yes** | `1,952 B` | `3,309 B` | `0.34` | `1.47` | `0.96` |
-| **`ML-DSA-87`** *(Arbitrator)* | NIST FIPS 204 (Cat 5) | **Yes** | `2,592 B` | `4,627 B` | `0.61` | `3.15` | `1.23` |
-| **`ML-KEM-768`** *(KEM)* | NIST FIPS 203 (Cat 3) | **Yes** | `1,184 B` | `1,088 B` | `0.24` | `0.21` | `0.38` |
-| **`SLH-DSA-128f`** *(Backup)* | NIST FIPS 205 (Hash-Based) | **Yes** | `32 B` | `17,088 B` | `3.37` | `93.59` | `4.25` |
+| `ECDSA P-256` *(Baseline only)* | FIPS 186-4 | No | `91 B` | `71 B` | `6.61` | `2.45` | `0.12` |
+| `ML-DSA-44` | FIPS 204 | Yes | `1,312 B` | `2,420 B` | `0.22` | `3.55` | `0.75` |
+| **`ML-DSA-65`** *(Primary)* | FIPS 204 | Yes | `1,952 B` | `3,309 B` | `0.34` | `1.47` | `0.96` |
+| **`ML-DSA-87`** *(Arbitrator)* | FIPS 204 | Yes | `2,592 B` | `4,627 B` | `0.61` | `3.15` | `1.23` |
+| **`ML-KEM-768`** *(KEM)* | FIPS 203 | Yes | `1,184 B` | `1,088 B` | `0.24` | `0.21` | `0.38` |
+| **`SLH-DSA-128f`** *(Backup)* | FIPS 205 | Yes | `32 B` | `17,088 B` | `3.37` | `93.59` | `4.25` |
 
-### Why Phones Stay Fast
+### 14.2 Cross-Platform Reproducible Builds & CI
 
-1. **Fast Everyday Lattice Math:** `ML-KEM-768` (`0.21 ms` encap / `0.38 ms` decap) and `ML-DSA-65` (`1.47 ms` sign / `0.96 ms` verify) are comparable to or faster than legacy `ECDSA P-256` key generation/signing on JVM runtimes.
-2. **Asynchronous Coroutine Offloading:** All BouncyCastle crypto, Room SQLite I/O, image scaling, and consensus sealing run on `Dispatchers.Default` / `Dispatchers.IO`, never blocking Compose's UI rendering thread.
-3. **Asymmetric Validator Weight:** Only 1 of the 4 validator slots (`Node-Delta`) uses hash-based `SLH-DSA-128f` (`~93.59 ms` sign / `17 KB` sig), while its verification (`4.25 ms`) and tiny public key (`32 B`) keep auditing inexpensive.
-4. **Lightweight Commitment-Based Privacy:** Encrypted smart contract execution uses `ML-KEM-768`, `AES-256-GCM`, `ML-DSA`, and `SHA3-256` commitment/blind-state digests rather than multi-second mobile FHE bootstrapping or heavyweight zk-SNARK circuit provers.
-5. **Bounded Image Payloads:** Vault images are downscaled to `1080px` locally and `480px` (`≤ 220 KB` JPEG) for Firestore replication, avoiding memory spikes and Firestore's 1 MiB document ceiling.
+- **Android / Linux / macOS (`./build-android.sh`):** Restores `debug.keystore` from `debug.keystore.base64`, prepares `.env`, runs `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon`, and outputs `.build-outputs/app-debug.apk`.
+- **Windows (`build-windows.bat`):** Uses PowerShell base64 keystore restoration and `gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon`, outputting `.build-outputs\app-debug.apk`.
+- **GitHub Actions (`.github/workflows/build.yml`):** Automated dual-runner pipeline (`ubuntu-latest` + `windows-latest`) running tests, debug APK artifacts, and optional signed release AAB bundles.
 
----
+### 14.3 Verified Automated Test Suite Breakdown (**46 / 46 Passed**, `0` Failed, `0` Errors, `0` Skipped)
 
-## 13. Full Security Audits, Integrity Checks & Remediation Log
+Verified directly via `./gradlew :app:testDebugUnitTest` XML test reports on December 19, 2026:
 
-### 13.1 Cryptographic Chain Audit Engine (`DltConsensusEngine.auditChain`)
-
-For every round in the ledger, the auditor verifies five independent invariants:
-1. **`linkValid`:** Round `i`'s `previousHash` equals round `i-1`'s `blockHash` (`"0".repeat(64)` for genesis).
-2. **`headerHashValid`:** Recomputed `SHA3-256` of the canonical DAG event header matches `blockHash`.
-3. **`merkleRootValid`:** Recomputed domain-separated `SHA3-256` Merkle root over sorted leaves matches `merkleRoot`.
-4. **`allRecordSignaturesValid`:** Every record's `payloadSha3` and `ML-DSA` / `SLH-DSA` signature verifies against its signer node's public key.
-5. **`quorumValid`:** At least `3` valid validator votes (or `1` for genesis) verify against `blockHash`.
-
-The app also provides **Tamper Injection & Restoration** controls inside `AuditScreen` (`DltRepository.injectTamperOnRecord` / `restoreRecord`), enabling live proof that altering even a single byte of any historical payload immediately fails the audit and pinpoints the exact compromised round and record.
-
-### 13.2 Critical Pre-Deploy Firestore Rules Audit & Fix
-
-During the pre-deployment audit of `firestore.rules` against client models (`FirestoreModels.kt` and `FirestoreDltRepository.kt`), a real authorization incompatibility affecting **Anonymous ZK Marketplace Listings** was identified and fixed before deployment:
-
-- **Finding:** Client creation code previously replaced `"sellerUid"` with `"ANONYMOUS_ZK"` and added `"isAnonymous": true` when listing anonymously. However, `firestore.rules` required `incoming().sellerUid == request.auth.uid` on listing creation, `get(item).data.sellerUid == incoming().sellerUid` on escrow creation, `request.auth.uid == existing().sellerUid` on shipment tracking updates, and omitted `'isAnonymous'` from the `hasOnly([...])` key allowlist. Without remediation, anonymous listings would have been rejected with `PERMISSION_DENIED` or blocked downstream tracking/escrow updates.
-- **Remediation Applied:**
-  1. Preserved `"sellerUid"` as the authenticated owner UID in `FirestoreModels.kt` and `FirestoreDltRepository.kt` while continuing to mask public display identity (`sellerName = "Anonymous ZK Peer"`, `sellerAddress = "dtra-pq1zk0000000000"`).
-  2. Updated `firestore.rules` (`isValidMarketplaceItem` and `marketplace_items` `allow create`) to permit the optional boolean field `'isAnonymous'`.
-  3. Re-deployed `firestore.rules` cleanly via `deploy_firebase` (`Firestore rules deploy completed`) and added automated assertions in `PlatformStressTest.kt` verifying the exact masked/owner-preserving payload structure.
-
-### 13.3 Compiler Warnings Noted (Non-Blocking Hygiene)
-
-During full build verification (`compile_applet` succeeded; 0 errors), minor non-blocking Kotlin/Material warnings were logged for future cleanup:
-- Deprecated Material icon references (`Icons.Filled.FactCheck`, `Icons.Outlined.FactCheck`, `Icons.Filled.Send`) in favor of `Icons.AutoMirrored` variants.
-- Redundant `else` branch in an exhaustive `when` (`DtraSmartContractEngine.kt:511`), unused expression (`FirestoreDltRepository.kt:1248`), and two redundant casts (`DltViewModel.kt:256–257`).
-
----
-
-## 14. Deployment & Platform Stress Test Results
-
-All deployment and stress checks were executed on December 18, 2026 using Gradle (`./gradlew :app:testDebugUnitTest --rerun-tasks`), Robolectric `4.16.1` (`@Config(sdk = [36])`), `compile_applet`, and Firebase Rules deployment (`deploy_firebase`).
-
-### 14.1 Deployment Verification
-
-| Component | Target | Status |
-|---|---|---|
-| **Firestore Security Rules** | `ai-studio-android-quantumd-39218106-c616-4943-9820-9fe29fae1cce` (`gen-lang-client-0423432668`) | **Deployed cleanly** (`Firestore rules deploy completed`) |
-| **Android APK Compilation** | `:app` (`com.aistudio.dtraquantum.vqxkzm`, v13.0) | **Build succeeded** (`compile_applet`) |
-| **Smart Contract Registry** | 5 core contracts + `/contracts/*.json` manifests | **All 5 deployed & verified** (`isQuantumResistant`, `isEncrypted`, `isUsableWhileEncrypted`, `© Safeth Ministries`) |
-| **Firestore Rules Emulator Test File** | `firestore.test.js` (5 rule test scenarios defined) | Present in repo (not executed locally without emulator runtime; rules validated & deployed remotely) |
-
-### 14.2 Automated Test & Stress Suite Breakdown (**14 / 14 Passed**, `0` Failed, `0` Errors, `0` Skipped)
-
-#### `PlatformStressTest.kt` (5 / 5 Passed — Total Suite Time: `26.62 s`)
-
-| Stress Test Case | Workload Exercised | Runtime | Outcome |
-|---|---|---|---|
-| **16-Node Multi-Device Cluster & KEM Stress** | 4 devices × 4 validators = 16 distinct PQC/KEM nodes; 24 cross-node `ML-KEM-768` handshakes (`≥ 1,088 B` encap verified); 6-algorithm benchmark suite | `0.234 s` (`189.8 ms` core) | **PASS** |
-| **Smart Contracts & Burst Encrypted Execution** | All 5 core contracts deployed & every ABI method invoked + 5 custom encrypted contracts (`10` total) + `50` burst encrypted calls + `20` typed calls (`70` executions, `≥ 40` unique state roots, `0` blocked) | `1.676 s` (`1,595.9 ms` core) | **PASS** |
-| **Adversarial Exploit Wave & Recovery** | 5 waves × 4 vectors = **20 exploit probes** (`REENTRANCY`, `OVERFLOW`, `REPLAY`, `GAS_DOS`); verified `LOCKDOWN_STRICT`, threat score `100`, gas ceiling clamped to `80,000`, payload cap halved to `262,144 B`, baseline reset, and decay to `4` under valid traffic | `0.170 s` | **PASS** |
-| **20-Round / 100-Record DAG Consensus & Tamper Audit** | 4 CSV platform schemas parsed with PII redaction; **20 rounds**, **100 PQC-signed mixed records**, **16-node quorum votes/round** (`320` quorum signatures total), every Merkle proof verified, 4 `ML-KEM-768` buyer bundles decapsulated, JSON snapshot checked, middle-round tamper injected (`Round #11` caught & failed) | `19.643 s` (`11,046.2 ms` core) | **PASS** |
-| **End-to-End Repository, ZK Listing & Escrow Lifecycle** | In-memory Room `DltDatabase`; anonymous ZK listing + Firestore masked-identity/owner-UID mapping check; Image NFT sealing (`ImageNftVault`); wrong-HTLC-preimage PGP rejection; delivery tracking + positive PGP release + automatic NFT transfer; timelock refund & relist; 5 instant micropayments; node `ML-KEM` key rotation; live tamper injection + restore audit cycle | `4.354 s` | **PASS** |
-
-*Note on the exploit-wave stress test:* During the initial stress run with 4 waves (16 probes), `OVERFLOW_PROBE` ran 4 times and halted payload clamping at `327,680 B` (one halving above the `262,144 B` floor). Updating the test to 5 waves (20 probes) correctly reached the `262,144 B` floor, proving the adaptive halving logic matches specification precisely.
-
-#### `DltQuantumTest.kt` (7 / 7 Passed — Total Suite Time: `1.583 s`)
-- `ML-DSA` (`65`/`87`) & `SLH-DSA-128f` sign/verify & tamper rejection (`0.134 s`)
-- `ML-KEM-768` encapsulation & `AES-GCM` payload decryption (`0.053 s`)
-- CSV PII redaction, `SAFETH Cash` minting, buyer bundle encryption, Merkle proof & tamper audit (`0.143 s`)
-- `DtraSmartContractEngine` suite launch, encrypted execution, custom contract deploy, exploit blocking & NFT mint/transfer (`0.057 s`)
-- `/contracts/` registry deployment & encrypted state transitions (`0.046 s`)
-- `PgpEscrowEngine` armored key, HTLC hashlock, wrong-ID/wrong-lock/tamper rejection & DAG settlement (`0.250 s`)
-- Product Image NFT vault sealing, screenshot-protection flags & automatic buyer ownership transfer on PGP release (`0.893 s`)
-
-#### Baseline Smoke Tests (2 / 2 Passed)
-- `ExampleRobolectricTest` — verifies Android resource context & `app_name`
-- `ExampleUnitTest` — baseline JVM unit test verification
+| Test Suite | Tests | Passed | Runtime | Coverage Summary |
+|---|---|---|---|---|
+| `DagRingSignatureTest` | `1` | `1` | `0.233 s` | Cross-round `>= 11` decoy ring, `ML-LSAG` sign/verify, tamper reject, Key Image double-spend check, `ML-KEM-768` stealth scan |
+| `EphemeralPgpChatTest` | `3` | `3` | `0.171 s` | `ML-KEM-768 + ML-DSA-65` PGP seal/open, TTL expiry, wrong-key/tamper rejection, `CharArray` zero-fill, zero Room chat tables, live TCP chat + `ChatWipeSignal` |
+| `P2pMeshTest` | `1` | `1` | `9.408 s` | `dtra-peer://` URI codec, dual-peer loopback TCP `ServerSocket` handshake, custom contract deploy & Dandelion++ Room sync with zero Firestore |
+| `PlatformStressTest` | `5` | `5` | `14.988 s` | 16-node cluster + 24 KEM handshakes, 10 encrypted contracts + 70 burst calls, 20 exploit waves + recovery, 20-round/100-record DAG audit, full E2E ZK listing & HTLC/NFT escrow |
+| `DltQuantumTest` | `7` | `7` | `2.078 s` | `ML-DSA`, `SLH-DSA`, `ML-KEM-768`, CSV PII redaction, contract registry, PGP/HTLC verification, Image NFT vault & `FLAG_SECURE` |
+| `DtraTokenRegistryTest` | `10` | `10` | `0.738 s` | `SAFETH`, `SFT` (`21M`), `DTRA` (`10M`) caps, minter authorization (`JoeTattooski@gmail.com`), treasury sends & peer transfer conservation |
+| `DtraPriceOracleTest` | `3` | `3` | `0.011 s` | Fixed `$0.10`/`$1.00` pegs, dynamic DTRA upward demand & treasury surplus valuation, USD conversions |
+| `DtraTransactionPolicyTest` | `5` | `5` | `0.204 s` | CSPRNG `dtra-pq1...` rotation, `0.0005 SAFETH` BigInteger fee math, team reserve aggregation |
+| `TokenPurchaseManagerTest` | `9` | `9` | `0.116 s` | Cash App `$Safeth`, BTC/HBAR/ETH public chain matching, MoonPay URL/checkout estimates |
+| `ExampleRobolectricTest` | `1` | `1` | `0.026 s` | Android app context & string resource verification |
+| `ExampleUnitTest` | `1` | `1` | `0.000 s` | JVM baseline smoke check |
+| **Total** | **`46`** | **`46`** | **100% Pass** | Full Android APK compilation also verified via `compile_applet` |
 
 ---
 
@@ -543,97 +349,95 @@ All deployment and stress checks were executed on December 18, 2026 using Gradle
 
 ```text
 /
-├── WHITEPAPER.md                              # This comprehensive technical white paper
-├── contracts/                                 # Portable smart contract specifications & ABIs
+├── WHITEPAPER.md                              # Technical White Paper v14.0
+├── WHITEPAPER.pdf                             # Synchronized PDF White Paper
+├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive & Comparison Article
+├── DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article
+├── build-android.sh                           # Linux/macOS Android APK build script
+├── build-windows.bat                          # Windows gradlew.bat APK build script
+├── .github/workflows/build.yml                # Ubuntu + Windows GitHub Actions CI
+├── contracts/                                 # Portable smart contract JSON specs & README
 │   ├── README.md
 │   ├── DtraProductMarketV1.json               # 0.0.1464649-MKT
 │   ├── DtraEscrowTrackFeedbackV1.json         # 0.0.1464649-ESC
 │   ├── DtraCsvSafethSwapV1.json               # 0.0.1464649-CSV
 │   ├── DtraWalletVaultV1.json                 # 0.0.1464649-WLT
 │   └── DtraConfidentialPrivacyV1.json         # 0.0.1464649-ZKP
-├── firestore.rules                            # Zero-trust Cloud Firestore rules (deployed)
-├── firestore.test.js                          # Firestore rules emulator unit tests
-├── firebase.json                              # Firebase database & emulator config
 └── app/src/
     ├── main/java/com/example/
-    │   ├── MainActivity.kt                    # Edge-to-edge host, Auth root, adaptive Navigation
+    │   ├── MainActivity.kt                    # Edge-to-edge P2P root, FLAG_SECURE on MessagesRoute
+    │   ├── audio/CashRegisterSoundPlayer.kt   # Deposit chime synthesizer
+    │   ├── notifications/DepositNotificationHelper.kt
+    │   ├── p2p/
+    │   │   ├── DtraP2pMeshEngine.kt           # TCP sockets, NSD LAN discovery, Dandelion++ relay
+    │   │   ├── P2pIdentityManager.kt          # Sovereign multi-profile Identity Vault & key rotation
+    │   │   └── P2pProtocol.kt                 # Wire envelopes, invite URI codec, snapshot sync DTOs
     │   ├── crypto/
     │   │   ├── QuantumCryptoEngine.kt         # ML-KEM-768, ML-DSA-65/87, SLH-DSA-128f, SHA3/SHAKE, AES-GCM
+    │   │   ├── DagRingSignatureEngine.kt      # Custom ML-LSAG DAG ring signatures & ML-KEM stealth outputs
+    │   │   ├── PgpMessageEngine.kt            # Armored ML-DSA-65 PGP + ML-KEM-768 RAM-only chat engine
+    │   │   ├── PgpEscrowEngine.kt             # Armored PGP + HTLC hashlock escrow verification
     │   │   ├── MerkleTree.kt                  # Domain-separated SHA3-256 Merkle proofs
-    │   │   ├── PgpEscrowEngine.kt             # Armored PGP-style ML-DSA-65 + HTLC hashlock engine
-    │   │   └── ImageNftVault.kt               # Private vault, pixelation shield & JPEG sync encoder
+    │   │   └── ImageNftVault.kt               # Private vault, pixelation shield & JPEG P2P encoder
     │   ├── dlt/
     │   │   ├── DltModels.kt                   # Core protocol types & © Safeth Ministries constants
-    │   │   ├── DltConsensusEngine.kt          # DAG-style consensus, audits, buyer bundles, JSON export
-    │   │   ├── CsvDataProcessor.kt            # PII redaction & CSV-to-SAFETH calculation engine
-    │   │   ├── DtraSmartContractEngine.kt     # Contract runtime, custom deploy & adaptive defense
-    │   │   └── contracts/                     # Executable modular smart contracts & registry
-    │   │       ├── DtraSmartContract.kt
-    │   │       ├── DtraProductMarketContract.kt
-    │   │       ├── DtraEscrowFeedbackContract.kt
-    │   │       ├── DtraCsvSwapContract.kt
-    │   │       ├── DtraWalletVaultContract.kt
-    │   │       ├── DtraConfidentialPrivacyContract.kt
-    │   │       └── DtraContractRegistry.kt
+    │   │   ├── DltConsensusEngine.kt          # DAG consensus, ring audits, buyer bundles, JSON export
+    │   │   ├── CsvDataProcessor.kt            # Real-CSV PII redaction & SAFETH calculation
+    │   │   ├── DtraPriceOracle.kt             # Live supply/demand price oracle ($0.10 / $1.00 / $10+)
+    │   │   ├── DtraTokenRegistry.kt           # Native token specs, caps & minter checks
+    │   │   ├── DtraTransactionPolicy.kt       # Rotating dtra-pq1 tags & 0.0005 SAFETH reserve math
+    │   │   ├── TokenPurchaseManager.kt        # Cash App ($Safeth), BTC, HBAR, ETH & MoonPay rails
+    │   │   ├── DtraSmartContractEngine.kt     # Contract runtime & adaptive exploit defense
+    │   │   └── contracts/                     # 5 executable contracts + DtraContractRegistry
     │   ├── data/
-    │   │   ├── DltDatabase.kt                 # Room SQLite database
+    │   │   ├── DltDatabase.kt                 # Room SQLite database (v6; zero chat tables)
     │   │   ├── DltDao.kt                      # Reactive Flow & suspend DAO queries
-    │   │   ├── DltEntities.kt                 # Room entities
-    │   │   └── DltRepository.kt               # Local repository & genesis seeding
-    │   ├── cloud/
-    │   │   ├── FirestoreModels.kt             # Cloud DTO mapping & ZK anonymous display masking
-    │   │   └── FirestoreDltRepository.kt      # Multi-device sync, WriteBatch escrow & auth checks
+    │   │   ├── DltEntities.kt                 # Room entities including P2pPeerEntity
+    │   │   └── DltRepository.kt               # Local repository, P2P snapshot merge & ring checks
     │   └── ui/
-    │       ├── DltViewModel.kt                # State orchestration & wallet accounting
-    │       ├── screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit, Nodes, Auth
-    │       └── components/                    # MerkleProofDialog, ProtectedImageNftDialog (FLAG_SECURE)
-    └── test/java/com/example/
-        ├── DltQuantumTest.kt                  # Core crypto, contract, escrow & Image NFT tests
-        ├── PlatformStressTest.kt              # Multi-device, contract burst, exploit & 20-round DAG stress
-        ├── ExampleRobolectricTest.kt          # Resource/context smoke test
-        └── ExampleUnitTest.kt                 # JVM baseline smoke test
+    │       ├── DltViewModel.kt                # State orchestration, P2P mesh, chat TTL scrubbing
+    │       ├── DltUiState.kt                  # UI state incl. isPrivacyDefaultOn = true
+    │       ├── screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit, Nodes, Messages, IdentityVault
+    │       └── components/                    # BuyTokensCard, AdminTreasuryControlCard, TokenomicsLaunchCard, MerkleProofDialog, ProtectedImageNftDialog
+    └── test/java/com/example/                 # 11 test suites (46/46 passing)
 ```
 
 ---
 
 ## 16. Honest Architectural Disclosures & Threat Model Scope
 
-To uphold engineering integrity and enable accurate third-party security review, this white paper explicitly distinguishes production cryptographic enforcement from pragmatic mobile-prototype design choices:
-
-1. **Commitment-Based Blind State vs. Full FHE / zk-SNARKs:** The smart contract suite uses real `ML-KEM-768`, `AES-256-GCM`, `ML-DSA`, and `SHA3-256` digests to maintain encrypted state roots and lightweight commitment proofs while preserving sub-second mobile UX. It does **not** currently execute general-purpose Fully Homomorphic Encryption (e.g., TFHE/BFV) or programmable zk-SNARK/STARK circuits (e.g., Groth16/Halo2) on device.
-2. **Private Wallet Transfers vs. Public Ledger Broadcast:** Toggling **Zero-Knowledge Private** on a wallet transfer prevents broadcasting that transaction to the shared public DAG ledger (`local completion`), rather than broadcasting shielded UTXOs/notes verified on-chain via nullifiers and range proofs.
-3. **Anonymous Marketplace Seller Identity:** Public fields (`sellerName`, `sellerAddress`) are masked to `"Anonymous ZK Peer"` / `"dtra-pq1zk0000000000"`. The authenticated Firebase `sellerUid` remains stored on the listing document to enforce zero-trust Cloud Firestore rules for shipping updates and escrow creation; true cryptographic unlinkability from the backend operator would require blind tokens or ring signatures.
-4. **Cloud Coordination vs. Permissionless P2P Mesh:** Multi-device synchronization currently uses Google Sign-In and Cloud Firestore as the transport and consensus-round relay rather than raw peer-to-peer libp2p/TCP gossip sockets.
-5. **Private Key Storage & Backups:** User PGP-style private keys are stored in the owner-only `user_wallets/{userId}` Firestore document to enable multi-device recovery; future hardening should encrypt private keys client-side with a user passphrase or Android Keystore hardware-backed key before cloud sync.
-6. **Multi-Token Balances:** `SAFETH Cash` balances are dynamically derived from ledger contributions, transfers, and escrows; displayed `SAFETH Token` and `DTRA Token` reserve balances inside `WalletScreen` and contract method calls are wired for vault demonstrations pending dedicated on-chain mint/burn ledgers for those two tokens.
-7. **Adaptive Exploit Probes:** `REENTRANCY_PROBE`, `OVERFLOW_PROBE`, `REPLAY_ATTACK_PROBE`, and `GAS_DOS_PROBE` simulate attack vectors against the contract engine's state machine to test adaptive throttling, quarantine, and recovery rules.
+1. **Custom `ML-LSAG` Research Parameters vs. Battle-Tested Mainnet Curves:** `DagRingSignatureEngine` implements genuine module-lattice ring math over $R_q$ ($N=64$, $q=8{,}380{,}417$) optimized for smartphone speed. It has passed local unit/tamper/key-image tests, **not** formal third-party academic cryptanalysis—concrete lattice parameter sizing for institutional adversarial security should undergo external lattice-cryptography review.
+2. **Real-World Anonymity Set Size:** Even with Default-ON `ML-LSAG` rings (`>= 11` decoys) and Dandelion++ stem/fluff hops, real-world privacy scales with the number of active independent peers on the network. Today, Monero's global liquidity creates a significantly larger live crowd than any newly launched P2P cluster.
+3. **Committed Smart Contracts vs. Full zk-SNARKs / TFHE:** Smart contracts preserve mobile latency via `ML-KEM-768 + AES-256-GCM + SHA3-256` blinded state roots rather than multi-second on-device FHE bootstrapping or general-purpose Groth16/Halo2 SNARK circuits.
+4. **Local Hardware Key Wrapping:** `P2pIdentityManager` currently stores identity secrets inside app-private `SharedPreferences` (`MODE_PRIVATE`) with JSON backup export. Android StrongBox / Keystore hardware-backed wrapping of exported secrets is scheduled on the hardening roadmap.
+5. **P2P NAT Traversal:** Direct TCP sockets and Android `NsdManager` operate natively on LAN/local subnets and reachable public IP/port endpoints (`dtra-peer://`); full cross-carrier CGNAT traversal requires STUN/ICE relay helpers in future releases.
+6. **Manifest Permissions:** Only `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, and `POST_NOTIFICATIONS` (for incoming deposit banners) are declared; broad storage permissions are intentionally omitted in favor of Android's document/photo pickers and `FileProvider`.
 
 ---
 
-## 17. Roadmap & Future Enhancements
+## 17. Roadmap & Independent Verification Plan
 
-1. **Client-Side Hardware-Backed Key Wrapping:** Encrypt `pgpPrivateKeyBase64` and validator private keys with Android StrongBox / Keystore keys or user-held recovery passphrases prior to cloud backup.
-2. **Native On-Chain Token Ledgers for `SAFETH Token` & `DTRA Token`:** Extend dynamic ledger balance derivation beyond `SAFETH Cash` to full debit/credit accounting and atomic cross-token swaps inside `DtraWalletVaultV1`.
-3. **True Shielded Notes & Ring Signatures:** Upgrade local-only private transfers and anonymous seller masking to verifiable Pedersen commitments, Bulletproofs range checks, or lattice-based linkable ring signatures.
-4. **Automated Carrier Tracking Oracles:** Replace manual seller delivery attestation with signed carrier webhook oracles verifying `PACKAGE_DELIVERED` events cryptographically.
-5. **Direct P2P Transport Layer:** Add optional WebRTC / libp2p gossip discovery so devices can exchange `ML-KEM-768` envelopes directly with zero central relay dependency.
-6. **Firestore Emulator CI Pipeline:** Automate execution of `firestore.test.js` in GitHub Actions alongside `./gradlew :app:testDebugUnitTest` and Detekt/Android Lint hygiene checks.
-7. **Independent External Cryptographic Audit:** Commission formal third-party review of canonical message encoding, nonce monotonicity, key rotation workflows, and escrow dispute resolution edge cases prior to public mainnet launch.
+1. **Third-Party Cryptographic Audit:** Commission independent lattice and P2P protocol cryptanalysis of `DagRingSignatureEngine` ($R_q$ parameter margins, rejection-sampling constant-time properties), `PgpMessageEngine`, and `DtraP2pMeshEngine`.
+2. **Hardware Keystore / StrongBox Wrapping:** Encrypt local identity vault private keys and offline backups with Android Keystore / user passphrases.
+3. **STUN / TURN / QUIC Transport Upgrades:** Add NAT hole-punching and encrypted QUIC streams alongside raw TCP + NSD discovery.
+4. **Zero-Knowledge Range Proofs Over Amounts:** Pair `ML-LSAG` spenders and `ML-KEM` stealth outputs with compact post-quantum lattice range proofs verifying non-negative committed transfer values directly in consensus.
+5. **Signed Carrier Tracking Oracles:** Replace seller-submitted tracking status steps with cryptographically signed carrier delivery attestations.
 
 ---
 
 ## 18. Standards, References & Attribution
 
-- **NIST FIPS 202:** *SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions* (`SHA3-256`, `SHAKE-256`).
-- **NIST FIPS 203:** *Module-Lattice-Based Key-Encapsulation Mechanism Standard* (`ML-KEM-768`).
-- **NIST FIPS 204:** *Module-Lattice-Based Digital Signature Standard* (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`).
-- **NIST FIPS 205:** *Stateless Hash-Based Digital Signature Standard* (`SLH-DSA-128f`).
-- **NIST SP 800-38D:** *Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (`AES-256-GCM`)*.
-- **BouncyCastle Crypto API (`1.80`):** Java/Kotlin provider implementing NIST PQC primitives (`bcprov-jdk18on`, `bcpkix-jdk18on`).
-- **Android Platform Security:** `WindowManager.LayoutParams.FLAG_SECURE`, `CredentialManager`, zero-permission Photo Picker, and `FileProvider`.
+- **NIST FIPS 202:** *SHA-3 Standard (`SHA3-256`, `SHAKE-256`)*.
+- **NIST FIPS 203:** *Module-Lattice-Based Key-Encapsulation Mechanism Standard (`ML-KEM-768`)*.
+- **NIST FIPS 204:** *Module-Lattice-Based Digital Signature Standard (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`)*.
+- **NIST FIPS 205:** *Stateless Hash-Based Digital Signature Standard (`SLH-DSA-128f`)*.
+- **NIST SP 800-38D:** *Galois/Counter Mode (`AES-256-GCM`)*.
+- **BouncyCastle Crypto API (`1.80`):** Java/Kotlin NIST PQC provider (`bcprov-jdk18on`, `bcpkix-jdk18on`).
+- **Dandelion++:** Bojja Venkatakrishnan et al., *Lightweight Anonymity for Cryptocurrency P2P Networks*.
+- **Android Platform Security:** `WindowManager.LayoutParams.FLAG_SECURE`, Android `NsdManager`, zero-permission Photo/Document Pickers, and `FileProvider`.
 
 ---
 
 **Authorship & Copyright Notice**  
-Prepared for public repository publication and technical review by **Rev. Joseph W. Lathus**, **Safeth Ministries**.  
+Prepared for repository publication and technical review by **Rev. Joseph W. Lathus** (`JoeTattooski@gmail.com`), **Safeth Ministries**.  
 **© 2026 Safeth Ministries. All Rights Reserved.**

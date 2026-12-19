@@ -1,5 +1,6 @@
 package com.example.dlt
 
+import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.MerkleTree
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
@@ -481,6 +482,50 @@ object DltConsensusEngine {
         )
     }
 
+    fun attachDagRingProof(
+        record: LedgerRecord,
+        signerKeyPair: DagRingSignatureEngine.DagRingKeyPair,
+        signerMember: DagRingSignatureEngine.DagRingMember,
+        blocks: List<LedgerBlock>,
+        validators: List<ValidatorNode>,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember>,
+        dagSelfParentHash: String,
+        dagOtherParentHash: String,
+        consensusRound: Long,
+        amountDisplay: String,
+        symbol: String = "SAFETH",
+        memo: String = "",
+        recipientKemPublicKeyBase64: String? = null,
+        recipientHint: String = "",
+        spendNonce: String = "utxo_${record.id}"
+    ): LedgerRecord {
+        val ring = DagRingSignatureEngine.selectDagDecoyRing(
+            signerMember = signerMember,
+            blocks = blocks,
+            validators = validators,
+            peerRingKeys = peerRingKeys
+        )
+        val proof = DagRingSignatureEngine.signDagRing(
+            signerKeyPair = signerKeyPair,
+            ringMembersInput = ring,
+            messageDigestHex = record.payloadSha3,
+            dagSelfParentHash = dagSelfParentHash,
+            dagOtherParentHash = dagOtherParentHash,
+            consensusRound = consensusRound,
+            spendNonce = spendNonce,
+            amountDisplay = amountDisplay,
+            symbol = symbol,
+            memo = memo,
+            recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
+            recipientHint = recipientHint
+        )
+        return record.copy(
+            isPrivate = true,
+            dagRingProofJson = DagRingSignatureEngine.encodeProof(proof),
+            keyImage = proof.keyImageSha3
+        )
+    }
+
     fun verifyRecord(record: LedgerRecord, nodesById: Map<String, ValidatorNode>): Pair<Boolean, String?> {
         val recomputedSha3 = QuantumCryptoEngine.sha3_256Hex(record.payload)
         if (recomputedSha3 != record.payloadSha3) {
@@ -506,11 +551,22 @@ object DltConsensusEngine {
             message = msg,
             signatureBase64 = record.signatureBase64
         )
-        return if (sigOk) {
-            true to null
-        } else {
-            false to "Invalid ${record.pqcAlgorithm.displayName} signature for ${signer.name}"
+        if (!sigOk) {
+            return false to "Invalid ${record.pqcAlgorithm.displayName} signature for ${signer.name}"
         }
+        val ringJson = record.dagRingProofJson
+        if (!ringJson.isNullOrBlank()) {
+            val proof = DagRingSignatureEngine.decodeProof(ringJson)
+                ?: return false to "Malformed DAG Ring signature JSON"
+            val ringRes = DagRingSignatureEngine.verifyDagRing(proof, record.payloadSha3)
+            if (!ringRes.isValid) {
+                return false to (ringRes.failureReason ?: "DAG Ring signature verification failed")
+            }
+            if (!record.keyImage.isNullOrBlank() && record.keyImage != proof.keyImageSha3) {
+                return false to "Key image header mismatch"
+            }
+        }
+        return true to null
     }
 
     fun sealConsensusRound(
@@ -624,6 +680,10 @@ object DltConsensusEngine {
         val sorted = blocks.sortedBy { it.index }
         val nodesById = nodes.associateBy { it.id }
         val results = mutableListOf<BlockAuditResult>()
+        val seenKeyImages = mutableSetOf<String>()
+        var duplicateKeyImageDetected = false
+        var totalRingProofs = 0
+        var validRingProofs = 0
 
         for (i in sorted.indices) {
             val block = sorted[i]
@@ -646,8 +706,33 @@ object DltConsensusEngine {
             val merkleRootValid = recomputedMerkle == block.merkleRoot
 
             val failures = mutableListOf<RecordAuditFailure>()
+            var blockRingCount = 0
+            var blockValidRingCount = 0
             for (rec in block.records) {
                 val (ok, reason) = verifyRecord(rec, nodesById)
+                if (!rec.dagRingProofJson.isNullOrBlank()) {
+                    blockRingCount++
+                    totalRingProofs++
+                    val proof = DagRingSignatureEngine.decodeProof(rec.dagRingProofJson)
+                    val keyImg = rec.keyImage ?: proof?.keyImageSha3
+                    if (!keyImg.isNullOrBlank()) {
+                        if (!seenKeyImages.add(keyImg)) {
+                            duplicateKeyImageDetected = true
+                            failures.add(
+                                RecordAuditFailure(
+                                    recordId = rec.id,
+                                    subject = rec.subject,
+                                    reason = "Double-spend blocked: duplicate DAG Ring key image ${keyImg.take(12)}..."
+                                )
+                            )
+                            continue
+                        }
+                    }
+                    if (ok) {
+                        blockValidRingCount++
+                        validRingProofs++
+                    }
+                }
                 if (!ok) {
                     failures.add(
                         RecordAuditFailure(
@@ -688,15 +773,20 @@ object DltConsensusEngine {
                     quorumValid = quorumValid,
                     validVoteCount = validVotes,
                     totalVoteCount = block.quorumVotes.size,
-                    recordFailures = failures
+                    recordFailures = failures,
+                    ringProofCount = blockRingCount,
+                    validRingProofCount = blockValidRingCount
                 )
             )
         }
 
-        val allValid = results.isNotEmpty() && results.all { it.isBlockValid }
+        val allValid = results.isNotEmpty() && results.all { it.isBlockValid } && !duplicateKeyImageDetected
         val totalRecords = sorted.sumOf { it.records.size }
+        val ringSummary = if (totalRingProofs > 0) {
+            " • $validRingProofs/$totalRingProofs DAG Ring proofs & ${seenKeyImages.size} unique key image(s) verified."
+        } else ""
         val summary = if (allValid) {
-            "All ${sorted.size} DAG rounds and $totalRecords records passed SHA3-256 Merkle, ML-DSA/SLH-DSA signature, and BFT quorum verification."
+            "All ${sorted.size} DAG rounds and $totalRecords records passed SHA3-256 Merkle, ML-DSA/SLH-DSA signature, and BFT quorum verification$ringSummary"
         } else {
             val badBlocks = results.filter { !it.isBlockValid }.joinToString { "Round #${it.consensusRound}" }
             "Integrity failure detected in $badBlocks."
@@ -708,7 +798,11 @@ object DltConsensusEngine {
             totalRecords = totalRecords,
             isChainValid = allValid,
             blockResults = results,
-            summaryMessage = summary
+            summaryMessage = summary,
+            totalRingProofs = totalRingProofs,
+            validRingProofs = validRingProofs,
+            uniqueKeyImagesCount = seenKeyImages.size,
+            duplicateKeyImageDetected = duplicateKeyImageDetected
         )
     }
 

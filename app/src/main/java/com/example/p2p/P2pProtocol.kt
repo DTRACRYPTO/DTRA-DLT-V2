@@ -1,0 +1,633 @@
+package com.example.p2p
+
+import android.net.Uri
+import com.example.crypto.ArmoredPgpEncryptedMessage
+import com.example.crypto.PqcSignatureAlgorithm
+import com.example.crypto.QuantumCryptoEngine
+import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
+import com.example.dlt.DataSourcePlatform
+import com.example.dlt.DtraDataNft
+import com.example.dlt.EscrowStatus
+import com.example.dlt.EscrowTransaction
+import com.example.dlt.LedgerBlock
+import com.example.dlt.LedgerRecord
+import com.example.dlt.ListingStatus
+import com.example.dlt.MarketplaceItem
+import com.example.dlt.QuorumVote
+import com.example.dlt.RecordType
+import com.example.dlt.ValidatorNode
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+const val DTRA_SHARED_NETWORK_ID = "dtra-pqc-p2p-mainnet-v1"
+
+fun anonymousZkSellerAlias(seed: String): String {
+    val hash = QuantumCryptoEngine.sha3_256Hex("ZK-SELLER|$seed").take(8).uppercase()
+    return "AnonPeer-$hash"
+}
+
+fun anonymousZkSellerAddress(seed: String): String {
+    val hash = QuantumCryptoEngine.sha3_256Hex("ZK-ADDR|$seed").take(14)
+    return "dtra-pq1zk$hash"
+}
+
+@Serializable
+data class PeerWalletSummary(
+    val userId: String,
+    val displayName: String,
+    val walletAddress: String,
+    val pgpKeyId: String,
+    val pgpPublicKeyBase64: String = "",
+    val kemPublicKeyBase64: String = "",
+    val ringPublicKeyBase64: String = "",
+    val isOnline: Boolean = true,
+    val host: String = "",
+    val port: Int = 0,
+    val lastSeenMillis: Long = System.currentTimeMillis(),
+    val isDirectTcpConnected: Boolean = false
+)
+
+@Serializable
+data class P2pValidatorDto(
+    val id: String,
+    val name: String,
+    val role: String,
+    val isOnline: Boolean,
+    val sigAlgorithm: String,
+    val sigPublicKeyBase64: String,
+    val sigFingerprint: String,
+    val kemPublicKeyBase64: String,
+    val kemFingerprint: String,
+    val ownerUid: String,
+    val ownerLabel: String
+) {
+    fun toDomain(localUid: String, localPrivateMap: Map<String, Pair<String, String>> = emptyMap()): ValidatorNode {
+        val localPriv = localPrivateMap[id]
+        val hasLocalKeys = localPriv != null && ownerUid == localUid
+        return ValidatorNode(
+            id = id,
+            name = name,
+            role = role,
+            isOnline = isOnline,
+            sigAlgorithm = runCatching { PqcSignatureAlgorithm.valueOf(sigAlgorithm) }
+                .getOrDefault(PqcSignatureAlgorithm.ML_DSA_65),
+            sigPublicKeyBase64 = sigPublicKeyBase64,
+            sigPrivateKeyBase64 = if (hasLocalKeys) localPriv!!.first else "",
+            sigFingerprint = sigFingerprint,
+            kemPublicKeyBase64 = kemPublicKeyBase64,
+            kemPrivateKeyBase64 = if (hasLocalKeys) localPriv!!.second else "",
+            kemFingerprint = kemFingerprint,
+            ownerUid = ownerUid,
+            ownerLabel = ownerLabel,
+            isLocalDeviceNode = hasLocalKeys
+        )
+    }
+
+    companion object {
+        fun fromDomain(node: ValidatorNode): P2pValidatorDto = P2pValidatorDto(
+            id = node.id,
+            name = node.name,
+            role = node.role,
+            isOnline = node.isOnline,
+            sigAlgorithm = node.sigAlgorithm.name,
+            sigPublicKeyBase64 = node.sigPublicKeyBase64,
+            sigFingerprint = node.sigFingerprint,
+            kemPublicKeyBase64 = node.kemPublicKeyBase64,
+            kemFingerprint = node.kemFingerprint,
+            ownerUid = node.ownerUid,
+            ownerLabel = node.ownerLabel
+        )
+    }
+}
+
+@Serializable
+data class P2pRecordDto(
+    val id: String,
+    val blockIndex: Int,
+    val recordType: String,
+    val dataSource: String,
+    val subject: String,
+    val payload: String,
+    val payloadSha3: String,
+    val rowCount: Int,
+    val dataBytes: Long,
+    val contributionCredits: Long,
+    val sanitizedColumns: String,
+    val signerNodeId: String,
+    val signerNodeName: String,
+    val pqcAlgorithm: String,
+    val signatureBase64: String,
+    val timestampMillis: Long,
+    val merkleIndex: Int,
+    val isPrivate: Boolean = false,
+    val encryptedPayload: String? = null,
+    val roundDocId: String = "",
+    val dagRingProofJson: String? = null,
+    val keyImage: String? = null
+) {
+    fun toDomain(): LedgerRecord = LedgerRecord(
+        id = id,
+        blockIndex = blockIndex,
+        recordType = runCatching { RecordType.valueOf(recordType) }.getOrDefault(RecordType.CSV_CONTRIBUTION),
+        dataSource = runCatching { DataSourcePlatform.valueOf(dataSource) }.getOrDefault(DataSourcePlatform.SYSTEM),
+        subject = subject,
+        payload = payload,
+        payloadSha3 = payloadSha3,
+        rowCount = rowCount,
+        dataBytes = dataBytes,
+        contributionCredits = contributionCredits,
+        sanitizedColumns = sanitizedColumns,
+        signerNodeId = signerNodeId,
+        signerNodeName = signerNodeName,
+        pqcAlgorithm = runCatching { PqcSignatureAlgorithm.valueOf(pqcAlgorithm) }
+            .getOrDefault(PqcSignatureAlgorithm.ML_DSA_65),
+        signatureBase64 = signatureBase64,
+        timestampMillis = timestampMillis,
+        merkleIndex = merkleIndex,
+        isTampered = false,
+        isPrivate = isPrivate,
+        encryptedPayload = encryptedPayload,
+        roundDocId = roundDocId,
+        dagRingProofJson = dagRingProofJson,
+        keyImage = keyImage
+    )
+
+    companion object {
+        fun fromDomain(record: LedgerRecord): P2pRecordDto = P2pRecordDto(
+            id = record.id,
+            blockIndex = record.blockIndex,
+            recordType = record.recordType.name,
+            dataSource = record.dataSource.name,
+            subject = record.subject,
+            payload = record.payload,
+            payloadSha3 = record.payloadSha3,
+            rowCount = record.rowCount,
+            dataBytes = record.dataBytes,
+            contributionCredits = record.contributionCredits,
+            sanitizedColumns = record.sanitizedColumns,
+            signerNodeId = record.signerNodeId,
+            signerNodeName = record.signerNodeName,
+            pqcAlgorithm = record.pqcAlgorithm.name,
+            signatureBase64 = record.signatureBase64,
+            timestampMillis = record.timestampMillis,
+            merkleIndex = record.merkleIndex,
+            isPrivate = record.isPrivate,
+            encryptedPayload = record.encryptedPayload,
+            roundDocId = record.roundDocId,
+            dagRingProofJson = record.dagRingProofJson,
+            keyImage = record.keyImage
+        )
+    }
+}
+
+@Serializable
+data class P2pBlockDto(
+    val index: Int,
+    val consensusRound: Long,
+    val previousHash: String,
+    val otherParentHash: String,
+    val merkleRoot: String,
+    val blockHash: String,
+    val proposerNodeId: String,
+    val proposerNodeName: String,
+    val quorumVotes: List<QuorumVote> = emptyList(),
+    val kemEnvelopeDigest: String,
+    val kemEncapsulationBytes: Int,
+    val timestampMillis: Long,
+    val consensusTimestampMillis: Long,
+    val records: List<P2pRecordDto> = emptyList()
+) {
+    fun toDomain(): LedgerBlock = LedgerBlock(
+        index = index,
+        consensusRound = consensusRound,
+        previousHash = previousHash,
+        otherParentHash = otherParentHash,
+        merkleRoot = merkleRoot,
+        blockHash = blockHash,
+        proposerNodeId = proposerNodeId,
+        proposerNodeName = proposerNodeName,
+        quorumVotes = quorumVotes,
+        kemEnvelopeDigest = kemEnvelopeDigest,
+        kemEncapsulationBytes = kemEncapsulationBytes,
+        timestampMillis = timestampMillis,
+        consensusTimestampMillis = consensusTimestampMillis,
+        records = records.map { it.toDomain() }
+    )
+
+    companion object {
+        fun fromDomain(block: LedgerBlock): P2pBlockDto = P2pBlockDto(
+            index = block.index,
+            consensusRound = block.consensusRound,
+            previousHash = block.previousHash,
+            otherParentHash = block.otherParentHash,
+            merkleRoot = block.merkleRoot,
+            blockHash = block.blockHash,
+            proposerNodeId = block.proposerNodeId,
+            proposerNodeName = block.proposerNodeName,
+            quorumVotes = block.quorumVotes,
+            kemEnvelopeDigest = block.kemEnvelopeDigest,
+            kemEncapsulationBytes = block.kemEncapsulationBytes,
+            timestampMillis = block.timestampMillis,
+            consensusTimestampMillis = block.consensusTimestampMillis,
+            records = block.records.map { P2pRecordDto.fromDomain(it) }
+        )
+    }
+}
+
+@Serializable
+data class P2pMarketplaceItemDto(
+    val id: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val priceMicroSafeth: Long,
+    val sellerName: String,
+    val sellerAddress: String,
+    val sellerUid: String,
+    val sellerPgpKeyId: String,
+    val nftTokenId: String,
+    val nftImageSha3: String,
+    val nftSignaturePrefix: String,
+    val nftImageBase64: String = "",
+    val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES,
+    val status: String = ListingStatus.AVAILABLE.name,
+    val isAnonymous: Boolean = true,
+    val createdAtMillis: Long
+) {
+    fun toDomain(resolvedImagePath: String): MarketplaceItem {
+        val seed = sellerUid.ifBlank { id }
+        val maskedSeller = if (isAnonymous) "Anonymous ZK Peer" else sellerName
+        val maskedAddr = if (isAnonymous) anonymousZkSellerAddress(seed) else sellerAddress
+        return MarketplaceItem(
+            id = id,
+            title = title,
+            description = description,
+            category = category,
+            priceMicroSafeth = priceMicroSafeth,
+            sellerName = maskedSeller,
+            sellerAddress = maskedAddr,
+            sellerPgpKeyId = sellerPgpKeyId,
+            nftTokenId = nftTokenId,
+            nftImagePath = resolvedImagePath,
+            nftImageSha3 = nftImageSha3,
+            nftSignaturePrefix = nftSignaturePrefix,
+            status = runCatching { ListingStatus.valueOf(status) }.getOrDefault(ListingStatus.AVAILABLE),
+            createdAtMillis = createdAtMillis,
+            sellerUid = sellerUid,
+            nftImageBase64 = nftImageBase64,
+            copyrightNotice = copyrightNotice,
+            isAnonymous = isAnonymous
+        )
+    }
+
+    companion object {
+        fun fromDomain(item: MarketplaceItem, imageBase64: String = item.nftImageBase64): P2pMarketplaceItemDto {
+            val seed = item.sellerUid.ifBlank { item.id }
+            val pubName = if (item.isAnonymous) "Anonymous ZK Peer" else item.sellerName
+            val pubAddr = if (item.isAnonymous) {
+                if (item.sellerAddress.startsWith("dtra-pq1zk")) item.sellerAddress else anonymousZkSellerAddress(seed)
+            } else {
+                item.sellerAddress
+            }
+            return P2pMarketplaceItemDto(
+                id = item.id,
+                title = item.title,
+                description = item.description,
+                category = item.category,
+                priceMicroSafeth = item.priceMicroSafeth,
+                sellerName = pubName,
+                sellerAddress = pubAddr,
+                sellerUid = item.sellerUid,
+                sellerPgpKeyId = item.sellerPgpKeyId,
+                nftTokenId = item.nftTokenId,
+                nftImageSha3 = item.nftImageSha3,
+                nftSignaturePrefix = item.nftSignaturePrefix,
+                nftImageBase64 = imageBase64,
+                copyrightNotice = item.copyrightNotice,
+                status = item.status.name,
+                isAnonymous = item.isAnonymous,
+                createdAtMillis = item.createdAtMillis
+            )
+        }
+    }
+}
+
+@Serializable
+data class P2pEscrowDto(
+    val id: String,
+    val itemId: String,
+    val itemTitle: String,
+    val amountMicroSafeth: Long,
+    val buyerAddress: String,
+    val buyerUid: String,
+    val buyerPgpKeyId: String,
+    val buyerPgpPublicKeyBase64: String,
+    val sellerAddress: String,
+    val sellerUid: String,
+    val sellerPgpKeyId: String,
+    val arbitratorNodeName: String,
+    val htlcHashLockSha3: String,
+    val htlcPreimage: String,
+    val nftTokenId: String,
+    val nftImageSha3: String,
+    val status: String,
+    val buyerArmoredApproval: String? = null,
+    val fundingBlockIndex: Int = -1,
+    val settlementBlockIndex: Int? = null,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val trackingCarrier: String = "",
+    val trackingNumber: String = "",
+    val trackingStatus: String = "AWAITING_SHIPMENT",
+    val deliveredAtMillis: Long = 0L,
+    val feedbackRating: String = "",
+    val feedbackStars: Int = 0,
+    val feedbackComment: String = "",
+    val feedbackLeftAtMillis: Long = 0L
+) {
+    fun toDomain(localUid: String, itemImagePath: String = ""): EscrowTransaction {
+        val visiblePreimage = if (buyerUid == localUid || status == EscrowStatus.RELEASED_SETTLED.name) {
+            htlcPreimage
+        } else {
+            ""
+        }
+        return EscrowTransaction(
+            id = id,
+            itemId = itemId,
+            itemTitle = itemTitle,
+            amountMicroSafeth = amountMicroSafeth,
+            buyerAddress = buyerAddress,
+            buyerPgpKeyId = buyerPgpKeyId,
+            buyerPgpPublicKeyBase64 = buyerPgpPublicKeyBase64,
+            buyerPgpPrivateKeyBase64 = "",
+            buyerArmoredPublicKey = "",
+            sellerAddress = sellerAddress,
+            sellerPgpKeyId = sellerPgpKeyId,
+            arbitratorNodeName = arbitratorNodeName,
+            htlcHashLockSha3 = htlcHashLockSha3,
+            htlcPreimage = visiblePreimage,
+            nftTokenId = nftTokenId,
+            nftImagePath = itemImagePath,
+            nftImageSha3 = nftImageSha3,
+            status = runCatching { EscrowStatus.valueOf(status) }.getOrDefault(EscrowStatus.FUNDED_LOCKED),
+            buyerArmoredApproval = buyerArmoredApproval,
+            fundingBlockIndex = fundingBlockIndex,
+            settlementBlockIndex = settlementBlockIndex,
+            createdAtMillis = createdAtMillis,
+            updatedAtMillis = updatedAtMillis,
+            buyerUid = buyerUid,
+            sellerUid = sellerUid,
+            trackingCarrier = trackingCarrier,
+            trackingNumber = trackingNumber,
+            trackingStatus = trackingStatus,
+            deliveredAtMillis = deliveredAtMillis,
+            feedbackRating = feedbackRating,
+            feedbackStars = feedbackStars,
+            feedbackComment = feedbackComment,
+            feedbackLeftAtMillis = feedbackLeftAtMillis
+        )
+    }
+
+    companion object {
+        fun fromDomain(escrow: EscrowTransaction): P2pEscrowDto = P2pEscrowDto(
+            id = escrow.id,
+            itemId = escrow.itemId,
+            itemTitle = escrow.itemTitle,
+            amountMicroSafeth = escrow.amountMicroSafeth,
+            buyerAddress = escrow.buyerAddress,
+            buyerUid = escrow.buyerUid,
+            buyerPgpKeyId = escrow.buyerPgpKeyId,
+            buyerPgpPublicKeyBase64 = escrow.buyerPgpPublicKeyBase64,
+            sellerAddress = escrow.sellerAddress,
+            sellerUid = escrow.sellerUid,
+            sellerPgpKeyId = escrow.sellerPgpKeyId,
+            arbitratorNodeName = escrow.arbitratorNodeName,
+            htlcHashLockSha3 = escrow.htlcHashLockSha3,
+            htlcPreimage = if (escrow.status == EscrowStatus.RELEASED_SETTLED) escrow.htlcPreimage else "",
+            nftTokenId = escrow.nftTokenId,
+            nftImageSha3 = escrow.nftImageSha3,
+            status = escrow.status.name,
+            buyerArmoredApproval = escrow.buyerArmoredApproval,
+            fundingBlockIndex = escrow.fundingBlockIndex,
+            settlementBlockIndex = escrow.settlementBlockIndex,
+            createdAtMillis = escrow.createdAtMillis,
+            updatedAtMillis = escrow.updatedAtMillis,
+            trackingCarrier = escrow.trackingCarrier,
+            trackingNumber = escrow.trackingNumber,
+            trackingStatus = escrow.trackingStatus,
+            deliveredAtMillis = escrow.deliveredAtMillis,
+            feedbackRating = escrow.feedbackRating,
+            feedbackStars = escrow.feedbackStars,
+            feedbackComment = escrow.feedbackComment,
+            feedbackLeftAtMillis = escrow.feedbackLeftAtMillis
+        )
+    }
+}
+
+@Serializable
+data class P2pNftDto(
+    val tokenId: String,
+    val serialNumber: Long,
+    val dappOrigin: String,
+    val platform: String,
+    val title: String,
+    val ownerAddress: String,
+    val merkleRootSha3: String,
+    val rowCount: Int,
+    val dataBytes: Long,
+    val pqcSignaturePrefix: String,
+    val mintedAtMillis: Long,
+    val isImageNft: Boolean,
+    val imageSha3: String?,
+    val nftImageBase64: String = "",
+    val screenshotProtected: Boolean = true,
+    val productCategory: String = "Electronics",
+    val copyrightNotice: String = COPYRIGHT_SAFETH_MINISTRIES
+) {
+    fun toDomain(resolvedImagePath: String): DtraDataNft = DtraDataNft(
+        tokenId = tokenId,
+        serialNumber = serialNumber,
+        dappOrigin = dappOrigin,
+        platform = runCatching { DataSourcePlatform.valueOf(platform) }.getOrDefault(DataSourcePlatform.SYSTEM),
+        title = title,
+        ownerAddress = ownerAddress,
+        merkleRootSha3 = merkleRootSha3,
+        rowCount = rowCount,
+        dataBytes = dataBytes,
+        pqcSignaturePrefix = pqcSignaturePrefix,
+        mintedAtMillis = mintedAtMillis,
+        isImageNft = isImageNft,
+        imagePath = resolvedImagePath,
+        imageSha3 = imageSha3,
+        screenshotProtected = screenshotProtected,
+        productCategory = productCategory,
+        copyrightNotice = copyrightNotice
+    )
+
+    companion object {
+        fun fromDomain(nft: DtraDataNft, imageBase64: String = ""): P2pNftDto = P2pNftDto(
+            tokenId = nft.tokenId,
+            serialNumber = nft.serialNumber,
+            dappOrigin = nft.dappOrigin,
+            platform = nft.platform.name,
+            title = nft.title,
+            ownerAddress = nft.ownerAddress,
+            merkleRootSha3 = nft.merkleRootSha3,
+            rowCount = nft.rowCount,
+            dataBytes = nft.dataBytes,
+            pqcSignaturePrefix = nft.pqcSignaturePrefix,
+            mintedAtMillis = nft.mintedAtMillis,
+            isImageNft = nft.isImageNft,
+            imageSha3 = nft.imageSha3,
+            nftImageBase64 = imageBase64,
+            screenshotProtected = nft.screenshotProtected,
+            productCategory = nft.productCategory,
+            copyrightNotice = nft.copyrightNotice
+        )
+    }
+}
+
+@Serializable
+data class P2pNetworkSnapshot(
+    val networkId: String = DTRA_SHARED_NETWORK_ID,
+    val senderPeerId: String,
+    val senderLabel: String,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val validators: List<P2pValidatorDto> = emptyList(),
+    val blocks: List<P2pBlockDto> = emptyList(),
+    val marketplaceItems: List<P2pMarketplaceItemDto> = emptyList(),
+    val escrows: List<P2pEscrowDto> = emptyList(),
+    val nfts: List<P2pNftDto> = emptyList(),
+    val peerWallets: List<PeerWalletSummary> = emptyList()
+)
+
+@Serializable
+data class ChatWipeSignal(
+    val messageId: String,
+    val senderPeerId: String,
+    val recipientPeerId: String,
+    val wipeAllThread: Boolean = false,
+    val timestampMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
+sealed class P2pWireEnvelope {
+    @Serializable
+    @SerialName("hello")
+    data class Hello(
+        val networkId: String = DTRA_SHARED_NETWORK_ID,
+        val peer: PeerWalletSummary,
+        val listenPort: Int
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("snapshot_req")
+    data class SnapshotRequest(
+        val senderPeerId: String
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("snapshot_res")
+    data class SnapshotResponse(
+        val snapshot: P2pNetworkSnapshot
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("dandelion_stem")
+    data class DandelionStemRelay(
+        val packetId: String,
+        val remainingStemHops: Int,
+        val originPeerId: String,
+        val snapshot: P2pNetworkSnapshot
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("fluff_broadcast")
+    data class FluffLedgerBroadcast(
+        val packetId: String,
+        val snapshot: P2pNetworkSnapshot
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("pgp_chat_msg")
+    data class EncryptedChatMessage(
+        val packetId: String,
+        val armoredMessage: ArmoredPgpEncryptedMessage
+    ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("chat_wipe_signal")
+    data class ChatWipe(
+        val signal: ChatWipeSignal
+    ) : P2pWireEnvelope()
+}
+
+data class ParsedPeerInvite(
+    val host: String,
+    val port: Int,
+    val peer: PeerWalletSummary
+)
+
+object P2pInviteCodec {
+    fun encode(host: String, port: Int, peer: PeerWalletSummary): String {
+        val builder = Uri.Builder()
+            .scheme("dtra-peer")
+            .encodedAuthority("${host.trim()}:$port")
+            .appendQueryParameter("peer", peer.userId)
+            .appendQueryParameter("name", peer.displayName)
+            .appendQueryParameter("addr", peer.walletAddress)
+            .appendQueryParameter("pgpid", peer.pgpKeyId)
+            .appendQueryParameter("pgp", peer.pgpPublicKeyBase64)
+            .appendQueryParameter("kem", peer.kemPublicKeyBase64)
+            .appendQueryParameter("ring", peer.ringPublicKeyBase64)
+        return builder.build().toString()
+    }
+
+    fun parse(rawInput: String): ParsedPeerInvite? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("dtra-peer://", ignoreCase = true)) {
+            val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+            val host = uri.host?.trim().orEmpty()
+            val port = uri.port.takeIf { it in 1..65535 } ?: return null
+            if (host.isEmpty()) return null
+            val peerId = uri.getQueryParameter("peer").orEmpty().ifBlank { "peer_${host}_$port" }
+            val peer = PeerWalletSummary(
+                userId = peerId,
+                displayName = uri.getQueryParameter("name").orEmpty().ifBlank { "Remote Peer ($host)" },
+                walletAddress = uri.getQueryParameter("addr").orEmpty(),
+                pgpKeyId = uri.getQueryParameter("pgpid").orEmpty(),
+                pgpPublicKeyBase64 = uri.getQueryParameter("pgp").orEmpty(),
+                kemPublicKeyBase64 = uri.getQueryParameter("kem").orEmpty(),
+                ringPublicKeyBase64 = uri.getQueryParameter("ring").orEmpty(),
+                isOnline = true,
+                host = host,
+                port = port,
+                lastSeenMillis = System.currentTimeMillis(),
+                isDirectTcpConnected = false
+            )
+            return ParsedPeerInvite(host = host, port = port, peer = peer)
+        }
+        val colonIdx = trimmed.lastIndexOf(':')
+        if (colonIdx > 0 && colonIdx < trimmed.lastIndex) {
+            val host = trimmed.substring(0, colonIdx).trim()
+            val port = trimmed.substring(colonIdx + 1).trim().toIntOrNull() ?: return null
+            if (host.isNotEmpty() && port in 1..65535) {
+                return ParsedPeerInvite(
+                    host = host,
+                    port = port,
+                    peer = PeerWalletSummary(
+                        userId = "peer_${host.replace('.', '_')}_$port",
+                        displayName = "Peer $host:$port",
+                        walletAddress = "",
+                        pgpKeyId = "",
+                        isOnline = true,
+                        host = host,
+                        port = port
+                    )
+                )
+            }
+        }
+        return null
+    }
+}

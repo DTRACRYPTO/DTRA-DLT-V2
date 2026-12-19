@@ -161,7 +161,9 @@ data class LedgerRecord(
     val isTampered: Boolean = false,
     val isPrivate: Boolean = false,
     val encryptedPayload: String? = null,
-    val roundDocId: String = ""
+    val roundDocId: String = "",
+    val dagRingProofJson: String? = null,
+    val keyImage: String? = null
 ) {
     val safethAmount: Double
         get() = contributionCredits / 1000.0
@@ -260,7 +262,9 @@ data class BlockAuditResult(
     val quorumValid: Boolean,
     val validVoteCount: Int,
     val totalVoteCount: Int,
-    val recordFailures: List<RecordAuditFailure>
+    val recordFailures: List<RecordAuditFailure>,
+    val ringProofCount: Int = 0,
+    val validRingProofCount: Int = 0
 ) {
     val isBlockValid: Boolean
         get() = linkValid && headerHashValid && merkleRootValid && allRecordSignaturesValid && quorumValid
@@ -272,7 +276,11 @@ data class ChainAuditReport(
     val totalRecords: Int,
     val isChainValid: Boolean,
     val blockResults: List<BlockAuditResult>,
-    val summaryMessage: String
+    val summaryMessage: String,
+    val totalRingProofs: Int = 0,
+    val validRingProofs: Int = 0,
+    val uniqueKeyImagesCount: Int = 0,
+    val duplicateKeyImageDetected: Boolean = false
 )
 
 data class KemHandshakeResult(

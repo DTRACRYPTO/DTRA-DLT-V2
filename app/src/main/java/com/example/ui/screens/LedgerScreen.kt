@@ -641,11 +641,20 @@ private fun DagRoundCard(
                                 )
                                 val feeUnits = com.example.dlt.DtraTransactionPolicy.parseTeamFeeUnits(rec)
                                 val txAddr = com.example.dlt.DtraTransactionPolicy.parseTxAddress(rec)
-                                if (feeUnits > 0L || txAddr != null) {
+                                val hasRingProof = !rec.dagRingProofJson.isNullOrBlank() || !rec.keyImage.isNullOrBlank()
+                                if (feeUnits > 0L || txAddr != null || hasRingProof) {
                                     Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (hasRingProof) {
+                                            StatusPill(
+                                                text = "DAG-RING • KI ${rec.keyImage?.take(8) ?: "OK"}",
+                                                containerColor = EmeraldContainer,
+                                                contentColor = EmeraldVerified
+                                            )
+                                        }
                                         if (feeUnits > 0L) {
                                             StatusPill(
                                                 text = "TEAM ${com.example.dlt.DtraTransactionPolicy.formatTenThousandths(feeUnits)}",

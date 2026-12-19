@@ -1,10 +1,14 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -33,13 +37,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -47,6 +52,8 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,16 +68,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,8 +82,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -97,23 +98,16 @@ import com.example.ui.components.MerkleProofDialog
 import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
-import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.IdentityVaultScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
+import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.screens.WalletScreen
-import com.example.ui.theme.DtraQuantumTheme
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.QuantumTeal
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -131,6 +125,12 @@ object WalletRoute
 @Serializable
 object AuditRoute
 
+@Serializable
+object MessagesRoute
+
+@Serializable
+object IdentityVaultRoute
+
 private data class NavDestinationItem(
     val route: Any,
     val labelRes: Int,
@@ -144,80 +144,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DtraQuantumTheme {
-                DtraAuthRoot()
-            }
+            DtraQuantumThemeRoot(application = application)
         }
     }
 }
 
 @Composable
-fun DtraAuthRoot() {
-    val auth = remember { Firebase.auth }
-    var currentUser by remember { mutableStateOf(auth.currentUser) }
-
-    DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
-        }
-        auth.addAuthStateListener(listener)
-        onDispose {
-            auth.removeAuthStateListener(listener)
-        }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onSignedIn = {
-                currentUser = auth.currentUser
-            }
-        )
-    } else {
-        key(user.uid) {
-            val context = LocalContext.current
-            val app = context.applicationContext as Application
-            val coroutineScope = rememberCoroutineScope()
-            val credentialManager = remember(context) { CredentialManager.create(context) }
-
-            val resolvedEmail = user.email?.takeIf { it.isNotBlank() }
-                ?: user.providerData.firstOrNull { !it.email.isNullOrBlank() }?.email
-                ?: ""
-
-            val vm: DltViewModel = viewModel(
-                key = user.uid,
-                factory = DltViewModel.factory(
-                    application = app,
-                    uid = user.uid,
-                    displayName = user.displayName ?: "",
-                    email = resolvedEmail
-                )
-            )
-
-            DtraQuantumApp(
-                viewModel = vm,
-                currentUser = user,
-                onSignOut = {
-                    coroutineScope.launch {
-                        withContext(NonCancellable) {
-                            vm.prepareSignOut()
-                            auth.signOut()
-                            runCatching {
-                                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                            }
-                        }
-                    }
-                }
-            )
-        }
+private fun DtraQuantumThemeRoot(application: Application) {
+    com.example.ui.theme.DtraQuantumTheme {
+        val vm: DltViewModel = viewModel(factory = DltViewModel.factory(application))
+        DtraQuantumApp(viewModel = vm)
     }
 }
 
 @Composable
 fun DtraQuantumApp(
-    viewModel: DltViewModel,
-    currentUser: FirebaseUser,
-    onSignOut: () -> Unit
+    viewModel: DltViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -315,6 +257,23 @@ fun DtraQuantumApp(
         val useNavRail = maxWidth >= 600.dp
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentDest = navBackStackEntry?.destination
+        val isMessagesScreen = currentDest?.hasRoute(MessagesRoute::class) == true
+        val needsSecureScreen = isMessagesScreen || uiState.activeProtectedNft != null
+
+        // Protect RAM-only private messages and protected NFT views against screenshots
+        DisposableEffect(needsSecureScreen) {
+            val activity = context.findActivity()
+            if (needsSecureScreen) {
+                activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            onDispose {
+                if (isMessagesScreen && uiState.activeProtectedNft == null) {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+        }
 
         fun navigateToTab(route: Any) {
             navController.navigate(route) {
@@ -331,11 +290,22 @@ fun DtraQuantumApp(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 SharedNetworkStatusBar(
-                    displayName = currentUser.displayName ?: currentUser.email ?: "DTRA Peer",
+                    displayName = uiState.userDisplayName.ifBlank { "Sovereign Peer" },
                     onlineNodes = uiState.onlineValidatorCount,
                     totalNodes = uiState.validators.size,
                     peerCount = uiState.sharedPeerCount,
-                    onSignOut = onSignOut
+                    directTcpCount = uiState.p2pMeshStatus.connectedPeerCount,
+                    unreadChatCount = uiState.unreadChatCount,
+                    onOpenMessages = {
+                        navController.navigate(MessagesRoute) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenIdentityVault = {
+                        navController.navigate(IdentityVaultRoute) {
+                            launchSingleTop = true
+                        }
+                    }
                 )
             },
             bottomBar = {
@@ -398,7 +368,7 @@ fun DtraQuantumApp(
                         ) {
                             CircularProgressIndicator(color = QuantumTeal)
                             Text(
-                                text = "Syncing shared DTRA-DLT network...",
+                                text = "Starting Sovereign P2P Mesh & DTRA-DLT...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -432,7 +402,7 @@ fun DtraQuantumApp(
                                 onUpdateTracking = viewModel::updateEscrowTrackingDelivered,
                                 onSubmitFeedback = viewModel::submitEscrowFeedback,
                                 onRefundEscrow = viewModel::refundEscrow,
-                                onRegeneratePgpKey = viewModel::regenerateUserPgpKey,
+                                onRegeneratePgpKey = viewModel::rotatePgpAndRingKeys,
                                 onInspectNft = viewModel::inspectProtectedNftById
                             )
                         }
@@ -452,6 +422,7 @@ fun DtraQuantumApp(
                                 uiState = uiState,
                                 onTransferSafeth = viewModel::submitSafethTransfer,
                                 onRotateDtraAddress = viewModel::rotateRandomDtraAddress,
+                                onSetPrivacyDefaultOn = viewModel::setPrivacyDefaultOn,
                                 onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
                                 onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
@@ -472,9 +443,36 @@ fun DtraQuantumApp(
                                 onToggleNodeOnline = viewModel::toggleNodeOnline,
                                 onRotateKemKey = viewModel::rotateNodeKemKey,
                                 onRunKemHandshake = viewModel::runKemHandshakeTest,
+                                onConnectP2pPeer = viewModel::connectToP2pPeer,
+                                onRefreshLanDiscovery = viewModel::refreshLanPeerDiscovery,
                                 onLaunchAllContracts = viewModel::launchAllSmartContracts,
                                 onDeployCustomContract = viewModel::deployCustomEncryptedContract,
                                 onTestEncryptedContract = viewModel::testEncryptedContractExecution
+                            )
+                        }
+                        composable<MessagesRoute> {
+                            MessagesScreen(
+                                uiState = uiState,
+                                onSelectPeer = viewModel::selectChatPeer,
+                                onConnectP2pPeer = viewModel::connectToP2pPeer,
+                                onSetChatTtl = viewModel::setChatTtl,
+                                onSetBurnAfterRead = viewModel::setChatBurnAfterRead,
+                                onSendEphemeralMessage = viewModel::sendEphemeralPgpMessage,
+                                onEraseMessageNow = viewModel::eraseEphemeralMessageNow,
+                                onWipeConversationNow = viewModel::wipeConversationNow,
+                                onPanicWipeAll = { viewModel.wipeAllEphemeralMessagesNow(silent = false) },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable<IdentityVaultRoute> {
+                            IdentityVaultScreen(
+                                uiState = uiState,
+                                onSwitchIdentity = viewModel::switchLocalIdentity,
+                                onCreateIdentity = viewModel::createLocalIdentity,
+                                onUpdateIdentityAlias = viewModel::updateActiveIdentityAlias,
+                                onRotateKeys = viewModel::rotatePgpAndRingKeys,
+                                onExportBackupJson = viewModel::exportIdentityBackupJson,
+                                onBack = { navController.popBackStack() }
                             )
                         }
                     }
@@ -584,7 +582,10 @@ private fun SharedNetworkStatusBar(
     onlineNodes: Int,
     totalNodes: Int,
     peerCount: Int,
-    onSignOut: () -> Unit
+    directTcpCount: Int,
+    unreadChatCount: Int,
+    onOpenMessages: () -> Unit,
+    onOpenIdentityVault: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -605,7 +606,7 @@ private fun SharedNetworkStatusBar(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Hub,
-                    contentDescription = "Shared DTRA Network",
+                    contentDescription = "Sovereign P2P DTRA Mesh",
                     tint = QuantumTeal,
                     modifier = Modifier.size(18.dp)
                 )
@@ -618,7 +619,7 @@ private fun SharedNetworkStatusBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$peerCount Peer(s) • $onlineNodes/${totalNodes.coerceAtLeast(4)} Nodes Synced",
+                        text = "$peerCount Peer(s) ($directTcpCount TCP) • $onlineNodes/${totalNodes.coerceAtLeast(4)} Nodes",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -628,24 +629,50 @@ private fun SharedNetworkStatusBar(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 StatusPill(
-                    text = "LIVE SYNC",
+                    text = "P2P MESH",
                     containerColor = EmeraldContainer,
                     contentColor = EmeraldVerified
                 )
                 IconButton(
-                    onClick = onSignOut,
-                    modifier = Modifier.testTag("sign_out_button")
+                    onClick = onOpenMessages,
+                    modifier = Modifier.testTag("open_messages_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadChatCount > 0) {
+                                Badge {
+                                    Text(unreadChatCount.toString())
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ChatBubble,
+                            contentDescription = "Ephemeral PGP Private Chat",
+                            tint = QuantumTeal
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenIdentityVault,
+                    modifier = Modifier.testTag("open_identity_vault_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = stringResource(R.string.sign_out),
+                        imageVector = Icons.Filled.ManageAccounts,
+                        contentDescription = "Sovereign P2P Identity Vault",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

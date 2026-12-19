@@ -13,7 +13,7 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
    - Contract storage and state roots are maintained as encrypted ciphertexts on the public DAG ledger.
 3. **Usable While Encrypted (Homomorphic Blind State Evaluation)**:
    - Contracts are fully executable and verifiable while encrypted (`isUsableWhileEncrypted = true`).
-   - DAG validator nodes evaluate state transitions homomorphically and verify Zero-Knowledge Pedersen proofs without exposing private inputs or plaintext secrets.
+    - DAG validator nodes evaluate encrypted state transitions and verify ML-LSAG DAG ring proofs, SHA3-256 commitments, and ML-KEM-768 stealth proofs without exposing private inputs or plaintext secrets.
 
 ---
 
@@ -21,11 +21,11 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
 
 | Contract Name | Address | Category | Functions & Specifications |
 |---|---|---|---|
-| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Physical & digital products (Books, Electronics, Games, TVs), anti-screenshot Product Image NFT minting (`FLAG_SECURE`), copyright provenance. |
+| **DtraProductMarketV1** | `0.0.1464649-MKT` | Marketplace & NFTs | Physical & digital products (Books, Electronics, Games, TVs, and custom categories), anti-screenshot Product Image NFT minting (`FLAG_SECURE`), copyright provenance. |
 | **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow & Logistics | 2-of-3 HTLC escrow funds locked on hold until carrier tracking confirms `PACKAGE_DELIVERED` and buyer posts positive feedback (4–5★) + PGP release signature. |
-| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | SHA3-256 PII-redacted user CSV dataset contributions, anti-replay guards, and instant SAFETH Cash (0.0.1464649) minting. |
+| **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Contribution & Mint | SHA3-256 PII-redacted real user CSV dataset contributions, anti-replay guards, and instant SAFETH Cash (0.0.1464649) minting. |
 | **DtraWalletVaultV1** | `0.0.1464649-WLT` | Multi-Token Treasury | Balances, deposits, and transfers for **SAFETH Cash**, **SAFETH Token**, and **DTRA Token** across quantum addresses. |
-| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | Homomorphic encrypted smart contract execution, anonymous merchant marketplace sales, and Zero-Knowledge Pedersen proofs. |
+| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Confidentiality & ZK | Encrypted smart contract execution, anonymous merchant marketplace sales, and ML-LSAG DAG ring + ML-KEM-768 stealth proofs. |
 
 ---
 

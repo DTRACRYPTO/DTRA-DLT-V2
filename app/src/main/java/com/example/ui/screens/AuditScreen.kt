@@ -87,6 +87,8 @@ fun AuditScreen(
     onToggleNodeOnline: (String) -> Unit,
     onRotateKemKey: (String) -> Unit,
     onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
+    onConnectP2pPeer: (String) -> Unit = {},
+    onRefreshLanDiscovery: () -> Unit = {},
     onLaunchAllContracts: () -> Unit,
     onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit = { _, _, _ -> },
     onTestEncryptedContract: (contractAddress: String) -> Unit = {},
@@ -120,6 +122,8 @@ fun AuditScreen(
                 onToggleNodeOnline = onToggleNodeOnline,
                 onRotateKemKey = onRotateKemKey,
                 onRunKemHandshake = onRunKemHandshake,
+                onConnectP2pPeer = onConnectP2pPeer,
+                onRefreshLanDiscovery = onRefreshLanDiscovery,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -246,6 +250,13 @@ fun AuditScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                DagRingVerificationCard(
+                    uiState = uiState,
+                    audit = audit
+                )
             }
 
             item {
@@ -882,4 +893,104 @@ private fun DeployCustomContractDialog(
             }
         }
     )
+}
+
+@Composable
+private fun DagRingVerificationCard(
+    uiState: DltUiState,
+    audit: com.example.dlt.ChainAuditReport?
+) {
+    val ringValid = audit?.let { !it.duplicateKeyImageDetected && it.validRingProofs == it.totalRingProofs } ?: true
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, if (ringValid) QuantumTeal.copy(alpha = 0.55f) else CrimsonTamper),
+        modifier = Modifier.testTag("dag_ring_verification_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "DAG Ring Anonymity & Honest Verification",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = "ML-LSAG Post-Quantum Ring Signatures + Dandelion++ P2P + Default-ON Privacy",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusPill(
+                    text = if (uiState.isPrivacyDefaultOn) "DEFAULT-ON: ACTIVE" else "OPTED OUT",
+                    containerColor = if (uiState.isPrivacyDefaultOn) EmeraldContainer else AmberContainer,
+                    contentColor = if (uiState.isPrivacyDefaultOn) EmeraldVerified else AmberWarning
+                )
+            }
+
+            if (audit != null) {
+                MonospaceFieldRow(
+                    label = "DAG Ring Proofs Verified",
+                    value = "${audit.validRingProofs} / ${audit.totalRingProofs} valid"
+                )
+                MonospaceFieldRow(
+                    label = "Unique Key Images (Double-Spend Guard)",
+                    value = "${audit.uniqueKeyImagesCount} unique • duplicate=${audit.duplicateKeyImageDetected}"
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EmeraldContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Verified Locally on Device (Deterministic Tests & Audits)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldVerified
+                    )
+                    Text(
+                        text = "• ML-LSAG post-quantum ring signatures (>= 11 decoys anchored to live DAG state)\n" +
+                            "• SHA3-256 key-image linkability blocking double-spend reuse\n" +
+                            "• ML-KEM-768 one-time stealth outputs & zero-server Dandelion++ P2P TCP sync\n" +
+                            "• Default-ON privacy policy (requires explicit user opt-out toggle)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = AmberContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Honest Comparison vs Monero — External Gaps Beyond Local Software",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AmberWarning
+                    )
+                    Text(
+                        text = "• Monero currently relies on pre-quantum CLSAG ECC rings (vs DTRA's post-quantum ML-LSAG/ML-KEM), BUT Monero holds a massive real-world mainnet anonymity set (live liquidity & global node count).\n" +
+                            "• Cryptographic security proofs in this app are self-verified unit/audit checks — independent third-party academic cryptanalysis & external code audits are still required for mainnet-grade assurance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }

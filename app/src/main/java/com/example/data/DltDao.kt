@@ -33,8 +33,14 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBlock(block: BlockEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBlocks(blocks: List<BlockEntity>)
+
     @Query("SELECT * FROM records ORDER BY timestampMillis DESC")
     fun observeAllRecords(): Flow<List<RecordEntity>>
+
+    @Query("SELECT * FROM records ORDER BY timestampMillis ASC")
+    suspend fun getAllRecordsOnce(): List<RecordEntity>
 
     @Query("SELECT * FROM records WHERE blockIndex = -1 ORDER BY timestampMillis ASC")
     suspend fun getPendingRecordsOnce(): List<RecordEntity>
@@ -51,6 +57,9 @@ interface DltDao {
     @Query("SELECT * FROM marketplace_items ORDER BY createdAtMillis DESC")
     fun observeMarketplaceItems(): Flow<List<MarketplaceItemEntity>>
 
+    @Query("SELECT * FROM marketplace_items ORDER BY createdAtMillis DESC")
+    suspend fun getMarketplaceItemsOnce(): List<MarketplaceItemEntity>
+
     @Query("SELECT * FROM marketplace_items WHERE id = :id LIMIT 1")
     suspend fun getMarketplaceItemById(id: String): MarketplaceItemEntity?
 
@@ -60,14 +69,23 @@ interface DltDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMarketplaceItems(items: List<MarketplaceItemEntity>)
 
+    @Query("DELETE FROM marketplace_items WHERE id = :id")
+    suspend fun deleteMarketplaceItemById(id: String)
+
     @Query("SELECT * FROM escrow_transactions ORDER BY updatedAtMillis DESC")
     fun observeEscrows(): Flow<List<EscrowEntity>>
+
+    @Query("SELECT * FROM escrow_transactions ORDER BY updatedAtMillis DESC")
+    suspend fun getEscrowsOnce(): List<EscrowEntity>
 
     @Query("SELECT * FROM escrow_transactions WHERE id = :id LIMIT 1")
     suspend fun getEscrowById(id: String): EscrowEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEscrow(escrow: EscrowEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEscrows(escrows: List<EscrowEntity>)
 
     @Query("SELECT * FROM dtra_nfts ORDER BY serialNumber DESC")
     fun observeNfts(): Flow<List<NftEntity>>
@@ -83,6 +101,18 @@ interface DltDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNfts(nfts: List<NftEntity>)
+
+    @Query("SELECT * FROM p2p_peers ORDER BY lastSeenMillis DESC")
+    fun observeP2pPeers(): Flow<List<P2pPeerEntity>>
+
+    @Query("SELECT * FROM p2p_peers ORDER BY lastSeenMillis DESC")
+    suspend fun getP2pPeersOnce(): List<P2pPeerEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertP2pPeer(peer: P2pPeerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertP2pPeers(peers: List<P2pPeerEntity>)
 
     @Query("DELETE FROM blocks")
     suspend fun clearBlocks()
@@ -101,6 +131,9 @@ interface DltDao {
 
     @Query("DELETE FROM dtra_nfts")
     suspend fun clearNfts()
+
+    @Query("DELETE FROM p2p_peers")
+    suspend fun clearP2pPeers()
 
     @Query("SELECT * FROM token_purchases WHERE ownerUid = :ownerUid ORDER BY verifiedAtMillis DESC")
     fun observeTokenPurchases(ownerUid: String): Flow<List<TokenPurchaseEntity>>

@@ -428,6 +428,7 @@ fun MarketEscrowScreen(
                     item {
                         CreateListingCard(
                             isBusy = uiState.isBusy,
+                            isPrivacyDefaultOn = uiState.isPrivacyDefaultOn,
                             priceOracle = uiState.priceOracle,
                             availableCategories = availableCategories,
                             capturedItemImage = uiState.capturedItemImage,
@@ -1213,6 +1214,7 @@ private fun BrowseCategoryDropdown(
 @Composable
 private fun CreateListingCard(
     isBusy: Boolean,
+    isPrivacyDefaultOn: Boolean,
     priceOracle: DtraPriceOracleState,
     availableCategories: List<String>,
     capturedItemImage: SealedNftImage?,
@@ -1231,7 +1233,7 @@ private fun CreateListingCard(
     var customCategoryText by remember { mutableStateOf("") }
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var priceText by remember { mutableStateOf("1.500") }
-    var isAnonymousListing by remember { mutableStateOf(false) }
+    var isAnonymousListing by remember(isPrivacyDefaultOn) { mutableStateOf(isPrivacyDefaultOn) }
 
     val effectiveCategory = if (isCustomCategory) {
         customCategoryText.trim().take(60)
@@ -1536,8 +1538,8 @@ private fun CreateListingCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, if (isAnonymousListing) QuantumTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                color = if (isAnonymousListing) MaterialTheme.colorScheme.surfaceVariant else AmberContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, if (isAnonymousListing) QuantumTeal else AmberWarning)
             ) {
                 Row(
                     modifier = Modifier
@@ -1548,14 +1550,14 @@ private fun CreateListingCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Zero-Knowledge Anonymous Listing",
+                            text = "Default-ON DAG Ring Anonymous Listing",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = if (isAnonymousListing) "Seller identity is hidden (Anonymous ZK-proof escrow settlement)"
-                            else "Standard public merchant identity",
+                            text = if (isAnonymousListing) "Privacy Active: Seller identity masked + ML-LSAG DAG Ring proof attached"
+                            else "Privacy Opt-Out: Standard public merchant identity",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isAnonymousListing) MaterialTheme.colorScheme.onSurfaceVariant else AmberWarning
                         )
                     }
                     androidx.compose.material3.Switch(

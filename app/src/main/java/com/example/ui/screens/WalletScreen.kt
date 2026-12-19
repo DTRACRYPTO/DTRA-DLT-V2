@@ -86,6 +86,7 @@ fun WalletScreen(
     uiState: DltUiState,
     onTransferSafeth: (recipient: String, amountText: String, memo: String, isPrivate: Boolean, selectedTokenName: String) -> Unit,
     onRotateDtraAddress: () -> Unit,
+    onSetPrivacyDefaultOn: (Boolean) -> Unit = {},
     onRefreshPurchaseQuotes: () -> Unit,
     onNewPurchaseOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
@@ -100,7 +101,7 @@ fun WalletScreen(
     var recipient by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf(if (uiState.isTokenAdmin) "1000" else "0.050") }
     var memo by remember { mutableStateOf("Instant DLT transfer") }
-    var isZeroKnowledgePrivate by remember { mutableStateOf(false) }
+    val isZeroKnowledgePrivate = uiState.isPrivacyDefaultOn
 
     val tokens = listOf("SAFETH Cash", "SAFETH Token", "DTRA Token")
     val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken)
@@ -374,7 +375,7 @@ fun WalletScreen(
                         }
                         if (otherPeers.isEmpty()) {
                             Text(
-                                text = "Open this app on a 2nd phone and sign in with a different Gmail account. It will automatically join as a peer node and appear here ready to receive and send SFT, DTRA, and SAFETH Cash.",
+                                text = "Peer-to-Peer TCP / LAN NSD + dtra-peer:// invite link (Zero Central Server). Discover nearby devices or connect peers in Audit -> Validators to exchange blocks, tokens, and PGP messages.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -408,7 +409,11 @@ fun WalletScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 StatusPill(
-                                                    text = if (peer.isOnline) "ONLINE (${peer.nodeCount})" else "OFFLINE",
+                                                    text = when {
+                                                        peer.isDirectTcpConnected -> "ONLINE (TCP)"
+                                                        peer.isOnline -> "ONLINE"
+                                                        else -> "OFFLINE"
+                                                    },
                                                     containerColor = if (peer.isOnline) EmeraldContainer else AmberContainer,
                                                     contentColor = if (peer.isOnline) EmeraldVerified else AmberWarning
                                                 )
@@ -773,44 +778,61 @@ fun WalletScreen(
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, if (isZeroKnowledgePrivate) QuantumTeal else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                            color = if (isZeroKnowledgePrivate) MaterialTheme.colorScheme.surfaceVariant else AmberContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, if (isZeroKnowledgePrivate) QuantumTeal else AmberWarning)
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PrivacyTip,
-                                        contentDescription = null,
-                                        tint = if (isZeroKnowledgePrivate) QuantumTeal else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Column {
-                                        Text(
-                                            text = "Zero-Knowledge Private Transaction",
-                                            style = MaterialTheme.typography.titleSmall
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PrivacyTip,
+                                            contentDescription = null,
+                                            tint = if (isZeroKnowledgePrivate) QuantumTeal else AmberWarning
                                         )
-                                        Text(
-                                            text = if (isZeroKnowledgePrivate) "Shielded ZK-memo settlement on shared DTRA DAG (arrives in receiver wallet)"
-                                            else "Broadcast to shared public DLT network",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Column {
+                                            Text(
+                                                text = "Default-ON DAG Ring Privacy (ML-LSAG)",
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            Text(
+                                                text = if (isZeroKnowledgePrivate) {
+                                                    "Auto-enabled: 11-member DAG Ring Signature + key-image double-spend guard + ML-KEM-768 stealth output"
+                                                } else {
+                                                    "Explicit Opt-Out: Public linkable DLT settlement"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
+                                    Switch(
+                                        checked = isZeroKnowledgePrivate,
+                                        onCheckedChange = { onSetPrivacyDefaultOn(it) },
+                                        modifier = Modifier.testTag("zk_private_transaction_switch")
+                                    )
                                 }
-                                Switch(
-                                    checked = isZeroKnowledgePrivate,
-                                    onCheckedChange = { isZeroKnowledgePrivate = it },
-                                    modifier = Modifier.testTag("zk_private_transaction_switch")
-                                )
+                                if (!isZeroKnowledgePrivate) {
+                                    Text(
+                                        text = "Privacy Opt-Out Active: Transactions are publicly linkable until Privacy Mode is re-enabled.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AmberWarning,
+                                        modifier = Modifier.testTag("privacy_opt_out_warning")
+                                    )
+                                }
                             }
                         }
 

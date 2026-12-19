@@ -15,7 +15,9 @@ data class ValidatorEntity(
     val sigFingerprint: String,
     val kemPublicKeyBase64: String,
     val kemPrivateKeyBase64: String,
-    val kemFingerprint: String
+    val kemFingerprint: String,
+    val ownerUid: String = "",
+    val ownerLabel: String = ""
 )
 
 @Entity(tableName = "blocks")
@@ -56,7 +58,9 @@ data class RecordEntity(
     val timestampMillis: Long,
     val merkleIndex: Int,
     val isPrivate: Boolean = false,
-    val encryptedPayload: String? = null
+    val encryptedPayload: String? = null,
+    val dagRingProofJson: String? = null,
+    val keyImage: String? = null
 )
 
 @Entity(tableName = "marketplace_items")
@@ -76,7 +80,9 @@ data class MarketplaceItemEntity(
     val status: String,
     val createdAtMillis: Long,
     val copyrightNotice: String = "© Safeth Ministries",
-    val isAnonymous: Boolean = false
+    val isAnonymous: Boolean = false,
+    val sellerUid: String = "",
+    val buyerUid: String = ""
 )
 
 @Entity(tableName = "escrow_transactions")
@@ -111,7 +117,9 @@ data class EscrowEntity(
     val feedbackRating: String = "",
     val feedbackStars: Int = 0,
     val feedbackComment: String = "",
-    val feedbackLeftAtMillis: Long = 0L
+    val feedbackLeftAtMillis: Long = 0L,
+    val buyerUid: String = "",
+    val sellerUid: String = ""
 )
 
 @Entity(tableName = "dtra_nfts")
@@ -153,3 +161,17 @@ data class TokenPurchaseEntity(
     val verifiedAtMillis: Long
 )
 
+@Entity(tableName = "p2p_peers")
+data class P2pPeerEntity(
+    @PrimaryKey val peerId: String,
+    val displayName: String,
+    val walletAddress: String,
+    val pgpKeyId: String,
+    val pgpPublicKeyBase64: String = "",
+    val kemPublicKeyBase64: String = "",
+    val ringPublicKeyBase64: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    val isOnline: Boolean = true,
+    val lastSeenMillis: Long = System.currentTimeMillis()
+)

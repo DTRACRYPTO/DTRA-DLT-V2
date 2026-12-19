@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.cloud.PeerWalletSummary
+import com.example.p2p.PeerWalletSummary
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.LaunchedTokenState

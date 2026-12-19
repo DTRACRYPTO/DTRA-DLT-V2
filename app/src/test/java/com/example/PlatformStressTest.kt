@@ -3,7 +3,6 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.room.Room
-import com.example.cloud.toFirestoreCreateMap
 import com.example.crypto.ImageNftVault
 import com.example.crypto.MerkleTree
 import com.example.crypto.PgpEscrowEngine
@@ -544,14 +543,14 @@ class PlatformStressTest {
             ).getOrThrow()
             assertNotNull(anonBlock)
 
-            // Verify Firestore create map preserves sellerUid for security rules while masking public sellerName/sellerAddress when anonymous
-            val anonFlagged = anonItem.copy(isAnonymous = true, sellerName = "RealAliceName", sellerAddress = "dtra-pq1realalice")
-            val fsMap = anonFlagged.toFirestoreCreateMap(sellerUid = "uid_alice_real", imageBase64 = "BASE64DATA")
-            assertEquals("uid_alice_real", fsMap["sellerUid"])
-            assertEquals("Anonymous ZK Peer", fsMap["sellerName"])
-            assertEquals("dtra-pq1zk0000000000", fsMap["sellerAddress"])
-            assertEquals(true, fsMap["isAnonymous"])
-            assertEquals(COPYRIGHT_SAFETH_MINISTRIES, fsMap["copyrightNotice"])
+            // Verify P2P DTO preserves sellerUid while masking public sellerName/sellerAddress when anonymous
+            val anonFlagged = anonItem.copy(isAnonymous = true, sellerName = "RealAliceName", sellerAddress = "dtra-pq1realalice", sellerUid = "uid_alice_real")
+            val p2pDto = com.example.p2p.P2pMarketplaceItemDto.fromDomain(anonFlagged, imageBase64 = "BASE64DATA")
+            assertEquals("uid_alice_real", p2pDto.sellerUid)
+            assertEquals("Anonymous ZK Peer", p2pDto.sellerName)
+            assertTrue(p2pDto.sellerAddress.startsWith("dtra-pq1zk"))
+            assertEquals(true, p2pDto.isAnonymous)
+            assertEquals(COPYRIGHT_SAFETH_MINISTRIES, p2pDto.copyrightNotice)
 
             // 2. Buyer purchases -> Tracking Delivered -> Negative Feedback cannot release -> Positive PGP Feedback settles + transfers Image NFT
             val buyerPgp = PgpEscrowEngine.generatePgpStyleKeyPair("AnonBuyer-01")

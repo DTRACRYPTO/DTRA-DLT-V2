@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PgpStyleKeyPair
@@ -12,7 +13,10 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CsvParsePreview
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
+import com.example.dlt.DtraContractModule
 import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraNativeTokenSpec
+import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.LedgerBlock
@@ -24,13 +28,24 @@ import com.example.dlt.QuorumVote
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
+import com.example.p2p.P2pBlockDto
+import com.example.p2p.P2pEscrowDto
+import com.example.p2p.P2pMarketplaceItemDto
+import com.example.p2p.P2pNetworkSnapshot
+import com.example.p2p.P2pNftDto
+import com.example.p2p.P2pValidatorDto
+import com.example.p2p.PeerWalletSummary
+import com.example.p2p.anonymousZkSellerAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.math.BigInteger
 import java.util.UUID
 
 class DltRepository(
@@ -39,9 +54,17 @@ class DltRepository(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val initMutex = Mutex()
+    private val ledgerWriteMutex = Mutex()
+
+    @Volatile
+    private var activeOwnerUid: String = "local_peer"
+
+    @Volatile
+    private var activeOwnerLabel: String = "This Device"
 
     val validatorsFlow: Flow<List<ValidatorNode>> = dao.observeValidators().map { list ->
-        list.map { it.toDomain() }
+        list.map { it.toDomain(activeOwnerUid) }
     }
 
     val blocksFlow: Flow<List<LedgerBlock>> = combine(
@@ -74,32 +97,86 @@ class DltRepository(
         list.map { it.toDomain() }
     }
 
+    val peerWalletsFlow: Flow<List<PeerWalletSummary>> = dao.observeP2pPeers().map { list ->
+        list.map { it.toDomain() }
+    }
+
     suspend fun ensureInitialized() = withContext(Dispatchers.Default) {
-        val existingBlocks = dao.getBlocksAscOnce()
-        val existingNodes = dao.getValidatorsOnce()
-        if (existingBlocks.isNotEmpty() && existingNodes.isNotEmpty()) return@withContext
-        seedInitialChain()
+        initMutex.withLock {
+            val existingBlocks = dao.getBlocksAscOnce()
+            val existingNodes = dao.getValidatorsOnce()
+            if (existingBlocks.isNotEmpty() && existingNodes.isNotEmpty()) return@withLock
+            seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+        }
+    }
+
+    suspend fun ensureSharedNetworkInitialized(
+        ownerUid: String,
+        ownerLabel: String,
+        ownPeerSummary: PeerWalletSummary
+    ): Result<Unit> = withContext(Dispatchers.Default) {
+        runCatching {
+            initMutex.withLock {
+                activeOwnerUid = ownerUid.ifBlank { "local_peer" }
+                activeOwnerLabel = ownerLabel.ifBlank { "This Device" }
+
+                val allNodes = dao.getValidatorsOnce()
+                val myLocalNodes = allNodes.filter {
+                    it.sigPrivateKeyBase64.isNotBlank() &&
+                        (it.ownerUid == activeOwnerUid || it.ownerUid.isBlank())
+                }
+                if (myLocalNodes.size < 4) {
+                    val existingBlocks = dao.getBlocksAscOnce()
+                    if (existingBlocks.isEmpty()) {
+                        seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                    } else {
+                        val suffix = activeOwnerUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
+                        val generated = create4Validators(prefix = "${suffix}_node_", ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        dao.insertValidators(generated.map { it.toEntity() })
+                    }
+                } else {
+                    val updated = myLocalNodes.map {
+                        it.copy(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                    }
+                    dao.insertValidators(updated)
+                }
+
+                if (dao.getBlocksAscOnce().isEmpty()) {
+                    seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                }
+                dao.upsertP2pPeer(ownPeerSummary.toEntity())
+            }
+        }
+    }
+
+    suspend fun upsertPeerWallet(peer: PeerWalletSummary) = withContext(Dispatchers.IO) {
+        dao.upsertP2pPeer(peer.toEntity())
     }
 
     suspend fun resetAndReseedChain() = withContext(Dispatchers.Default) {
-        dao.clearNfts()
-        dao.clearEscrows()
-        dao.clearMarketplaceItems()
-        dao.clearRecords()
-        dao.clearBlocks()
-        dao.clearValidators()
-        seedInitialChain()
+        initMutex.withLock {
+            dao.clearNfts()
+            dao.clearEscrows()
+            dao.clearMarketplaceItems()
+            dao.clearRecords()
+            dao.clearBlocks()
+            dao.clearValidators()
+            seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+        }
     }
 
-    private suspend fun seedInitialChain() {
+    private fun create4Validators(
+        prefix: String = "node_",
+        ownerUid: String,
+        ownerLabel: String
+    ): List<ValidatorNode> {
         val specs = listOf(
-            Triple("node_alpha", "Node-Alpha", "Primary Gossip Proposer") to PqcSignatureAlgorithm.ML_DSA_65,
-            Triple("node_beta", "Node-Beta", "Virtual Voting Witness") to PqcSignatureAlgorithm.ML_DSA_65,
-            Triple("node_gamma", "Node-Gamma", "Escrow Arbitrator") to PqcSignatureAlgorithm.ML_DSA_87,
-            Triple("node_delta", "Node-Delta", "Hash-Sig Edge Relay") to PqcSignatureAlgorithm.SLH_DSA_128F
+            Triple("${prefix}alpha", "Node-Alpha", "Primary Gossip Proposer") to PqcSignatureAlgorithm.ML_DSA_65,
+            Triple("${prefix}beta", "Node-Beta", "Virtual Voting Witness") to PqcSignatureAlgorithm.ML_DSA_65,
+            Triple("${prefix}gamma", "Node-Gamma", "Escrow Arbitrator") to PqcSignatureAlgorithm.ML_DSA_87,
+            Triple("${prefix}delta", "Node-Delta", "Hash-Sig Edge Relay") to PqcSignatureAlgorithm.SLH_DSA_128F
         )
-
-        val nodes = specs.map { (meta, algo) ->
+        return specs.map { (meta, algo) ->
             val sigKp = QuantumCryptoEngine.generateSignatureKeyPair(algo)
             val kemKp = QuantumCryptoEngine.generateKemKeyPair()
             ValidatorNode(
@@ -113,9 +190,17 @@ class DltRepository(
                 sigFingerprint = sigKp.fingerprintSha3,
                 kemPublicKeyBase64 = kemKp.publicKeyBase64,
                 kemPrivateKeyBase64 = kemKp.privateKeyBase64,
-                kemFingerprint = kemKp.fingerprintSha3
+                kemFingerprint = kemKp.fingerprintSha3,
+                ownerUid = ownerUid,
+                ownerLabel = ownerLabel,
+                isLocalDeviceNode = true
             )
         }
+    }
+
+    private suspend fun seedInitialChain(ownerUid: String, ownerLabel: String) {
+        val suffix = ownerUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8).ifBlank { "local" }
+        val nodes = create4Validators(prefix = "${suffix}_node_", ownerUid = ownerUid, ownerLabel = ownerLabel)
         dao.insertValidators(nodes.map { it.toEntity() })
 
         val now = System.currentTimeMillis()
@@ -127,11 +212,11 @@ class DltRepository(
             recordType = RecordType.KEY_ATTESTATION,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "DTRA-DLT Quantum DAG Charter ($COPYRIGHT_SAFETH_MINISTRIES)",
-            payload = "DAG-style consensus + SAFETH Cash (0.0.1464649) + Tracking & Positive-Feedback PGP Escrow initialized. $COPYRIGHT_SAFETH_MINISTRIES.",
+            payload = "DAG-style consensus + ML-LSAG Ring Privacy + P2P Mesh + SAFETH Cash (0.0.1464649) + Ephemeral PGP P2P. $COPYRIGHT_SAFETH_MINISTRIES.",
             rowCount = 1,
             dataBytes = 128L,
             contributionCredits = 0L,
-            sanitizedColumns = "protocol, pqc_suite, bft_quorum, escrow_htlc, copyright",
+            sanitizedColumns = "protocol, pqc_suite, dag_ring_sig, bft_quorum, escrow_htlc, copyright",
             signerNode = alpha,
             timestampMillis = now - 120_000L
         )
@@ -151,12 +236,34 @@ class DltRepository(
             preview = amzPreview,
             signerNode = beta,
             timestampMillis = now - 60_000L
-        )
+        ).let { it.copy(payload = "${it.payload};seeded_genesis=true") }
+            .let { rec ->
+                // Re-sign after seeded tag so chain audit always passes
+                DltConsensusEngine.createSignedRecord(
+                    recordType = rec.recordType,
+                    dataSource = rec.dataSource,
+                    subject = rec.subject,
+                    payload = rec.payload,
+                    rowCount = rec.rowCount,
+                    dataBytes = rec.dataBytes,
+                    contributionCredits = rec.contributionCredits,
+                    sanitizedColumns = rec.sanitizedColumns,
+                    signerNode = beta,
+                    timestampMillis = now - 60_000L
+                )
+            }
 
         val (ebayName, ebayCsv) = CsvDataProcessor.generateSampleCsv(DataSourcePlatform.EBAY)
         val ebayPreview = CsvDataProcessor.parseCsv(ebayName, ebayCsv, DataSourcePlatform.EBAY).getOrThrow()
-        val ebayRec = DltConsensusEngine.createCsvContributionRecord(
-            preview = ebayPreview,
+        val ebayRec = DltConsensusEngine.createSignedRecord(
+            recordType = RecordType.CSV_CONTRIBUTION,
+            dataSource = ebayPreview.platform,
+            subject = ebayPreview.fileName,
+            payload = "${ebayPreview.sanitizedSummaryPayload};seeded_genesis=true",
+            rowCount = ebayPreview.rowCount,
+            dataBytes = ebayPreview.dataBytes,
+            contributionCredits = ebayPreview.estimatedCredits,
+            sanitizedColumns = ebayPreview.headers.joinToString(", "),
             signerNode = gamma,
             timestampMillis = now - 55_000L
         )
@@ -173,8 +280,15 @@ class DltRepository(
 
         val (temuName, temuCsv) = CsvDataProcessor.generateSampleCsv(DataSourcePlatform.TEMU)
         val temuPreview = CsvDataProcessor.parseCsv(temuName, temuCsv, DataSourcePlatform.TEMU).getOrThrow()
-        val temuRec = DltConsensusEngine.createCsvContributionRecord(
-            preview = temuPreview,
+        val temuRec = DltConsensusEngine.createSignedRecord(
+            recordType = RecordType.CSV_CONTRIBUTION,
+            dataSource = temuPreview.platform,
+            subject = temuPreview.fileName,
+            payload = "${temuPreview.sanitizedSummaryPayload};seeded_genesis=true",
+            rowCount = temuPreview.rowCount,
+            dataBytes = temuPreview.dataBytes,
+            contributionCredits = temuPreview.estimatedCredits,
+            sanitizedColumns = temuPreview.headers.joinToString(", "),
             signerNode = alpha,
             timestampMillis = now - 10_000L
         )
@@ -292,7 +406,9 @@ class DltRepository(
                 nftSignaturePrefix = seededNfts[0].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 40_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
+                isAnonymous = false,
+                sellerUid = "seed_seller_beta"
             ),
             MarketplaceItemEntity(
                 id = "mkt_prod_games",
@@ -309,7 +425,9 @@ class DltRepository(
                 nftSignaturePrefix = seededNfts[1].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 30_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
+                isAnonymous = false,
+                sellerUid = "seed_seller_gamma"
             ),
             MarketplaceItemEntity(
                 id = "mkt_prod_book",
@@ -326,7 +444,9 @@ class DltRepository(
                 nftSignaturePrefix = seededNfts[2].pqcSignaturePrefix,
                 status = ListingStatus.AVAILABLE.name,
                 createdAtMillis = now - 20_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
+                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
+                isAnonymous = false,
+                sellerUid = "seed_seller_delta"
             )
         )
         dao.insertMarketplaceItems(seededListings)
@@ -346,49 +466,95 @@ class DltRepository(
         sellerPgpKeyId: String,
         sealedImage: SealedNftImage,
         mintedNft: DtraDataNft,
-        signerNodeId: String
+        signerNodeId: String,
+        sellerUid: String = activeOwnerUid,
+        isAnonymous: Boolean = true,
+        txAddress: String = sellerAddress,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList()
     ): Result<Triple<MarketplaceItem, DtraDataNft, LedgerBlock?>> = withContext(Dispatchers.Default) {
         dao.upsertNft(mintedNft.toEntity())
+        val itemId = "mkt_${UUID.randomUUID().toString().take(8)}"
+        val pubName = if (isAnonymous) "Anonymous ZK Peer" else sellerName.trim()
+        val pubAddr = if (isAnonymous) anonymousZkSellerAddress(sellerUid.ifBlank { itemId }) else sellerAddress.trim()
         val item = MarketplaceItem(
-            id = "mkt_${UUID.randomUUID().toString().take(8)}",
+            id = itemId,
             title = title.trim(),
             description = description.trim(),
             category = category.trim().ifBlank { "General" },
             priceMicroSafeth = priceMicroSafeth,
-            sellerName = sellerName.trim(),
-            sellerAddress = sellerAddress.trim(),
+            sellerName = pubName,
+            sellerAddress = pubAddr,
             sellerPgpKeyId = sellerPgpKeyId,
             nftTokenId = mintedNft.tokenId,
             nftImagePath = sealedImage.internalPath,
             nftImageSha3 = sealedImage.sha3Digest,
             nftSignaturePrefix = mintedNft.pqcSignaturePrefix,
             status = ListingStatus.AVAILABLE,
-            createdAtMillis = System.currentTimeMillis()
+            createdAtMillis = System.currentTimeMillis(),
+            sellerUid = sellerUid,
+            copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
+            isAnonymous = isAnonymous
         )
         dao.upsertMarketplaceItem(item.toEntity())
 
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-        val nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer)
-        val listingRec = DltConsensusEngine.createMarketListingRecord(item, signer)
+        var nftRec = DltConsensusEngine.createNftMintRecord(mintedNft, signer, txAddress = txAddress)
+        var listingRec = DltConsensusEngine.createMarketListingRecord(item, signer, txAddress = txAddress)
+        if (isAnonymous && ringKeyPair != null) {
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val member = DagRingSignatureEngine.DagRingMember(
+                memberId = sellerUid.ifBlank { signer.id },
+                publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                sourceRound = lastBlock?.consensusRound ?: 1L,
+                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                isLivePeerKey = true
+            )
+            listingRec = DltConsensusEngine.attachDagRingProof(
+                record = listingRec,
+                signerKeyPair = ringKeyPair,
+                signerMember = member,
+                blocks = blocks,
+                validators = nodes,
+                peerRingKeys = peerRingKeys,
+                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                amountDisplay = formatSafeth(priceMicroSafeth),
+                symbol = "SAFETH",
+                memo = "ZK Market Listing: ${item.title}"
+            )
+        }
         val sealedBlock = settleInstantRecords(listOf(nftRec, listingRec), signer, nodes)
         Result.success(Triple(item, mintedNft, sealedBlock))
+    }
+
+    suspend fun deleteMarketplaceListing(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            dao.deleteMarketplaceItemById(itemId)
+        }
     }
 
     suspend fun buyItemWithEscrow(
         item: MarketplaceItem,
         buyerAddress: String,
         buyerPgpKey: PgpStyleKeyPair,
-        signerNodeId: String
+        signerNodeId: String,
+        buyerUid: String = activeOwnerUid,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
+        isPrivate: Boolean = true
     ): Result<Pair<EscrowTransaction, LedgerBlock?>> = withContext(Dispatchers.Default) {
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-        val arbitrator = nodes.firstOrNull { it.id == "node_gamma" } ?: nodes.last()
+        val arbitrator = nodes.firstOrNull { it.id.endsWith("gamma") } ?: nodes.last()
         val (preimage, hashLock) = PgpEscrowEngine.generateHtlcSecretPair()
         val escrowId = "esc_${UUID.randomUUID().toString().take(8)}"
         val now = System.currentTimeMillis()
 
-        val lockRecord = DltConsensusEngine.createEscrowLockRecord(
+        var lockRecord = DltConsensusEngine.createEscrowLockRecord(
             escrowId = escrowId,
             itemTitle = item.title,
             microSafethAmount = item.priceMicroSafeth,
@@ -396,8 +562,34 @@ class DltRepository(
             sellerPgpKeyId = item.sellerPgpKeyId,
             htlcHashLockSha3 = hashLock,
             signerNode = signer,
-            timestampMillis = now
+            timestampMillis = now,
+            txAddress = buyerAddress
         )
+        if (isPrivate && ringKeyPair != null) {
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val member = DagRingSignatureEngine.DagRingMember(
+                memberId = buyerUid.ifBlank { signer.id },
+                publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                sourceRound = lastBlock?.consensusRound ?: 1L,
+                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                isLivePeerKey = true
+            )
+            lockRecord = DltConsensusEngine.attachDagRingProof(
+                record = lockRecord,
+                signerKeyPair = ringKeyPair,
+                signerMember = member,
+                blocks = blocks,
+                validators = nodes,
+                peerRingKeys = peerRingKeys,
+                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                amountDisplay = formatSafeth(item.priceMicroSafeth),
+                symbol = "SAFETH",
+                memo = "HTLC Escrow Lock ${item.title}"
+            )
+        }
         val sealedBlock = settleInstantRecord(lockRecord, signer, nodes)
         val escrow = EscrowTransaction(
             id = escrowId,
@@ -422,10 +614,12 @@ class DltRepository(
             fundingBlockIndex = sealedBlock?.index ?: -1,
             settlementBlockIndex = null,
             createdAtMillis = now,
-            updatedAtMillis = now
+            updatedAtMillis = now,
+            buyerUid = buyerUid,
+            sellerUid = item.sellerUid
         )
         dao.upsertEscrow(escrow.toEntity())
-        dao.upsertMarketplaceItem(item.copy(status = ListingStatus.IN_ESCROW).toEntity())
+        dao.upsertMarketplaceItem(item.copy(status = ListingStatus.IN_ESCROW, buyerUid = buyerUid).toEntity())
         Result.success(escrow to sealedBlock)
     }
 
@@ -438,16 +632,29 @@ class DltRepository(
     ): Boolean = withContext(Dispatchers.IO) {
         val entity = dao.getEscrowById(escrowId) ?: return@withContext false
         val now = System.currentTimeMillis()
-        dao.upsertEscrow(
-            entity.copy(
-                status = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP.name else EscrowStatus.FUNDED_LOCKED.name,
-                trackingCarrier = carrier.trim(),
-                trackingNumber = trackingNumber.trim(),
-                trackingStatus = if (isDelivered) "DELIVERED" else "IN_TRANSIT",
-                deliveredAtMillis = if (isDelivered) now else 0L,
-                updatedAtMillis = now
-            )
+        val updated = entity.copy(
+            status = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP.name else EscrowStatus.FUNDED_LOCKED.name,
+            trackingCarrier = carrier.trim(),
+            trackingNumber = trackingNumber.trim(),
+            trackingStatus = if (isDelivered) "DELIVERED" else "IN_TRANSIT",
+            deliveredAtMillis = if (isDelivered) now else 0L,
+            updatedAtMillis = now
         )
+        dao.upsertEscrow(updated)
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+        val signer = nodes.find { it.id == signerNodeId } ?: nodes.firstOrNull()
+        if (signer != null) {
+            val trackRec = DltConsensusEngine.createEscrowTrackingRecord(
+                escrowId = escrowId,
+                itemTitle = entity.itemTitle,
+                carrier = updated.trackingCarrier,
+                trackingNumber = updated.trackingNumber,
+                trackingStatus = updated.trackingStatus,
+                signerNode = signer,
+                timestampMillis = now
+            )
+            settleInstantRecord(trackRec, signer, nodes)
+        }
         true
     }
 
@@ -467,23 +674,59 @@ class DltRepository(
         true
     }
 
-    suspend fun approveAndReleaseEscrowWithPgp(
+    suspend fun submitFeedbackAndSettleEscrow(
         escrowId: String,
-        signerNodeId: String
+        isPositive: Boolean,
+        stars: Int,
+        comment: String,
+        buyerPgpKey: PgpStyleKeyPair?,
+        signerNodeId: String,
+        isPrivate: Boolean = true,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList()
     ): Result<Pair<EscrowTransaction, LedgerBlock?>> = withContext(Dispatchers.Default) {
         val entity = dao.getEscrowById(escrowId)
             ?: return@withContext Result.failure(IllegalArgumentException("Escrow $escrowId not found"))
         val escrow = entity.toDomain()
-        val buyerKey = PgpStyleKeyPair(
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+        val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+        val now = System.currentTimeMillis()
+        val ratingStr = if (isPositive) "POSITIVE" else "NEGATIVE"
+
+        val feedbackRecord = DltConsensusEngine.createEscrowFeedbackRecord(
+            escrowId = escrow.id,
+            itemTitle = escrow.itemTitle,
+            rating = ratingStr,
+            stars = stars.coerceIn(1, 5),
+            comment = comment.trim(),
+            signerNode = signer,
+            timestampMillis = now
+        )
+
+        if (!isPositive) {
+            val sealedBlock = settleInstantRecord(feedbackRecord, signer, nodes)
+            val disputed = escrow.copy(
+                status = EscrowStatus.DISPUTED,
+                feedbackRating = ratingStr,
+                feedbackStars = stars.coerceIn(1, 5),
+                feedbackComment = comment.trim(),
+                feedbackLeftAtMillis = now,
+                updatedAtMillis = now
+            )
+            dao.upsertEscrow(disputed.toEntity())
+            return@withContext Result.success(disputed to sealedBlock)
+        }
+
+        val activeBuyerKey = PgpStyleKeyPair(
             keyId = escrow.buyerPgpKeyId,
             userLabel = escrow.buyerAddress,
             fingerprintSha3 = QuantumCryptoEngine.sha3_256Hex(escrow.buyerPgpPublicKeyBase64),
             publicKeyBase64 = escrow.buyerPgpPublicKeyBase64,
-            privateKeyBase64 = escrow.buyerPgpPrivateKeyBase64,
-            armoredPublicKey = escrow.buyerArmoredPublicKey
+            privateKeyBase64 = buyerPgpKey?.privateKeyBase64?.ifBlank { escrow.buyerPgpPrivateKeyBase64 } ?: escrow.buyerPgpPrivateKeyBase64,
+            armoredPublicKey = buyerPgpKey?.armoredPublicKey?.ifBlank { escrow.buyerArmoredPublicKey } ?: escrow.buyerArmoredPublicKey
         )
         val armoredApproval = PgpEscrowEngine.signEscrowApproval(
-            buyerKey = buyerKey,
+            buyerKey = activeBuyerKey,
             escrowId = escrow.id,
             itemTitle = escrow.itemTitle,
             amountSafethFormatted = formatSafeth(escrow.amountMicroSafeth),
@@ -499,14 +742,10 @@ class DltRepository(
             return@withContext Result.failure(IllegalStateException("PGP approval verification failed: $reason"))
         }
 
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
-        val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-
-        // Automatically transfer the bundled Image NFT to buyer upon PGP escrow approval
         val nftEntity = dao.getNftById(escrow.nftTokenId)
         val transferRecords = mutableListOf<LedgerRecord>()
         if (nftEntity != null) {
-            val txMsg = "DTRA-NFT-XFER|${nftEntity.tokenId}|${nftEntity.ownerAddress}->${escrow.buyerAddress}|${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8)
+            val txMsg = "DTRA-NFT-XFER|${nftEntity.tokenId}|${nftEntity.ownerAddress}->${escrow.buyerAddress}|$now".toByteArray(Charsets.UTF_8)
             val nftSig = QuantumCryptoEngine.sign(signer.sigAlgorithm, signer.sigPrivateKeyBase64, txMsg)
             dao.upsertNft(
                 nftEntity.copy(
@@ -520,26 +759,62 @@ class DltRepository(
                     itemTitle = escrow.itemTitle,
                     fromAddress = escrow.sellerAddress,
                     toAddress = escrow.buyerAddress,
-                    signerNode = signer
+                    signerNode = signer,
+                    timestampMillis = now
                 )
             )
         }
 
-        val releaseRecord = DltConsensusEngine.createEscrowReleaseRecord(
+        var releaseRecord = DltConsensusEngine.createEscrowReleaseRecord(
             escrowId = escrow.id,
             itemTitle = escrow.itemTitle,
             microSafethAmount = escrow.amountMicroSafeth,
             buyerPgpKeyId = escrow.buyerPgpKeyId,
             htlcPreimage = escrow.htlcPreimage,
             armoredApprovalSha3 = QuantumCryptoEngine.sha3_256Hex(armoredApproval),
-            signerNode = signer
+            signerNode = signer,
+            timestampMillis = now
         )
-        val sealedBlock = settleInstantRecords(listOf(releaseRecord) + transferRecords, signer, nodes)
+        if (isPrivate && ringKeyPair != null) {
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val member = DagRingSignatureEngine.DagRingMember(
+                memberId = escrow.buyerUid.ifBlank { signer.id },
+                publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                sourceRound = lastBlock?.consensusRound ?: 1L,
+                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                isLivePeerKey = true
+            )
+            releaseRecord = DltConsensusEngine.attachDagRingProof(
+                record = releaseRecord,
+                signerKeyPair = ringKeyPair,
+                signerMember = member,
+                blocks = blocks,
+                validators = nodes,
+                peerRingKeys = peerRingKeys,
+                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                amountDisplay = formatSafeth(escrow.amountMicroSafeth),
+                symbol = "SAFETH",
+                memo = "PGP Release ${escrow.id}"
+            )
+        }
+
+        val sealedBlock = settleInstantRecords(
+            listOf(feedbackRecord, releaseRecord) + transferRecords,
+            signer,
+            nodes
+        )
         val updated = escrow.copy(
             status = EscrowStatus.RELEASED_SETTLED,
             buyerArmoredApproval = armoredApproval,
             settlementBlockIndex = sealedBlock?.index,
-            updatedAtMillis = System.currentTimeMillis()
+            feedbackRating = ratingStr,
+            feedbackStars = stars.coerceIn(1, 5),
+            feedbackComment = comment.trim(),
+            feedbackLeftAtMillis = now,
+            updatedAtMillis = now
         )
         dao.upsertEscrow(updated.toEntity())
         dao.getMarketplaceItemById(escrow.itemId)?.let { itemEntity ->
@@ -548,6 +823,20 @@ class DltRepository(
         Result.success(updated to sealedBlock)
     }
 
+    suspend fun approveAndReleaseEscrowWithPgp(
+        escrowId: String,
+        signerNodeId: String
+    ): Result<Pair<EscrowTransaction, LedgerBlock?>> =
+        submitFeedbackAndSettleEscrow(
+            escrowId = escrowId,
+            isPositive = true,
+            stars = 5,
+            comment = "Delivered & verified positive ($COPYRIGHT_SAFETH_MINISTRIES)",
+            buyerPgpKey = null,
+            signerNodeId = signerNodeId,
+            isPrivate = false
+        )
+
     suspend fun refundEscrow(
         escrowId: String,
         signerNodeId: String
@@ -555,7 +844,7 @@ class DltRepository(
         val entity = dao.getEscrowById(escrowId)
             ?: return@withContext Result.failure(IllegalArgumentException("Escrow $escrowId not found"))
         val escrow = entity.toDomain()
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
         val refundRecord = DltConsensusEngine.createEscrowRefundRecord(
             escrowId = escrow.id,
@@ -571,23 +860,53 @@ class DltRepository(
         )
         dao.upsertEscrow(updated.toEntity())
         dao.getMarketplaceItemById(escrow.itemId)?.let { itemEntity ->
-            dao.upsertMarketplaceItem(itemEntity.copy(status = ListingStatus.AVAILABLE.name))
+            dao.upsertMarketplaceItem(itemEntity.copy(status = ListingStatus.AVAILABLE.name, buyerUid = ""))
         }
         Result.success(updated to sealedBlock)
     }
 
     suspend fun submitAndSettleCsvInstant(
         preview: CsvParsePreview,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        isPrivate: Boolean = true,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList()
     ): Result<Pair<LedgerRecord, LedgerBlock?>> = withContext(Dispatchers.Default) {
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId }
             ?: return@withContext Result.failure(IllegalArgumentException("Signer node not found"))
 
-        val record = DltConsensusEngine.createCsvContributionRecord(
+        var record = DltConsensusEngine.createCsvContributionRecord(
             preview = preview,
-            signerNode = signer
+            signerNode = signer,
+            txAddress = txAddress
         )
+        if (isPrivate && ringKeyPair != null) {
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val member = DagRingSignatureEngine.DagRingMember(
+                memberId = activeOwnerUid.ifBlank { signer.id },
+                publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                sourceRound = lastBlock?.consensusRound ?: 1L,
+                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                isLivePeerKey = true
+            )
+            record = DltConsensusEngine.attachDagRingProof(
+                record = record,
+                signerKeyPair = ringKeyPair,
+                signerMember = member,
+                blocks = blocks,
+                validators = nodes,
+                peerRingKeys = peerRingKeys,
+                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                amountDisplay = formatSafeth(preview.estimatedCredits),
+                symbol = "SAFETH",
+                memo = "CSV Mint: ${preview.fileName}"
+            )
+        }
         val sealedBlock = settleInstantRecord(record, signer, nodes)
         Result.success(record to sealedBlock)
     }
@@ -596,20 +915,402 @@ class DltRepository(
         recipientAddress: String,
         microSafethAmount: Long,
         memo: String,
-        signerNodeId: String
+        signerNodeId: String,
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        isPrivate: Boolean = false,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
+        recipientKemPublicKeyBase64: String? = null
     ): Result<Pair<LedgerRecord, LedgerBlock?>> = withContext(Dispatchers.Default) {
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
+        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId }
             ?: return@withContext Result.failure(IllegalArgumentException("Signer node not found"))
 
-        val record = DltConsensusEngine.createSafethTransferRecord(
+        var record = DltConsensusEngine.createSafethTransferRecord(
             recipientAddress = recipientAddress.trim(),
             microSafethAmount = microSafethAmount,
             memo = memo.trim(),
-            signerNode = signer
+            signerNode = signer,
+            txAddress = txAddress
         )
+        if (isPrivate && ringKeyPair != null) {
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val member = DagRingSignatureEngine.DagRingMember(
+                memberId = activeOwnerUid.ifBlank { signer.id },
+                publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                sourceRound = lastBlock?.consensusRound ?: 1L,
+                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                isLivePeerKey = true
+            )
+            record = DltConsensusEngine.attachDagRingProof(
+                record = record,
+                signerKeyPair = ringKeyPair,
+                signerMember = member,
+                blocks = blocks,
+                validators = nodes,
+                peerRingKeys = peerRingKeys,
+                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                amountDisplay = formatSafeth(microSafethAmount),
+                symbol = "SAFETH",
+                memo = memo.trim(),
+                recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
+                recipientHint = recipientAddress.trim()
+            )
+        }
         val sealedBlock = settleInstantRecord(record, signer, nodes)
         Result.success(record to sealedBlock)
+    }
+
+    suspend fun launchSmartContractsSuite(signerNodeId: String): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val now = System.currentTimeMillis()
+            val records = DtraContractModule.entries.mapIndexed { idx, mod ->
+                DltConsensusEngine.createContractLaunchRecord(
+                    contractName = mod.contractName,
+                    contractAddress = mod.contractAddress,
+                    purpose = mod.summary,
+                    signerNode = signer,
+                    timestampMillis = now + idx
+                )
+            }
+            settleInstantRecords(records, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to deploy smart contracts.")
+        }
+    }
+
+    suspend fun deployCustomSmartContract(
+        contractName: String,
+        contractAddress: String,
+        purpose: String,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val record = DltConsensusEngine.createContractLaunchRecord(
+                contractName = contractName,
+                contractAddress = contractAddress,
+                purpose = purpose,
+                signerNode = signer
+            )
+            settleInstantRecord(record, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to deploy custom contract.")
+        }
+    }
+
+    suspend fun launchNativeTokensSuite(
+        tokensToLaunch: List<DtraNativeTokenSpec>,
+        signerNodeId: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val now = System.currentTimeMillis()
+            val records = tokensToLaunch.mapIndexed { idx, spec ->
+                DltConsensusEngine.createTokenLaunchRecord(
+                    token = spec,
+                    signerNode = signer,
+                    timestampMillis = now + idx
+                )
+            }
+            settleInstantRecords(records, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch tokens.")
+        }
+    }
+
+    suspend fun mintSafethCashSupply(
+        spec: DtraNativeTokenSpec,
+        mintAmount: BigInteger,
+        newTotalSupply: BigInteger,
+        memo: String,
+        signerNodeId: String,
+        txAddress: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val rec = DltConsensusEngine.createTokenMintRecord(
+                token = spec,
+                mintAmount = mintAmount,
+                newTotalSupply = newTotalSupply,
+                memo = memo,
+                signerNode = signer,
+                txAddress = txAddress
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint SAFETH Cash.")
+        }
+    }
+
+    suspend fun sendFromTreasuryControlWallet(
+        spec: DtraNativeTokenSpec,
+        amount: BigInteger,
+        recipientAddress: String,
+        paymentRef: String,
+        memo: String,
+        signerNodeId: String,
+        txAddress: String,
+        executeZkPrivacy: Boolean = true,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
+        recipientKemPublicKeyBase64: String? = null
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            var rec = DltConsensusEngine.createTreasurySendRecord(
+                token = spec,
+                amount = amount,
+                recipientAddress = recipientAddress,
+                paymentRef = paymentRef,
+                memo = memo,
+                signerNode = signer,
+                txAddress = txAddress
+            )
+            if (executeZkPrivacy && ringKeyPair != null) {
+                val blocks = loadCurrentBlocksAsc()
+                val lastBlock = blocks.lastOrNull()
+                val member = DagRingSignatureEngine.DagRingMember(
+                    memberId = activeOwnerUid.ifBlank { signer.id },
+                    publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                    sourceRound = lastBlock?.consensusRound ?: 1L,
+                    dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                    isLivePeerKey = true
+                )
+                rec = DltConsensusEngine.attachDagRingProof(
+                    record = rec,
+                    signerKeyPair = ringKeyPair,
+                    signerMember = member,
+                    blocks = blocks,
+                    validators = nodes,
+                    peerRingKeys = peerRingKeys,
+                    dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                    dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                    consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                    amountDisplay = "$amount ${spec.symbol}",
+                    symbol = spec.symbol,
+                    memo = memo,
+                    recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
+                    recipientHint = recipientAddress
+                )
+            }
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to send from treasury.")
+        }
+    }
+
+    suspend fun sendPeerTokensMultiSource(
+        spec: DtraNativeTokenSpec,
+        transferLegs: List<Pair<String, BigInteger>>,
+        recipientAddress: String,
+        memo: String,
+        signerNodeId: String,
+        txAddress: String,
+        executeZkPrivacy: Boolean = true,
+        ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
+        recipientKemPublicKeyBase64: String? = null
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val now = System.currentTimeMillis()
+            val member = ringKeyPair?.let {
+                DagRingSignatureEngine.DagRingMember(
+                    memberId = activeOwnerUid.ifBlank { signer.id },
+                    publicKeyBase64 = it.publicKeyBase64,
+                    sourceRound = lastBlock?.consensusRound ?: 1L,
+                    dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                    isLivePeerKey = true
+                )
+            }
+            val records = transferLegs.mapIndexed { idx, (fromAddr, legAmt) ->
+                var rec = DltConsensusEngine.createTokenTransferRecord(
+                    token = spec,
+                    amount = legAmt,
+                    fromAddress = fromAddr,
+                    recipientAddress = recipientAddress,
+                    memo = memo,
+                    signerNode = signer,
+                    timestampMillis = now + idx,
+                    txAddress = txAddress
+                )
+                if (executeZkPrivacy && ringKeyPair != null && member != null) {
+                    rec = DltConsensusEngine.attachDagRingProof(
+                        record = rec,
+                        signerKeyPair = ringKeyPair,
+                        signerMember = member,
+                        blocks = blocks,
+                        validators = nodes,
+                        peerRingKeys = peerRingKeys,
+                        dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                        dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                        consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                        amountDisplay = "$legAmt ${spec.symbol}",
+                        symbol = spec.symbol,
+                        memo = memo,
+                        recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
+                        recipientHint = recipientAddress,
+                        spendNonce = "utxo_${rec.id}_$idx"
+                    )
+                }
+                rec
+            }
+            settleInstantRecords(records, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to send tokens.")
+        }
+    }
+
+    suspend fun exportP2pSnapshot(
+        senderPeerId: String,
+        senderLabel: String
+    ): P2pNetworkSnapshot = withContext(Dispatchers.IO) {
+        val validators = dao.getValidatorsOnce().map { it.toDomain(senderPeerId) }
+        val blocks = loadCurrentBlocksAsc()
+        val items = dao.getMarketplaceItemsOnce().map { it.toDomain() }
+        val escrows = dao.getEscrowsOnce().map { it.toDomain() }
+        val nfts = dao.getNftsOnce().map { it.toDomain() }
+        val peers = dao.getP2pPeersOnce().map { it.toDomain() }
+
+        P2pNetworkSnapshot(
+            senderPeerId = senderPeerId,
+            senderLabel = senderLabel,
+            validators = validators.map { P2pValidatorDto.fromDomain(it) },
+            blocks = blocks.map { P2pBlockDto.fromDomain(it) },
+            marketplaceItems = items.map { item ->
+                val b64 = ImageNftVault.encodeFileToCompactBase64(item.nftImagePath)
+                P2pMarketplaceItemDto.fromDomain(item, imageBase64 = b64)
+            },
+            escrows = escrows.map { P2pEscrowDto.fromDomain(it) },
+            nfts = nfts.map { nft ->
+                val b64 = ImageNftVault.encodeFileToCompactBase64(nft.imagePath)
+                P2pNftDto.fromDomain(nft, imageBase64 = b64)
+            },
+            peerWallets = peers
+        )
+    }
+
+    suspend fun mergeRemoteP2pSnapshot(
+        snapshot: P2pNetworkSnapshot,
+        localPeerId: String
+    ) = withContext(Dispatchers.IO) {
+        ledgerWriteMutex.withLock {
+            // Merge peer directory
+            snapshot.peerWallets.forEach { remotePeer ->
+                if (remotePeer.userId != localPeerId) {
+                    dao.upsertP2pPeer(remotePeer.toEntity())
+                }
+            }
+
+            // Merge remote validator public keys ONLY (never overwrite local private keys)
+            val existingValidators = dao.getValidatorsOnce().associateBy { it.id }
+            val validatorsToInsert = snapshot.validators.mapNotNull { dto ->
+                val local = existingValidators[dto.id]
+                if (local != null && local.sigPrivateKeyBase64.isNotBlank()) {
+                    null
+                } else {
+                    ValidatorEntity(
+                        id = dto.id,
+                        name = dto.name,
+                        role = dto.role,
+                        isOnline = dto.isOnline,
+                        sigAlgorithm = dto.sigAlgorithm,
+                        sigPublicKeyBase64 = dto.sigPublicKeyBase64,
+                        sigPrivateKeyBase64 = "",
+                        sigFingerprint = dto.sigFingerprint,
+                        kemPublicKeyBase64 = dto.kemPublicKeyBase64,
+                        kemPrivateKeyBase64 = "",
+                        kemFingerprint = dto.kemFingerprint,
+                        ownerUid = dto.ownerUid,
+                        ownerLabel = dto.ownerLabel
+                    )
+                }
+            }
+            if (validatorsToInsert.isNotEmpty()) {
+                dao.insertValidators(validatorsToInsert)
+            }
+
+            // Merge non-conflicting verified blocks
+            val localBlocks = dao.getBlocksAscOnce().associateBy { it.index }
+            val allNodesById = dao.getValidatorsOnce().map { it.toDomain(localPeerId) }.associateBy { it.id }
+            for (blkDto in snapshot.blocks.sortedBy { it.index }) {
+                val domainBlk = blkDto.toDomain()
+                if (domainBlk.index == 0) continue
+                val existingAtIndex = localBlocks[domainBlk.index]
+                if (existingAtIndex != null && existingAtIndex.blockHash == domainBlk.blockHash) continue
+
+                val verifiedRecords = domainBlk.records.all { rec ->
+                    DltConsensusEngine.verifyRecord(rec, allNodesById).first
+                }
+                if (!verifiedRecords) continue
+
+                if (existingAtIndex == null) {
+                    dao.insertBlock(domainBlk.toEntity())
+                    dao.insertRecords(domainBlk.records.map { it.toEntity() })
+                }
+            }
+
+            // Merge NFTs & compact images into local vault
+            for (nftDto in snapshot.nfts) {
+                val existing = dao.getNftById(nftDto.tokenId)
+                val cachedPath = existing?.imagePath?.takeIf { it.isNotBlank() }
+                    ?: ImageNftVault.cacheRemoteBase64ToVault(appContext, nftDto.tokenId, nftDto.nftImageBase64)
+                    ?: ""
+                val resolved = nftDto.toDomain(cachedPath)
+                if (existing == null || resolved.mintedAtMillis >= existing.mintedAtMillis) {
+                    dao.upsertNft(resolved.toEntity())
+                }
+            }
+
+            // Merge Marketplace Listings
+            for (itemDto in snapshot.marketplaceItems) {
+                val existing = dao.getMarketplaceItemById(itemDto.id)
+                val cachedPath = existing?.nftImagePath?.takeIf { it.isNotBlank() }
+                    ?: ImageNftVault.cacheRemoteBase64ToVault(appContext, itemDto.nftTokenId, itemDto.nftImageBase64)
+                    ?: ""
+                val resolved = itemDto.toDomain(cachedPath)
+                if (existing == null || resolved.createdAtMillis >= existing.createdAtMillis) {
+                    dao.upsertMarketplaceItem(resolved.toEntity())
+                }
+            }
+
+            // Merge Escrows (only if strictly newer update timestamp and preserves local buyer PGP private key)
+            for (escDto in snapshot.escrows) {
+                val existing = dao.getEscrowById(escDto.id)
+                if (existing == null || escDto.updatedAtMillis > existing.updatedAtMillis) {
+                    val imgPath = existing?.nftImagePath
+                        ?: dao.getNftById(escDto.nftTokenId)?.imagePath
+                        ?: ""
+                    val mergedDomain = escDto.toDomain(localPeerId, imgPath)
+                    val preservedPriv = existing?.buyerPgpPrivateKeyBase64.orEmpty()
+                    val preservedArmored = existing?.buyerArmoredPublicKey.orEmpty()
+                    val preservedPreimage = existing?.htlcPreimage?.ifBlank { mergedDomain.htlcPreimage }
+                        ?: mergedDomain.htlcPreimage
+                    dao.upsertEscrow(
+                        mergedDomain.copy(
+                            buyerPgpPrivateKeyBase64 = preservedPriv,
+                            buyerArmoredPublicKey = preservedArmored,
+                            htlcPreimage = preservedPreimage
+                        ).toEntity()
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCurrentBlocksAsc(): List<LedgerBlock> {
+        val blocks = dao.getBlocksAscOnce()
+        val allRecs = dao.getAllRecordsOnce().filter { it.blockIndex >= 0 }.groupBy { it.blockIndex }
+        return blocks.map { blk ->
+            blk.toDomain((allRecs[blk.index] ?: emptyList()).sortedBy { it.merkleIndex }.map { it.toDomain() })
+        }
     }
 
     private suspend fun settleInstantRecord(
@@ -622,14 +1323,14 @@ class DltRepository(
         records: List<LedgerRecord>,
         signer: ValidatorNode,
         nodes: List<ValidatorNode>
-    ): LedgerBlock? {
+    ): LedgerBlock? = ledgerWriteMutex.withLock {
         val onlineNodes = nodes.filter { it.isOnline }
         if (onlineNodes.size < DltConsensusEngine.BFT_MIN_QUORUM) {
             dao.insertRecords(records.map { it.toEntity() })
-            return null
+            return@withLock null
         }
 
-        val lastBlock = dao.getBlocksAscOnce().maxByOrNull { it.index } ?: return null
+        val lastBlock = dao.getBlocksAscOnce().maxByOrNull { it.index } ?: return@withLock null
         val proposer = if (signer.isOnline) signer else onlineNodes.first()
         val peerGossip = onlineNodes.firstOrNull { it.id != proposer.id } ?: proposer
         val otherParentHash = QuantumCryptoEngine.sha3_256Hex(
@@ -645,43 +1346,45 @@ class DltRepository(
             allNodes = nodes
         ).getOrNull() ?: run {
             dao.insertRecords(records.map { it.toEntity() })
-            return null
+            return@withLock null
         }
 
         dao.insertBlock(sealed.toEntity())
         dao.insertRecords(sealed.records.map { it.toEntity() })
-        return sealed
+        return@withLock sealed
     }
 
     suspend fun sealPendingRound(proposerNodeId: String? = null): Result<LedgerBlock> = withContext(Dispatchers.Default) {
-        val nodes = dao.getValidatorsOnce().map { it.toDomain() }
-        val blocks = dao.getBlocksAscOnce()
-        val pending = dao.getPendingRecordsOnce().map { it.toDomain() }
+        ledgerWriteMutex.withLock {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val blocks = dao.getBlocksAscOnce()
+            val pending = dao.getPendingRecordsOnce().map { it.toDomain() }
 
-        val lastBlock = blocks.maxByOrNull { it.index }
-            ?: return@withContext Result.failure(IllegalStateException("Genesis round missing"))
-        val proposer = nodes.find { it.id == proposerNodeId && it.isOnline }
-            ?: nodes.firstOrNull { it.isOnline }
-            ?: return@withContext Result.failure(IllegalStateException("No online validator available to propose round"))
+            val lastBlock = blocks.maxByOrNull { it.index }
+                ?: return@withLock Result.failure(IllegalStateException("Genesis round missing"))
+            val proposer = nodes.find { it.id == proposerNodeId && it.isOnline }
+                ?: nodes.firstOrNull { it.isOnline }
+                ?: return@withLock Result.failure(IllegalStateException("No online validator available to propose round"))
 
-        val peerGossip = nodes.firstOrNull { it.isOnline && it.id != proposer.id } ?: proposer
-        val otherParentHash = QuantumCryptoEngine.sha3_256Hex(
-            "${lastBlock.merkleRoot}|${peerGossip.sigFingerprint}|${lastBlock.index + 1}"
-        )
+            val peerGossip = nodes.firstOrNull { it.isOnline && it.id != proposer.id } ?: proposer
+            val otherParentHash = QuantumCryptoEngine.sha3_256Hex(
+                "${lastBlock.merkleRoot}|${peerGossip.sigFingerprint}|${lastBlock.index + 1}"
+            )
 
-        val sealedResult = DltConsensusEngine.sealConsensusRound(
-            nextIndex = lastBlock.index + 1,
-            previousHash = lastBlock.blockHash,
-            otherParentHash = otherParentHash,
-            pendingRecords = pending,
-            proposer = proposer,
-            allNodes = nodes
-        )
-        sealedResult.onSuccess { blk ->
-            dao.insertBlock(blk.toEntity())
-            dao.insertRecords(blk.records.map { it.toEntity() })
+            val sealedResult = DltConsensusEngine.sealConsensusRound(
+                nextIndex = lastBlock.index + 1,
+                previousHash = lastBlock.blockHash,
+                otherParentHash = otherParentHash,
+                pendingRecords = pending,
+                proposer = proposer,
+                allNodes = nodes
+            )
+            sealedResult.onSuccess { blk ->
+                dao.insertBlock(blk.toEntity())
+                dao.insertRecords(blk.records.map { it.toEntity() })
+            }
+            sealedResult
         }
-        sealedResult
     }
 
     suspend fun toggleNodeOnline(nodeId: String) = withContext(Dispatchers.IO) {
@@ -698,7 +1401,7 @@ class DltRepository(
             kemFingerprint = newKem.fingerprintSha3
         )
         dao.upsertValidator(updated)
-        updated.toDomain()
+        updated.toDomain(activeOwnerUid)
     }
 
     suspend fun injectTamperOnRecord(recordId: String): Boolean = withContext(Dispatchers.IO) {
@@ -719,7 +1422,7 @@ class DltRepository(
         true
     }
 
-    private fun ValidatorEntity.toDomain(): ValidatorNode = ValidatorNode(
+    private fun ValidatorEntity.toDomain(localOwnerUid: String): ValidatorNode = ValidatorNode(
         id = id,
         name = name,
         role = role,
@@ -731,7 +1434,11 @@ class DltRepository(
         sigFingerprint = sigFingerprint,
         kemPublicKeyBase64 = kemPublicKeyBase64,
         kemPrivateKeyBase64 = kemPrivateKeyBase64,
-        kemFingerprint = kemFingerprint
+        kemFingerprint = kemFingerprint,
+        ownerUid = ownerUid.ifBlank { localOwnerUid },
+        ownerLabel = ownerLabel.ifBlank { activeOwnerLabel },
+        isLocalDeviceNode = sigPrivateKeyBase64.isNotBlank() &&
+            (ownerUid.isBlank() || ownerUid == localOwnerUid)
     )
 
     private fun ValidatorNode.toEntity(): ValidatorEntity = ValidatorEntity(
@@ -745,7 +1452,9 @@ class DltRepository(
         sigFingerprint = sigFingerprint,
         kemPublicKeyBase64 = kemPublicKeyBase64,
         kemPrivateKeyBase64 = kemPrivateKeyBase64,
-        kemFingerprint = kemFingerprint
+        kemFingerprint = kemFingerprint,
+        ownerUid = ownerUid,
+        ownerLabel = ownerLabel
     )
 
     private fun BlockEntity.toDomain(records: List<LedgerRecord>): LedgerBlock {
@@ -804,7 +1513,11 @@ class DltRepository(
         signatureBase64 = signatureBase64,
         timestampMillis = timestampMillis,
         merkleIndex = merkleIndex,
-        isTampered = originalPayload != null
+        isTampered = originalPayload != null,
+        isPrivate = isPrivate,
+        encryptedPayload = encryptedPayload,
+        dagRingProofJson = dagRingProofJson,
+        keyImage = keyImage
     )
 
     private fun LedgerRecord.toEntity(): RecordEntity = RecordEntity(
@@ -825,7 +1538,11 @@ class DltRepository(
         pqcAlgorithm = pqcAlgorithm.name,
         signatureBase64 = signatureBase64,
         timestampMillis = timestampMillis,
-        merkleIndex = merkleIndex
+        merkleIndex = merkleIndex,
+        isPrivate = isPrivate,
+        encryptedPayload = encryptedPayload,
+        dagRingProofJson = dagRingProofJson,
+        keyImage = keyImage
     )
 
     private fun MarketplaceItemEntity.toDomain(): MarketplaceItem = MarketplaceItem(
@@ -843,6 +1560,8 @@ class DltRepository(
         nftSignaturePrefix = nftSignaturePrefix,
         status = runCatching { ListingStatus.valueOf(status) }.getOrDefault(ListingStatus.AVAILABLE),
         createdAtMillis = createdAtMillis,
+        sellerUid = sellerUid,
+        buyerUid = buyerUid,
         copyrightNotice = copyrightNotice,
         isAnonymous = isAnonymous
     )
@@ -863,7 +1582,9 @@ class DltRepository(
         status = status.name,
         createdAtMillis = createdAtMillis,
         copyrightNotice = copyrightNotice,
-        isAnonymous = isAnonymous
+        isAnonymous = isAnonymous,
+        sellerUid = sellerUid,
+        buyerUid = buyerUid
     )
 
     private fun EscrowEntity.toDomain(): EscrowTransaction = EscrowTransaction(
@@ -890,6 +1611,8 @@ class DltRepository(
         settlementBlockIndex = settlementBlockIndex,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
+        buyerUid = buyerUid,
+        sellerUid = sellerUid,
         trackingCarrier = trackingCarrier,
         trackingNumber = trackingNumber,
         trackingStatus = trackingStatus,
@@ -931,7 +1654,9 @@ class DltRepository(
         feedbackRating = feedbackRating,
         feedbackStars = feedbackStars,
         feedbackComment = feedbackComment,
-        feedbackLeftAtMillis = feedbackLeftAtMillis
+        feedbackLeftAtMillis = feedbackLeftAtMillis,
+        buyerUid = buyerUid,
+        sellerUid = sellerUid
     )
 
     private fun NftEntity.toDomain(): DtraDataNft = DtraDataNft(
@@ -972,5 +1697,34 @@ class DltRepository(
         screenshotProtected = screenshotProtected,
         productCategory = productCategory,
         copyrightNotice = copyrightNotice
+    )
+
+    private fun P2pPeerEntity.toDomain(): PeerWalletSummary = PeerWalletSummary(
+        userId = peerId,
+        displayName = displayName,
+        walletAddress = walletAddress,
+        pgpKeyId = pgpKeyId,
+        pgpPublicKeyBase64 = pgpPublicKeyBase64,
+        kemPublicKeyBase64 = kemPublicKeyBase64,
+        ringPublicKeyBase64 = ringPublicKeyBase64,
+        isOnline = isOnline,
+        host = host,
+        port = port,
+        lastSeenMillis = lastSeenMillis,
+        isDirectTcpConnected = host.isNotBlank() && port > 0
+    )
+
+    private fun PeerWalletSummary.toEntity(): P2pPeerEntity = P2pPeerEntity(
+        peerId = userId,
+        displayName = displayName,
+        walletAddress = walletAddress,
+        pgpKeyId = pgpKeyId,
+        pgpPublicKeyBase64 = pgpPublicKeyBase64,
+        kemPublicKeyBase64 = kemPublicKeyBase64,
+        ringPublicKeyBase64 = ringPublicKeyBase64,
+        host = host,
+        port = port,
+        isOnline = isOnline,
+        lastSeenMillis = lastSeenMillis
     )
 }
