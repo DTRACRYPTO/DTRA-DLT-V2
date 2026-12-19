@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -91,8 +92,11 @@ fun WalletScreen(
     onNewPurchaseOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
     onLaunchTokensAndContracts: () -> Unit,
+    onLaunchNativeTokens: () -> Unit,
+    onDeployAllContracts: () -> Unit,
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
     onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
+    onOpenIdentityVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,8 +324,55 @@ fun WalletScreen(
                         peerWallets = uiState.otherPeerWallets,
                         nodeNumberProvider = { uid -> uiState.nodeNumberFor(uid) },
                         onLaunchAllTokensAndContracts = onLaunchTokensAndContracts,
+                        onLaunchAllTokens = onLaunchNativeTokens,
+                        onDeployAllContracts = onDeployAllContracts,
                         onSendFromTreasury = onSendFromTreasury
                     )
+                }
+            } else {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_controls_locked_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Admin Token & Contract Deploy",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                StatusPill(
+                                    text = "LOCKED",
+                                    containerColor = AmberContainer,
+                                    contentColor = AmberWarning
+                                )
+                            }
+                            Text(
+                                text = "Token deployment, minting, and treasury distribution buttons are hidden until you unlock the authorized Safeth Ministries treasury email alias in Identity Vault.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = onOpenIdentityVault,
+                                colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wallet_unlock_admin_button")
+                            ) {
+                                Text("Open Identity Vault to Unlock Admin")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -593,8 +644,9 @@ fun WalletScreen(
                     tokenStates = uiState.nativeTokenStates,
                     isTokenAdmin = uiState.isTokenAdmin,
                     isBusy = uiState.isBusy,
-                    onLaunchAllTokens = onLaunchTokensAndContracts,
-                    onMintSafethCash = onMintSafethCash
+                    onLaunchAllTokens = onLaunchNativeTokens,
+                    onMintSafethCash = onMintSafethCash,
+                    onOpenIdentityVault = onOpenIdentityVault
                 )
             }
 

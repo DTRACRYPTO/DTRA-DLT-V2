@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
@@ -30,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +77,8 @@ fun AdminTreasuryControlCard(
     peerWallets: List<PeerWalletSummary> = emptyList(),
     nodeNumberProvider: (String) -> Int = { 2 },
     onLaunchAllTokensAndContracts: () -> Unit,
+    onLaunchAllTokens: () -> Unit,
+    onDeployAllContracts: () -> Unit,
     onSendFromTreasury: (
         symbol: String,
         amountText: String,
@@ -268,6 +272,55 @@ fun AdminTreasuryControlCard(
                         "All Tokens & Contracts Live • Re-Deploy (1-Click)"
                     }
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onLaunchAllTokens,
+                    enabled = !isBusy && unlaunchedCount > 0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("admin_control_launch_all_button")
+                ) {
+                    Icon(
+                        imageVector = if (unlaunchedCount > 0) Icons.Filled.RocketLaunch else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            unlaunchedCount == tokenStates.size -> "Deploy All ${tokenStates.size} Tokens"
+                            unlaunchedCount > 0 -> "Deploy $unlaunchedCount Token(s)"
+                            else -> "${tokenStates.size}/${tokenStates.size} Tokens Live"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDeployAllContracts,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("admin_deploy_all_contracts_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.RocketLaunch,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (allContractsLive) "Re-Deploy $totalContractCount SC" else "Deploy $totalContractCount Contracts",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (!contractDeployMessage.isNullOrBlank()) {

@@ -427,8 +427,15 @@ fun DtraQuantumApp(
                                 onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
                                 onLaunchTokensAndContracts = viewModel::launchAllTokensAndContracts,
+                                onLaunchNativeTokens = viewModel::launchNativeTokens,
+                                onDeployAllContracts = viewModel::launchAllSmartContracts,
                                 onMintSafethCash = viewModel::mintAdditionalSafethCash,
-                                onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet
+                                onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet,
+                                onOpenIdentityVault = {
+                                    navController.navigate(IdentityVaultRoute) {
+                                        launchSingleTop = true
+                                    }
+                                }
                             )
                         }
                         composable<AuditRoute> {

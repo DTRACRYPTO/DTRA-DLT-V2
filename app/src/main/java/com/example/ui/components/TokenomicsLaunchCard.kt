@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Token
@@ -27,6 +28,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +63,7 @@ fun TokenomicsLaunchCard(
     isBusy: Boolean,
     onLaunchAllTokens: () -> Unit,
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
+    onOpenIdentityVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val unlaunchedCount = tokenStates.count { !it.isLaunched }
@@ -141,12 +144,28 @@ fun TokenomicsLaunchCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (unlaunchedCount == 3) {
-                                "One-Click Launch All 3 Tokens & 5 Smart Contracts"
+                            text = if (unlaunchedCount == tokenStates.size) {
+                                "Deploy All ${tokenStates.size} Tokens (SFT, DTRA, SAFETH)"
                             } else {
-                                "Launch Remaining $unlaunchedCount Token(s) & Sync Contracts"
+                                "Deploy Remaining $unlaunchedCount Token(s) on DTRA"
                             }
                         )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("launch_native_tokens_done_indicator")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("All ${tokenStates.size} Tokens Deployed on DTRA")
                     }
                 }
 
@@ -250,11 +269,25 @@ fun TokenomicsLaunchCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Minting authority is locked server-side to the Safeth Ministries treasury admin.",
+                            text = "Minting & token deployment require the Safeth Ministries treasury admin email alias in Identity Vault.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                OutlinedButton(
+                    onClick = onOpenIdentityVault,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tokenomics_open_identity_vault_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open Identity Vault to Unlock Admin Deploy")
                 }
             }
         }
