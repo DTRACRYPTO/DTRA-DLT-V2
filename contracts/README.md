@@ -7,16 +7,16 @@ This directory contains the specification, ABI, and bytecode envelope artifacts 
 1. **Post-Quantum Cryptography (NIST Compliant)**:
    - Authentication & Signatures: **NIST FIPS 204 ML-DSA-65 / ML-DSA-87** and **SLH-DSA-128F** (NIST FIPS 205).
    - Key Encapsulation: **NIST FIPS 203 ML-KEM-768**.
-   - Hashing & Digests: **NIST FIPS 202 SHA3-256** + conservative **`DTRA-HASH-RING-FALLBACK-SHA3-V1`** binding.
+   - Hashing & Digests: **NIST FIPS 202 SHA3-256** + conservative **`DTRA-HASH-RING-FALLBACK-SHA3-V1`** binding (binds `samplerVersion`).
 2. **Canonical Per-Coin Nullifiers & Separated Rings (P0-1 / P0-2 / P0-3)**:
    - `spendNonce = SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)` — no user-supplied nonce accepted.
    - Strict separation between **`SPEND`** rings (ledger-verifiable unspent outputs of matching asset & denomination bucket) and **`ATTESTATION`** rings (validator/metadata identities).
-   - Deterministic gamma/age-matched decoy sampling (`GAMMA-AGE-V1`, `shape=19.28`, `rate=1.61` — inherited Monero prior pending `>= 500` DTRA testnet samples via `GammaCalibrationTool`), ring size `16 min / 32 target`, and pool threshold `2,000` with honest bootstrapping banner.
+   - Deterministic gamma/age-matched decoy sampling (`GAMMA-AGE-V1`, `shape=19.28`, `rate=1.61` — inherited Monero prior pending `>= 500` global / `>= 200` per-bucket DTRA testnet samples via `GammaCalibrationTool`), ring size `16 min / 32 target`, and pool threshold `2,000` with honest bootstrapping banner.
 3. **Amount Privacy & Value Conservation (P0-4)**:
    - Discrete denomination bucket conservation enforced live (`verifyBucketConservation`).
    - ML-LWE commitment + lattice range proof specification staged for testnet review.
 4. **Hardened P2P & Onion Rendezvous Transport (P1-5 / P1-6 / P1-7)**:
-   - Dandelion++ removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem length (`2..4`) & hop delay, fixed-bucket packet padding, and exact derived union upper bound `ε ≤ 1 - (1 - k/N)^h` (`p₁ = k/N`).
+   - Dandelion++ removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem length (`2..4`) & hop delay, fixed-bucket packet padding, and conservative **`UPPER_BOUND`** union estimate `ε ≤ 1 - (1 - k/N)^h` (exact first-hop `p₁ = k/N`; mid-stem relay cannot isolate origin alone).
    - Shareable invite URIs emit `dtra-peer://<v3onion>.onion:<port>?rdv=...` with zero raw IP leakage; outbound `.onion`/`.b32.i2p` sockets route via local Tor (`:9050`) or I2P (`:4447`) SOCKS5 when reachable (honestly reported as `PENDING_TRANSPORT` otherwise).
 5. **Marketplace, Escrow & Keystore Hardening (P2-8 / P2-9 / P3-11)**:
    - Salted SHA3-256 tracking hash commitments (`tracking_hash=...`) and ML-KEM-768 preimage sealing; plaintext tracking never hits ledger blocks or P2P snapshots, and **all tracking data is automatically deleted upon positive feedback**.

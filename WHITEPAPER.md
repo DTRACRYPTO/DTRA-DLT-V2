@@ -1,6 +1,6 @@
 # DTRA Quantum: Sovereign P2P Post-Quantum DAG Ledger, Hardened ML-LSAG v2 Ring Signatures, Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce
 
-**Technical White Paper — Version 16.1 (Protocol v3 • Contracts v2.1.0 • App v32.0)**  
+**Technical White Paper — Version 16.2 (Protocol v3 • Contracts v2.1.0 • App v33.0)**  
 **Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
 **Organization:** Safeth Ministries  
 **Copyright:** © 2026 Safeth Ministries. All Rights Reserved.  
@@ -36,9 +36,11 @@
 
 ## 1. Executive Summary
 
-**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 32`, `versionName = "32.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build pipelines and dual-OS GitHub Actions CI.
+**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 33`, `versionName = "33.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build pipelines and dual-OS GitHub Actions CI.
 
-**Version 16.1** resolves the reviewer follow-up checks on **cross-device reset quorum**, **per-bucket gamma calibration & `samplerVersion` digest binding**, **conservative `UPPER_BOUND` labeling**, **hybrid-network LAN degradation**, and **audit submission receipt discipline**:
+**Why DTRA Quantum is Structurally Stronger Than Monero:** Where Monero remains tied to classical elliptic-curve cryptography (`Ed25519` / `CLSAG`), fixed 16-member rings, no native confidential commerce layer, and wallet-file view-key exposure, DTRA Quantum combines **NIST post-quantum cryptography (`ML-DSA-65/87`, `SLH-DSA-128f`, `ML-KEM-768`, `SHA3-256`)**, **canonical per-coin nullifiers**, **separated `SPEND`/`ATTESTATION` rings (`16 min / 32 target`)**, **`samplerVersion`-bound SHA3 hash-ring fallback**, **hardened origin-free Dandelion++ with an explicit conservative `UPPER_BOUND`**, **cross-device 3-of-4 PQC threshold governance**, and **built-in zero-trace ephemeral commerce** (anonymous marketplace with per-trade keys, salted tracking commitments that auto-delete upon positive feedback, `FLAG_SECURE` Image NFTs, and RAM-only PGP chat).
+
+**Version 16.2** consolidates all reviewer follow-up checks on **cross-device reset quorum**, **per-bucket gamma calibration & `samplerVersion` digest binding**, **conservative `UPPER_BOUND` labeling**, **hybrid-network LAN degradation**, **honest Monero comparison**, and **audit submission receipt discipline**:
 
 - **(a) Conservative `UPPER_BOUND` Label (`NetworkAdversaryModel`):** Under independent uniform stem selection across $N$ nodes with $k$ colluding relays ($p = k/N$) and stem length $h$, the exact first-hop capture probability is **$p_1 = k/N$** and the union upper bound is **$\text{UPPER\_BOUND} = 1 - (1 - k/N)^h$**. Because a single mid-stem relay cannot necessarily isolate origin alone, `AuditScreen` explicitly labels this **`UPPER_BOUND`** (conservative), not an exact probability.
 - **(b) Cross-Device 3-of-4 PQC Reset Quorum (`DtraSmartContractEngine`):** Every phone runs four local validators (`alpha`, `beta`, `gamma`, `delta`). **Four local validators on one device count as ONE vote**, not four. On mainnet (`isMainnetMode = true`), `DTRA-THRESHOLD-RESET-V2` binds `devicePeerId` and deduplicates verified PQC signatures by **distinct peer identity**—rejecting single-admin, 2-of-4, **4-of-4 intra-device**, and spoofed-`devicePeerId` resets with `SecurityException`. Single-device bypass (`isMainnetMode = false`) is labeled `DEV_ONLY_UNPROTECTED_RESET`.
@@ -67,8 +69,8 @@ Verified build health (**December 19, 2026**): **61 / 61 automated unit & Robole
 |---|---|
 | **Post-Quantum Native + Fallback** | Every validator, DAG block, ring proof (`ML-LSAG v2`), stealth envelope, escrow approval, and chat message uses NIST PQC (`ML-DSA`, `SLH-DSA`, `ML-KEM`, `SHA3-256`) plus `DTRA-HASH-RING-FALLBACK-SHA3-V1`. |
 | **Zero-Server Sovereignty** | Direct TCP sockets, LAN NSD (`_dtra-pqc._tcp.`), `.onion` rendezvous invite URIs, local Keystore-wrapped Identity Vault, Tor/I2P SOCKS5 auto-probe, and hardened Dandelion++. |
-| **Verifiable Anonymity Discipline** | Canonical per-coin nullifiers, separated `SPEND`/`ATTESTATION` rings, `GAMMA-AGE-V1` with honest prior status (`>= 500` calibration gate), denomination buckets, and a `2,000`-output pool gate. |
-| **Threshold Mainnet Governance** | Contract cache resets/redeploys require **3-of-4 verified PQC validator signatures** on mainnet; single-admin reset is restricted strictly to `isMainnetMode = false`. |
+| **Verifiable Anonymity Discipline** | Canonical per-coin nullifiers, separated `SPEND`/`ATTESTATION` rings, `GAMMA-AGE-V1` with honest prior status (`>= 500` global / `>= 200` per-bucket calibration gates), `samplerVersion` digest binding, denomination buckets, and a `2,000`-output pool gate. |
+| **Threshold Mainnet Governance** | Contract cache resets/redeploys require **3-of-4 distinct device peer PQC signatures** (`local 4 validators = 1 device`) on mainnet; single-admin reset is restricted strictly to `isMainnetMode = false`. |
 | **Default-ON Anonymity & Auto-Purge** | `isPrivacyDefaultOn = true` across transfers/listings; `viewKeyDelegationEnabled = false` by default; all tracking info auto-deletes on positive feedback; private PGP chat stays strictly in RAM. |
 | **Intellectual Honesty** | `AuditScreen`'s live 10-point `MoneroParityGate` openly distinguishes `PASS`, `TESTNET_SPEC`, `PENDING_POOL`, `PENDING_TRANSPORT`, and `EXTERNAL_AUDIT`. |
 
@@ -121,9 +123,9 @@ DTRA Quantum uses a modular MVVM + Repository architecture on Android (`minSdk =
 1. **`UploadRoute` (`UploadScreen`):** Import **real CSV files only** (`Amazon`, `eBay`, `Temu`, `Facebook`) via Android SAF picker, preview `SHA3-256` PII redaction & `SAFETH Cash` rewards, sign into DAG, and inspect P2P mesh status.
 2. **`MarketRoute` (`MarketEscrowScreen`):** Dropdown category filtering & custom category creation, Default-ON anonymous listings with **per-trade ephemeral listing keys**, `FLAG_SECURE` Image NFTs, HTLC escrow purchase, tracking commitment updates, positive feedback release (**auto-deleting all tracking data**), or timelock refund.
 3. **`LedgerRoute` (`LedgerScreen`):** Inspect DAG consensus rounds, `previousHash`/`otherParentHash` links, `ML-LSAG v2` ring proofs & canonical key images, purged tracking tombstones, Merkle inclusion proofs, and Protected Image NFTs.
-4. **`WalletRoute` (`WalletScreen`):** Manage `SAFETH Cash`, `SAFETH Token`, and `DTRA Token` with live USD quotes from `DtraPriceOracle`, **Default-ON privacy toggle**, rotating `dtra-pq1...` tags, `BuyTokensCard` rails (`$Safeth`, BTC, HBAR, ETH, MoonPay), and `AdminTreasuryControlCard` featuring **One-Click Launch All 3 Tokens & 5 Smart Contracts** plus **Threshold Reset & Redeploy 5 SC (3/4 PQ)**.
+4. **`WalletRoute` (`WalletScreen`):** Manage `SAFETH Cash`, `SAFETH Token`, and `DTRA Token` with live USD quotes from `DtraPriceOracle`, **Default-ON privacy toggle**, rotating `dtra-pq1...` tags, `BuyTokensCard` rails (`$Safeth`, BTC, HBAR, ETH, MoonPay), and `AdminTreasuryControlCard` featuring **One-Click Launch All 3 Tokens & 5 Smart Contracts** plus **Threshold Reset & Redeploy 5 SC (3/4 Devices)**.
 5. **`MessagesRoute` (`MessagesScreen`):** `FLAG_SECURE`-protected RAM-only ephemeral PGP P2P chat (`10s–15m` TTL, **Burn on View**, remote `ChatWipeSignal`, **Panic Wipe All**).
-6. **`AuditRoute` (`AuditScreen`):** Mainnet bootstrapping pills (`X/3 TOKENS`, `X/5 CONTRACTS v2.1.0`, `VIEW-KEY OFF`), quick `Launch in Wallet` / `Deploy v2.1.0 SC` / `Pair Peers` buttons, full chain + ring-proof + key-image + purged-tracking verification, stacked non-truncating `ParityMetricRow` telemetry (incl. Tor/I2P SOCKS5 proxy status & `GAMMA_VALIDATION_STATUS`), exploit probes, and the live **10-point `MoneroParityGate`**.
+6. **`AuditRoute` (`AuditScreen`):** Mainnet bootstrapping pills (`X/3 TOKENS`, `X/5 CONTRACTS v2.1.0`, `VIEW-KEY OFF`), quick `Launch in Wallet` / `Deploy v2.1.0 SC` / `Pair Peers` buttons, full chain + ring-proof + key-image + purged-tracking verification, stacked non-truncating `ParityMetricRow` telemetry (incl. Tor/I2P SOCKS5 proxy status, `UPPER_BOUND`, & `GAMMA_VALIDATION_STATUS`), exploit probes, and the live **10-point `MoneroParityGate`**.
 7. **`IdentityVaultRoute` (`IdentityVaultScreen`):** Manage local Keystore-wrapped profiles, view storage security badge (`TEE Keystore AES-256-...`), toggle opt-in view-key delegation (**default OFF**), copy `.onion` rendezvous `dtra-peer://` invite URIs, and export `PBKDF2WithHmacSHA256` + AES-256-GCM encrypted backups.
 
 ---
@@ -297,7 +299,33 @@ Upon positive feedback (`isPositive = true`, `4–5★` + verified `ML-DSA-65` P
 
 ---
 
-## 13. Live 10-Point Monero Parity Gate & Honest Comparative Analysis
+## 13. Live 10-Point Monero Parity Gate & Head-to-Head Comparison
+
+### 13.1 Head-to-Head: DTRA Quantum vs. Monero (XMR)
+
+A rigorous comparison highlights **where DTRA Quantum is structurally stronger than Monero today**, where both align, and where Monero retains a real-world maturity advantage that DTRA discloses honestly rather than hiding:
+
+| Security / Privacy Dimension | Monero (XMR) | DTRA Quantum (v33.0 / Contracts v2.1.0) | Verdict |
+|---|---|---|---|
+| **Quantum Resistance (Signatures & KEM)** | Classical `Ed25519` / `CLSAG` (broken by Shor's algorithm; retroactive risk) | **NIST FIPS 204 `ML-DSA-65/87`, FIPS 205 `SLH-DSA-128f`, FIPS 203 `ML-KEM-768`, FIPS 202 `SHA3-256`** | **DTRA Stronger** |
+| **Hash-Ring Fallback & Version Binding** | Not applicable (classical curve only) | **`DTRA-HASH-RING-FALLBACK-SHA3-V1`** cryptographically binds `samplerVersion`, nullifier, anchor, key image & sorted ring digests | **DTRA Stronger** |
+| **Ring Size (Min / Target)** | Fixed `16` (consensus) | **`16` minimum / `32` target** (scales as pool grows) | **DTRA Stronger** |
+| **Ring Type Separation** | Spendable UTXOs only (currency-only ledger) | Strict **`SPEND`** (verifiable ledger outputs of matching asset/bucket) vs. **`ATTESTATION`** (validator/metadata identities) separation | **DTRA Stronger** |
+| **Canonical Per-Coin Nullifiers** | Deterministic Ed25519 key image | Consensus-recomputed **`SHA3-256("DTRA-NULLIFIER-V1" \|\| oneTimeOutputPubKey \|\| assetId)`**; user nonces ignored | **Parity (PQ-Native)** |
+| **Decoy Age Sampling** | Gamma (`19.28` / `1.61`), empirically studied on XMR | `GAMMA-AGE-V1` + **`samplerVersion` digest binding** + dual calibration gates (**`500` global / `200` per-bucket**) | **Stronger Spec; Prior Pending Data** |
+| **Network Propagation & Adversary Bound** | Dandelion++ (origin-free stem/fluff) | Hardened Dandelion++ (no `originPeerId`, rotating `rendezvousTag`, random stem `2..4`, delay `120..650 ms`, padding `1–256 KB`) + explicit **`UPPER_BOUND ≤ 1 - (1 - k/N)^h`** | **DTRA Stronger (Explicit Bound)** |
+| **Overlay Transport & Invites** | Optional Tor/I2P via `--tx-proxy` | Zero-IP `.onion` invite URIs + auto-probing Orbot (`:9050`) / I2P (`:4447`) SOCKS5; **LAN/clear-net continues cleanly** if unbound (`PENDING_TRANSPORT`) | **Parity (Honest Probe)** |
+| **Reset / Upgrade Governance** | Hardfork / community consensus | **Cross-device 3-of-4 PQC quorum (`DTRA-THRESHOLD-RESET-V2`)** deduplicated by `devicePeerId` (4 local validators = 1 vote; blocks 4/4 intra-device & spoofed IDs) | **DTRA Stronger** |
+| **Zero-Trace Marketplace & Escrow** | Currency layer only (external third-party markets leak metadata) | Native **Default-ON anonymous listings**, per-trade ephemeral keys, **2-of-3 HTLC escrow**, salted `SHA3-256` tracking commitments, **auto-delete on positive feedback**, `FLAG_SECURE` NFTs | **DTRA Stronger** |
+| **Ephemeral Private Messaging** | None built in | Native **RAM-only `ML-KEM-768` + `ML-DSA-65` PGP chat** (`CharArray` zero-fill, TTL/burn-after-read, `FLAG_SECURE`, zero SQLite tables) | **DTRA Stronger** |
+| **Key Vault & View-Key Hygiene** | Encrypted wallet file; view keys often shared with light servers | **Android Keystore/StrongBox `AES-256-GCM` vault**, `PBKDF2WithHmacSHA256` backups, view-key delegation strictly **OFF** by default | **DTRA Stronger** |
+| **Live On-Device Parity Auditing** | External explorers / third-party docs | Built-in **10-point `MoneroParityGate`** + full chain, ring, key-image & purged-tracking auditor in `AuditScreen` | **DTRA Stronger** |
+| **Amount Privacy Proofs** | **Pedersen commitments + Bulletproofs+ (mature, LIVE)** | Discrete denomination buckets **LIVE** (splits pools per bucket); ML-LWE + lattice range proofs in `TESTNET_SPEC` | **Monero Ahead Today** |
+| **Pool Depth & Independent Audits** | **Millions of real UTXOs + years of external cryptanalysis** | Fresh genesis (`< 2,000` outputs/bucket, amber bootstrapping banner); `docs/EXTERNAL_AUDIT_PACKET.md` **`PREPARED — NOT YET SUBMITTED`** | **Monero Ahead Today** |
+
+**Bottom Line:** On **cryptographic architecture** (post-quantum primitives, fallback digest binding, ring separation, `16/32` sizing, cross-device 3-of-4 quorum, explicit conservative adversary bounds, Keystore/view-key defaults) and **end-to-end privacy surface** (built-in anonymous marketplace, auto-deleting tracking escrow, and RAM-only PGP chat), **DTRA Quantum goes structurally beyond Monero**. What remains between "architecturally stronger" and "battle-tested stronger" is execution maturity tracked openly below: growing live per-bucket pools past `2,000`, completing `500` global / `200` per-bucket gamma calibration, shipping ML-LWE lattice range proofs, binding an always-on overlay proxy, and securing independent external cryptanalysis of `ML-LSAG v2`.
+
+### 13.2 Live 10-Point Monero Parity Gate (On-Device Status)
 
 Exact runtime mapping from `MoneroParityGate.evaluate(...)` in `DagPrivacyPrimitives.kt`:
 
@@ -362,9 +390,10 @@ Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on 
 
 ```text
 /
-├── WHITEPAPER.md                              # Technical White Paper v16.1 (App v32.0)
+├── README.md                                  # Repository overview & honest readiness summary
+├── WHITEPAPER.md                              # Technical White Paper v16.2 (App v33.0)
 ├── WHITEPAPER.pdf                             # Synchronized PDF White Paper
-├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article (App v32.0)
+├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Deep-Dive Article
 ├── DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article
 ├── docs/
 │   └── EXTERNAL_AUDIT_PACKET.md               # Audit packet (PREPARED — NOT YET SUBMITTED)
@@ -404,7 +433,7 @@ Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on 
     │       ├── DltViewModel.kt                # StateFlow orchestration & 3/4 PQ reset flow
     │       ├── screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit, Nodes, Messages, IdentityVault
     │       └── components/                    # AdminTreasuryControlCard (1-Click + 3/4 PQ Reset), BuyTokensCard, etc.
-    └── test/java/com/example/                 # 13 test suites (60/60 passing)
+    └── test/java/com/example/                 # 13 test suites (61/61 passing)
 ```
 
 ---
@@ -413,8 +442,8 @@ Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on 
 
 1. **Custom `ML-LSAG v2` Lattice Parameters:** Built for mobile efficiency over $R_q$ ($N = 64$, $q = 8{,}380{,}417$). Paired with canonical nullifiers and `DTRA-HASH-RING-FALLBACK-SHA3-V1`, it remains marked **`EXTERNAL_AUDIT`** until independent cryptanalysis reviews `docs/EXTERNAL_AUDIT_PACKET.md`.
 2. **No Embedded Tor/I2P Daemon:** The APK probes external local SOCKS5 proxies (`127.0.0.1:9050` / `:4447`). Without a running local proxy, traffic uses direct TCP and Parity Gate Item #6 honestly reports **`PENDING_TRANSPORT` (`NO PROXY`)**.
-3. **Unvalidated Gamma Prior:** `GAMMA-AGE-V1` constants (`19.28` / `1.61`) are inherited from Monero and remain labeled `INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA` until re-fitted on `>= 500` real DTRA testnet spends.
-4. **Derived Bound Assumptions:** The union bound $\varepsilon_{\text{upper}} = 1 - (1 - k/N)^h$ assumes independent uniform stem selection and does **not** bound timing correlation or non-uniform graph topologies.
+3. **Unvalidated Gamma Prior:** `GAMMA-AGE-V1` constants (`19.28` / `1.61`) are inherited from Monero and remain labeled `INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA` until re-fitted on `>= 500` global / `>= 200` per-bucket real DTRA testnet spends.
+4. **Derived Bound Assumptions:** The conservative union bound `UPPER_BOUND ≤ 1 - (1 - k/N)^h` assumes independent uniform stem selection and does **not** bound timing correlation or non-uniform graph topologies.
 5. **Real-World Pool & Network Diversity:** Fresh genesis nodes accurately display `PENDING_POOL` (`< 2,000` spend outputs; `< 4` `/24` subnets).
 6. **Hardware Keystore vs. JVM CI:** Physical Android devices use StrongBox/TEE-backed Android Keystore AES-256-GCM; non-Keystore JVM test hosts fall back gracefully to software AES-256-GCM.
 7. **Interim Bucket Conservation vs. Full Lattice Range Proofs:** Arbitrary hidden amounts via ML-LWE / LaBRADOR range proofs remain staged in `TESTNET_SPEC`.
@@ -425,7 +454,7 @@ Verified directly from `app/build/test-results/testDebugUnitTest/TEST-*.xml` on 
 ## 17. Roadmap & Independent Verification Plan
 
 1. **Independent Academic Cryptanalysis:** External review of `docs/EXTERNAL_AUDIT_PACKET.md` (`DagRingSignatureEngine`, `DtraP2pMeshEngine`, `PgpMessageEngine`, and `canonicalThresholdResetMessage`).
-2. **DTRA-Native Gamma Calibration:** Collect `>= 500` real testnet inter-spend round ages and publish re-fitted parameters from `GammaCalibrationTool`.
+2. **DTRA-Native Gamma Calibration:** Collect `>= 500` global / `>= 200` per-bucket real testnet inter-spend round ages and publish re-fitted parameters from `GammaCalibrationTool`.
 3. **Lattice Range Proofs:** Ship ML-LWE commitments + LaBRADOR-style / Lattice Bulletproofs range proofs with public parameter sets and replay test vectors.
 4. **Bundled / Persistent Overlay Routing & Mixnet:** Integrate embedded Tor/I2P or Loopix/Nym-style stratified Poisson-delay mix routing so Item #6 transitions reliably to `PASS` without requiring external Orbot/I2P setup.
 5. **Signed Carrier Oracles:** Pair salted `SHA3-256` tracking commitments with signed carrier delivery attestations (zero tracking numbers exposed).
