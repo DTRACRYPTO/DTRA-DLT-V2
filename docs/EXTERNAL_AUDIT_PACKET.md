@@ -39,7 +39,7 @@
 spendNonce := SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)
 I          := H_p(oneTimeOutputPubKey || assetId) * s_signer  mod q
 ```
-Verifiers recompute `spendNonce` from the declared ledger input (`oneTimeOutputPubKey` + `assetId`) and reject any proof with a mismatched `spendNonce`, duplicate key image `I`, tampered `hashFallbackDigestHex`, or mismatched `samplerVersion`.
+Verifiers recompute `spendNonce` from the declared ledger input (`oneTimeOutputPubKey` + `assetId`) and reject any proof with a mismatched `spendNonce`, duplicate key image `I`, tampered `hashFallbackDigestHex`, or mismatched `samplerVersion`. **`samplerVersion` is included in the ring proof envelope (`DagRingProof.samplerVersion`) and must match the signer's declared version during verification.**
 
 ---
 
@@ -51,8 +51,8 @@ Heuristic scaling multipliers have been removed. Under independent uniform stem 
 - **Conservative union upper bound:**
   $$\text{UPPER\_BOUND} = 1 - \left(1 - \frac{k}{N}\right)^h$$
 
-Model identifier: `CONSERVATIVE_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p₁=k/N; mid-stem relay cannot isolate origin alone)`.  
-Note: A single mid-stem relay cannot necessarily isolate the origin alone, so this value is strictly a conservative **upper bound** (labeled `UPPER_BOUND` in `AuditScreen`), not an exact identification probability. Timing correlation and non-uniform graphs are not bounded here.
+Model identifier: `STEM_CAPTURE_UPPER_BOUND: 1-(1-k/N)^h (stem-hop capture only; excludes timing, fluff-phase & topology)`.  
+Note: A single mid-stem relay cannot necessarily isolate the origin alone, so this value is strictly a **stem-capture upper bound** (labeled `STEM-CAPTURE UPPER_BOUND` in `AuditScreen`), not an exact identification probability or a whole-network anonymity claim. Timing correlation (120–650 ms hop delay is a mitigation, not a proven bound), fluff-phase correlation, and non-uniform graph topologies are not bounded here.
 
 ---
 
@@ -89,6 +89,8 @@ Note: A single mid-stem relay cannot necessarily isolate the origin alone, so th
   - single-admin (0 approvals),
   - 3-of-4 or 4-of-4 signatures from a **single device**, or
   - spoofed `devicePeerId` values mismatched against the validator registry
+  - **a `devicePeerId` vote is only accepted if the signing key is currently established as a live P2P peer**
+  - 3 distinct profiles/identities sharing 1 network endpoint (endpoint-deduplicated to 1 vote)
   throws `SecurityException` on mainnet. Single-device reset (`isMainnetMode = false`) is tagged `DEV_ONLY_UNPROTECTED_RESET`.
 
 ---
@@ -110,7 +112,7 @@ Note: A single mid-stem relay cannot necessarily isolate the origin alone, so th
 ./gradlew :app:testDebugUnitTest --no-daemon
 ```
 
-Primary hardening test suite: `app/src/test/java/com/example/PrivacyHardeningP0ToP3Test.kt` (covers intra-device 3-of-4 & 4-of-4 rejection, cross-device 3-of-4 acceptance, spoofed `devicePeerId` rejection, per-bucket gamma gate, `samplerVersion` binding mismatch, `UPPER_BOUND` formula, and hybrid-network LAN sync with Tor proxy unbound).
+Primary hardening test suite: `app/src/test/java/com/example/PrivacyHardeningP0ToP3Test.kt` (covers intra-device 3-of-4 & 4-of-4 rejection, 3 identities on 1 network endpoint rejection, non-live peer rejection, cross-device 3-of-4 acceptance, spoofed `devicePeerId` rejection, per-bucket gamma gate, `samplerVersion` binding mismatch, `STEM-CAPTURE UPPER_BOUND` formula, and hybrid-network LAN sync with Tor proxy unbound).
 
 ---
 

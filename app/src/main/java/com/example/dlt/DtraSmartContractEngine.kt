@@ -912,17 +912,22 @@ class DtraSmartContractEngine {
         /**
          * Verifies that at least [requiredQuorum] DISTINCT device peer identities signed the reset.
          * Multiple local validators belonging to the same device (same `ownerUid` / `local-device`)
-         * collapse to a SINGLE vote so one device owner cannot unilaterally satisfy 3-of-4.
+         * collapse to a SINGLE vote. When [authenticatedLivePeerIds] is provided, a `devicePeerId`
+         * vote is only accepted if the signing key is currently established as a live P2P peer.
+         * When [peerEndpointsByPeerId] maps identities to network hosts/endpoints, multiple distinct
+         * profiles sharing the same network endpoint collapse to ONE vote to resist Sybil profiles.
          */
         fun verifyThresholdResetQuorum(
             approvals: List<ThresholdResetApproval>,
             validators: List<ValidatorNode>,
             roundNumber: Long,
             reason: String,
-            requiredQuorum: Int = THRESHOLD_RESET_QUORUM
+            requiredQuorum: Int = THRESHOLD_RESET_QUORUM,
+            authenticatedLivePeerIds: Set<String>? = null,
+            peerEndpointsByPeerId: Map<String, String> = emptyMap()
         ): Pair<Boolean, Int> {
             val byId = validators.associateBy { it.id }
-            val verifiedPeerIds = mutableSetOf<String>()
+            val verifiedVoteKeys = mutableSetOf<String>()
             approvals
                 .distinctBy { it.validatorId }
                 .forEach { approval ->
@@ -930,6 +935,8 @@ class DtraSmartContractEngine {
                     val boundPeerId = resolveDevicePeerId(node)
                     // Reject any signer attempting to spoof a different devicePeerId than the registry binding
                     if (approval.devicePeerId.trim() != boundPeerId) return@forEach
+                    // Sybil gate: vote is only accepted if the signing identity is a currently established live P2P peer
+                    if (authenticatedLivePeerIds != null && boundPeerId !in authenticatedLivePeerIds) return@forEach
                     if (node.sigPublicKeyBase64.isBlank()) return@forEach
                     val msg = canonicalThresholdResetMessage(roundNumber, reason, boundPeerId)
                     val ok = QuantumCryptoEngine.verify(
@@ -939,10 +946,19 @@ class DtraSmartContractEngine {
                         signatureBase64 = approval.signatureBase64
                     )
                     if (ok) {
-                        verifiedPeerIds.add(boundPeerId)
+                        val rawEndpoint = peerEndpointsByPeerId[boundPeerId]?.trim()?.lowercase().orEmpty()
+                        val normalizedEndpoint = rawEndpoint
+                            .removePrefix("[")
+                            .substringBefore("]")
+                            .let { host ->
+                                // Strip :port on IPv4/hostnames while keeping IPv6 or onion host intact
+                                if (host.count { it == ':' } == 1) host.substringBefore(":") else host
+                            }
+                        val voteKey = if (normalizedEndpoint.isNotBlank()) "ep:$normalizedEndpoint" else "id:$boundPeerId"
+                        verifiedVoteKeys.add(voteKey)
                     }
                 }
-            return (verifiedPeerIds.size >= requiredQuorum) to verifiedPeerIds.size
+            return (verifiedVoteKeys.size >= requiredQuorum) to verifiedVoteKeys.size
         }
     }
 
@@ -951,8 +967,8 @@ class DtraSmartContractEngine {
      * threat score/limits) and redeploys all 5 v2.1.0 smart contracts on the specified consensus round.
      *
      * On mainnet (`isMainnetMode = true`), single-device reset is DISALLOWED: callers MUST supply
-     * >= 3 verified PQC signatures from DISTINCT device peer identities (`THRESHOLD_RESET_QUORUM`).
-     * Single-device bypass is strictly dev/test-only (`isMainnetMode = false`).
+     * >= 3 verified PQC signatures from DISTINCT authenticated live P2P peers / endpoints
+     * (`THRESHOLD_RESET_QUORUM`). Single-device bypass is strictly dev/test-only (`isMainnetMode = false`).
      */
     fun resetAndRedeployAllContracts(
         caller: ValidatorNode,
@@ -960,7 +976,9 @@ class DtraSmartContractEngine {
         validators: List<ValidatorNode> = emptyList(),
         approvals: List<ThresholdResetApproval> = emptyList(),
         reason: String = "v2.1.0 runtime cache reset & redeploy",
-        isMainnetMode: Boolean = true
+        isMainnetMode: Boolean = true,
+        authenticatedLivePeerIds: Set<String>? = null,
+        peerEndpointsByPeerId: Map<String, String> = emptyMap()
     ): AdaptiveContractState {
         val verifiedDeviceCount: Int
         if (isMainnetMode) {
@@ -968,12 +986,14 @@ class DtraSmartContractEngine {
                 approvals = approvals,
                 validators = validators,
                 roundNumber = roundNumber,
-                reason = reason
+                reason = reason,
+                authenticatedLivePeerIds = authenticatedLivePeerIds,
+                peerEndpointsByPeerId = peerEndpointsByPeerId
             )
             if (!quorumMet) {
                 throw SecurityException(
-                    "Mainnet contract reset requires $THRESHOLD_RESET_QUORUM DISTINCT device peer PQC signatures " +
-                        "(verified distinct devices: $distinctDevices; local validators on one device count as 1). " +
+                    "Mainnet contract reset requires $THRESHOLD_RESET_QUORUM DISTINCT live P2P device peer PQC signatures " +
+                        "(verified distinct devices/endpoints: $distinctDevices; local validators or profiles on one endpoint count as 1). " +
                         "Single-device reset is dev-only."
                 )
             }

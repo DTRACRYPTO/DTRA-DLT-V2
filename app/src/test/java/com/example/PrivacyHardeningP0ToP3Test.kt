@@ -235,8 +235,8 @@ class PrivacyHardeningP0ToP3Test {
         val bound = NetworkAdversaryModel.computePassiveAdversaryBound(totalNodes = 100, colludingNodes = 10, stemHops = 3)
         assertEquals(0.1, bound.firstHopCaptureProb, 1e-9)
         assertEquals(1.0 - Math.pow(0.9, 3.0), bound.originLeakProbabilityEpsilon, 1e-9)
-        assertTrue(bound.derivationModel.contains("CONSERVATIVE_UPPER_BOUND"))
-        assertTrue(bound.summaryFormula.contains("UPPER_BOUND"))
+        assertTrue(bound.derivationModel.contains("STEM_CAPTURE_UPPER_BOUND"))
+        assertTrue(bound.summaryFormula.contains("STEM-CAPTURE UPPER_BOUND"))
 
         val raw = "{\"msg\":\"hello\"}"
         val padded = NetworkAdversaryModel.padToFixedBucket(raw)
@@ -550,15 +550,67 @@ class PrivacyHardeningP0ToP3Test {
         }
         assertTrue("Spoofed devicePeerId must be rejected on mainnet", spoofBlocked)
 
-        // 3-of-4 DISTINCT device peer PQC approvals MUST succeed
+        // Sybil test: 3 DISTINCT profiles/identities sharing ONE network endpoint MUST be rejected (counts as 1 vote)
+        val sameEndpointMap = mapOf(
+            "peer-device-1" to "192.0.2.42:9001",
+            "peer-device-2" to "192.0.2.42:9002",
+            "peer-device-3" to "192.0.2.42:9003"
+        )
+        val livePeerIds = setOf("peer-device-1", "peer-device-2", "peer-device-3")
         val threeApprovals = DtraSmartContractEngine.signThresholdResetApprovals(crossDeviceValidators.take(3), 42L, reason)
+        var sybilEndpointBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                validators = crossDeviceValidators,
+                approvals = threeApprovals,
+                reason = reason,
+                isMainnetMode = true,
+                authenticatedLivePeerIds = livePeerIds,
+                peerEndpointsByPeerId = sameEndpointMap
+            )
+        } catch (_: SecurityException) {
+            sybilEndpointBlocked = true
+        }
+        assertTrue("3 distinct identities from 1 network endpoint must be rejected on mainnet", sybilEndpointBlocked)
+
+        // Non-live peer test: only 2 peers currently established as live P2P peers MUST be rejected
+        var nonLivePeerBlocked = false
+        try {
+            engine.resetAndRedeployAllContracts(
+                caller = caller,
+                roundNumber = 42L,
+                validators = crossDeviceValidators,
+                approvals = threeApprovals,
+                reason = reason,
+                isMainnetMode = true,
+                authenticatedLivePeerIds = setOf("peer-device-1", "peer-device-2"),
+                peerEndpointsByPeerId = mapOf(
+                    "peer-device-1" to "198.51.100.1:9001",
+                    "peer-device-2" to "198.51.100.2:9001",
+                    "peer-device-3" to "198.51.100.3:9001"
+                )
+            )
+        } catch (_: SecurityException) {
+            nonLivePeerBlocked = true
+        }
+        assertTrue("Non-live peer identity vote must be rejected on mainnet", nonLivePeerBlocked)
+
+        // 3-of-4 DISTINCT live P2P device peers on 3 DISTINCT endpoints MUST succeed
         val resetState = engine.resetAndRedeployAllContracts(
             caller = caller,
             roundNumber = 42L,
             validators = crossDeviceValidators,
             approvals = threeApprovals,
             reason = reason,
-            isMainnetMode = true
+            isMainnetMode = true,
+            authenticatedLivePeerIds = livePeerIds,
+            peerEndpointsByPeerId = mapOf(
+                "peer-device-1" to "198.51.100.1:9001",
+                "peer-device-2" to "198.51.100.2:9001",
+                "peer-device-3" to "198.51.100.3:9001"
+            )
         )
         assertEquals(1L, resetState.currentNonce)
         assertEquals(5, resetState.globalThreatScore)

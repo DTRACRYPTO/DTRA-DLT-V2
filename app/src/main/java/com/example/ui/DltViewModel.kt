@@ -1381,12 +1381,31 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val eligibleSigners = state.validators
             .filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
             .distinctBy { it.id }
+        val localPeerId = activeIdentityFlow.value.peerId
+        val liveRemotePeers = meshEngine.discoveredPeers.value
+            .filter { it.isOnline && it.isDirectTcpConnected }
+        val authenticatedLivePeerIds = buildSet {
+            if (localPeerId.isNotBlank()) add(localPeerId)
+            add("local-device")
+            liveRemotePeers.forEach { if (it.userId.isNotBlank()) add(it.userId) }
+        }
+        val peerEndpointsByPeerId = buildMap {
+            if (localPeerId.isNotBlank()) put(localPeerId, "local-device")
+            put("local-device", "local-device")
+            liveRemotePeers.forEach { peer ->
+                if (peer.userId.isNotBlank() && peer.host.isNotBlank()) {
+                    put(peer.userId, peer.host.trim().lowercase())
+                }
+            }
+        }
         val distinctDevices = eligibleSigners
             .map { DtraSmartContractEngine.resolveDevicePeerId(it) }
+            .filter { it in authenticatedLivePeerIds }
+            .map { peerEndpointsByPeerId[it]?.ifBlank { it } ?: it }
             .distinct()
         if (distinctDevices.size < DtraSmartContractEngine.THRESHOLD_RESET_QUORUM) {
-            val errMsg = "Mainnet reset blocked: requires ${DtraSmartContractEngine.THRESHOLD_RESET_QUORUM} DISTINCT device peer identities " +
-                "(available devices: ${distinctDevices.size}; local device's 4 validators count as 1 device). Single-device reset is dev-only."
+            val errMsg = "Mainnet reset blocked: requires ${DtraSmartContractEngine.THRESHOLD_RESET_QUORUM} DISTINCT live P2P device peer identities " +
+                "(live distinct endpoints: ${distinctDevices.size}; local device's 4 validators or multiple profiles on 1 endpoint count as 1). Single-device reset is dev-only."
             _uiState.update {
                 it.copy(
                     contractDeployMessage = errMsg,
@@ -1419,13 +1438,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                             validators = state.validators,
                             approvals = approvals,
                             reason = reason,
-                            isMainnetMode = true
+                            isMainnetMode = true,
+                            authenticatedLivePeerIds = authenticatedLivePeerIds,
+                            peerEndpointsByPeerId = peerEndpointsByPeerId
                         )
                         val verifiedDevices = DtraSmartContractEngine.verifyThresholdResetQuorum(
                             approvals = approvals,
                             validators = state.validators,
                             roundNumber = round.consensusRound,
-                            reason = reason
+                            reason = reason,
+                            authenticatedLivePeerIds = authenticatedLivePeerIds,
+                            peerEndpointsByPeerId = peerEndpointsByPeerId
                         ).second
                         updated to verifiedDevices
                     }

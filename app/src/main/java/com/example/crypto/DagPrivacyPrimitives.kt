@@ -387,8 +387,8 @@ object NetworkAdversaryModel {
             stemHops = h,
             firstHopCaptureProb = p,
             originLeakProbabilityEpsilon = epsUpper,
-            derivationModel = "CONSERVATIVE_UPPER_BOUND: 1-(1-k/N)^h (exact first-hop p₁=k/N; mid-stem relay cannot isolate origin alone)",
-            summaryFormula = "UPPER_BOUND ≤ ${"%.3f".format(epsUpper)} (1-(1-$k/$n)^$h; p₁=${"%.3f".format(p)})"
+            derivationModel = "STEM_CAPTURE_UPPER_BOUND: 1-(1-k/N)^h (stem-hop capture only; excludes timing, fluff-phase & topology)",
+            summaryFormula = "STEM-CAPTURE UPPER_BOUND ≤ ${"%.3f".format(epsUpper)} (1-(1-$k/$n)^$h; p₁=${"%.3f".format(p)}; excl. timing/fluff/topology)"
         )
     }
 
@@ -482,7 +482,7 @@ object MoneroParityGate {
             ),
             PrivacyGateItem(
                 5,
-                "Conservative adversary UPPER_BOUND & eclipse guard",
+                "Stem-capture UPPER_BOUND & eclipse guard",
                 if (distinctSubnets >= NetworkAdversaryModel.MIN_DIVERSE_SUBNETS) "PASS" else "PENDING_POOL",
                 "${bound.summaryFormula} • $distinctSubnets/${NetworkAdversaryModel.MIN_DIVERSE_SUBNETS} /24 subnets"
             ),

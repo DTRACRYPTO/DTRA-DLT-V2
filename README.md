@@ -4,7 +4,7 @@
 
 [![App Version](https://img.shields.io/badge/App-v33.0-0ea5e9)](#version--status)
 [![Contracts](https://img.shields.io/badge/Contracts-v2.1.0-10b981)](#smart-contract-suite-v210)
-[![Whitepaper](https://img.shields.io/badge/Whitepaper-v16.2-6366f1)](WHITEPAPER.md)
+[![Whitepaper](https://img.shields.io/badge/Whitepaper-v16.3-6366f1)](WHITEPAPER.md)
 [![Tests](https://img.shields.io/badge/Unit%20Tests-61%20passing%20(13%20suites)-22c55e)](#build--test)
 
 > **Organization:** Safeth Ministries  
@@ -35,7 +35,7 @@ Every device runs a local 4-validator DAG node set alongside an encrypted sovere
 
 ### Hardened P2P Mesh & Transport
 - **Hardened Dandelion++:** Removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem lengths (`2..4`) and hop delays, and fixed-bucket packet padding.
-- **Conservative Adversary Bound:** Displays the exact first-hop capture probability (`p₁ = k/N`) and union bound labeled explicitly as **`UPPER_BOUND ≤ 1 - (1 - k/N)^h`** (mid-stem relays cannot isolate origin alone).
+- **Stem-Capture Adversary Bound:** Displays the exact first-hop capture probability (`p₁ = k/N`) and union bound labeled explicitly as **`STEM-CAPTURE UPPER_BOUND ≤ 1 - (1 - k/N)^h`** (stem-hop capture only; excludes timing correlation, fluff-phase correlation, and non-uniform graph topologies).
 - **Hybrid Tor / I2P SOCKS5 Probing:** Auto-probes local Orbot (`:9050`) and I2P (`:4447`) SOCKS5 endpoints and reports `PENDING_TRANSPORT` honestly when unbound. Outbound `.onion` / `.b32.i2p` dials fail cleanly per-call while **LAN / clear-net TCP sync continues uninterrupted**.
 - **RAM-Only Ephemeral PGP Chat:** ML-KEM-768 + ML-DSA-65 P2P messaging held in RAM-only `CharArray` buffers with TTL expiry, burn-after-read, and `FLAG_SECURE` enforcement.
 
@@ -64,7 +64,7 @@ Contracts run natively inside the Android app via `DtraContractRegistry` and `Dt
 | **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Privacy | Canonical nullifiers, separated `SPEND`/`ATTESTATION` rings, `samplerVersion`-bound hash fallback, bucket conservation |
 
 ### Mainnet Threshold Reset & Redeploy
-On mainnet (`isMainnetMode = true`), resetting runtime caches (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and redeploying all five `v2.1.0` contracts requires **3-of-4 DISTINCT device peer PQC signatures** (`DTRA-THRESHOLD-RESET-V2`, deduplicated by `devicePeerId`). A single device's four local validators count as **1 vote**, and spoofed or intra-device quorums are rejected. Single-device bypass (`isMainnetMode = false`) is dev/test-only (`DEV_ONLY_UNPROTECTED_RESET`).
+On mainnet (`isMainnetMode = true`), resetting runtime caches (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and redeploying all five `v2.1.0` contracts requires **3-of-4 DISTINCT live P2P device peer PQC signatures** (`DTRA-THRESHOLD-RESET-V2`, deduplicated by `devicePeerId` and network endpoint). A `devicePeerId` vote is only accepted if the signing key is currently established as a live P2P peer; a device's four local validators or multiple profiles on one network endpoint count as **1 vote**. Single-device bypass (`isMainnetMode = false`) is dev/test-only (`DEV_ONLY_UNPROTECTED_RESET`).
 
 ---
 
@@ -109,7 +109,7 @@ This project discloses open cryptographic and network gates rather than overclai
 ├── docs/
 │   └── EXTERNAL_AUDIT_PACKET.md              # External review packet & submission receipt ledger
 ├── .env.example                              # Public receiving address & optional RPC/on-ramp placeholders
-├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v16.2, App v33.0)
+├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v16.3, App v33.0)
 ├── DTRA_QUANTUM_ARTICLE.md / .pdf            # Technical overview article
 ├── build-android.sh / build-windows.bat      # Convenience build scripts
 └── settings.gradle.kts
@@ -164,7 +164,7 @@ Test suites under `app/src/test/java/com/example/`:
 
 ## Documentation
 
-- **Technical White Paper (v16.2):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
+- **Technical White Paper (v16.3):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
 - **Technical Article:** [`DTRA_QUANTUM_ARTICLE.md`](DTRA_QUANTUM_ARTICLE.md) • [`DTRA_QUANTUM_ARTICLE.pdf`](DTRA_QUANTUM_ARTICLE.pdf)
 - **Smart Contract Specs (v2.1.0):** [`contracts/README.md`](contracts/README.md)
 - **External Audit Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`PREPARED — NOT YET SUBMITTED`)*
