@@ -4,6 +4,9 @@ import com.example.crypto.DagRingSignatureEngine
 import com.example.crypto.DenominationBuckets
 import com.example.crypto.GammaCalibrationTool
 import com.example.crypto.HashRingFallback
+import com.example.crypto.HashRingPrimary
+import com.example.crypto.LabradorRangeProof
+import com.example.crypto.LatticeRangeProofEngine
 import com.example.crypto.MoneroParityGate
 import com.example.crypto.NetworkAdversaryModel
 import com.example.crypto.PqcSignatureAlgorithm
@@ -360,7 +363,7 @@ class PrivacyHardeningP0ToP3Test {
         assertEquals("PENDING_POOL", gate.first { it.id == 4 }.status)
         assertEquals("PENDING_TRANSPORT", gate.first { it.id == 6 }.status)
         assertEquals("EXTERNAL_AUDIT", gate.first { it.id == 9 }.status)
-        assertTrue(gate.first { it.id == 9 }.detail.contains("EXTERNAL_AUDIT_PACKET.md"))
+        assertTrue(gate.first { it.id == 9 }.detail.contains("IACR Cryptology ePrint"))
 
         val gateWithProxyAndGamma = MoneroParityGate.evaluate(
             eligibleSpendOutputs = 2_500,
@@ -370,7 +373,7 @@ class PrivacyHardeningP0ToP3Test {
             isStrongBoxOrKeystoreBacked = true,
             isViewKeyDelegationOff = true,
             isOnionProxyBound = true,
-            gammaSampleCount = GammaCalibrationTool.MIN_CALIBRATION_SPENDS
+            gammaSampleCount = 500
         )
         assertEquals("PASS", gateWithProxyAndGamma.first { it.id == 2 }.status)
         assertEquals("PASS", gateWithProxyAndGamma.first { it.id == 6 }.status)
@@ -787,4 +790,320 @@ class PrivacyHardeningP0ToP3Test {
             }
         }
     }
+
+    @Test
+    fun evolutionary_labradorLatticeRangeProof_conservationAndConservationContract() {
+        val caller = testValidator()
+        val contract = DtraConfidentialPrivacyContract()
+
+        // Valid LaBRADOR range & value conservation: 1000 + 500 = 1400 + 80 + 20 (fee)
+        val proof = LatticeRangeProofEngine.proveRangeAndBalance(
+            inputAmounts = listOf(1000L, 500L),
+            outputAmounts = listOf(1400L, 80L),
+            fee = 20L,
+            inputBlindings = listOf("blind_in_1", "blind_in_2"),
+            outputBlindings = listOf("blind_out_1", "blind_out_2"),
+            feeBlinding = "fee_blind_0",
+            assetId = "SAFETH"
+        )
+        val verifyRes = LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee = 20L, assetId = "SAFETH")
+        assertTrue("Valid LaBRADOR range proof must verify: ${verifyRes.second}", verifyRes.first)
+        assertEquals(64, proof.rangeBits)
+        assertTrue(proof.isBalanced)
+        assertTrue(proof.balanceResponseNorm in 1024L..32739L)
+
+        // Invalid fee mismatch
+        val badFeeRes = LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee = 50L, assetId = "SAFETH")
+        assertFalse("Fee mismatch must fail verification", badFeeRes.first)
+
+        // Invalid assetId mismatch
+        val badAssetRes = LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee = 20L, assetId = "USDT")
+        assertFalse("AssetId mismatch must fail verification", badAssetRes.first)
+
+        // Unbalanced inputs/outputs (imbalance: in = 1000, out = 2000, fee = 0)
+        val unbalancedProof = LatticeRangeProofEngine.proveRangeAndBalance(
+            inputAmounts = listOf(1000L),
+            outputAmounts = listOf(2000L),
+            fee = 0L,
+            inputBlindings = listOf("b1"),
+            outputBlindings = listOf("b2"),
+            assetId = "SAFETH"
+        )
+        assertFalse("Unbalanced proof must have isBalanced=false", unbalancedProof.isBalanced)
+        val unbalancedRes = LatticeRangeProofEngine.verifyRangeProof(unbalancedProof, declaredFee = 0L, assetId = "SAFETH")
+        assertFalse("Unbalanced proof must be rejected by verifier", unbalancedRes.first)
+
+        // Smart Contract execution: verifyLatticeRangeProof
+        val proofJson = LatticeRangeProofEngine.encodeProof(proof)
+        val contractRes = contract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyLatticeRangeProof",
+                arguments = mapOf(
+                    "rangeProofJson" to proofJson,
+                    "declaredFee" to "20",
+                    "assetId" to "SAFETH"
+                )
+            )
+        )
+        assertTrue("Contract verifyLatticeRangeProof must succeed: ${contractRes.returnData}", contractRes.success)
+        assertTrue(contractRes.returnData.contains("LABRADOR_RANGE_PROOF_VERIFIED"))
+
+        // Contract execution: verifyBucketConservation automatically delegates to LaBRADOR when rangeProofJson is provided
+        val delegateRes = contract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyBucketConservation",
+                arguments = mapOf(
+                    "rangeProofJson" to proofJson,
+                    "declaredFee" to "20",
+                    "assetId" to "SAFETH"
+                )
+            )
+        )
+        assertTrue("verifyBucketConservation delegation to LaBRADOR must succeed", delegateRes.success)
+        assertTrue(delegateRes.returnData.contains("LABRADOR_DELEGATION_VERIFIED"))
+    }
+
+    @Test
+    fun evolutionary_dynamicRingSizeScaling_andUnifiedPoolReplay() {
+        // Test dynamic ring scaling curve
+        assertEquals(16, DagRingSignatureEngine.dynamicTargetRingSize(0))
+        assertEquals(16, DagRingSignatureEngine.dynamicTargetRingSize(1_999))
+        assertEquals(32, DagRingSignatureEngine.dynamicTargetRingSize(2_000))
+        assertEquals(32, DagRingSignatureEngine.dynamicTargetRingSize(3_999))
+        assertEquals(48, DagRingSignatureEngine.dynamicTargetRingSize(4_000))
+        assertEquals(48, DagRingSignatureEngine.dynamicTargetRingSize(7_999))
+        assertEquals(64, DagRingSignatureEngine.dynamicTargetRingSize(8_000))
+        assertEquals(64, DagRingSignatureEngine.dynamicTargetRingSize(15_999))
+        assertEquals(96, DagRingSignatureEngine.dynamicTargetRingSize(16_000))
+        assertEquals(96, DagRingSignatureEngine.dynamicTargetRingSize(31_999))
+        assertEquals(128, DagRingSignatureEngine.dynamicTargetRingSize(32_000))
+        assertEquals(128, DagRingSignatureEngine.dynamicTargetRingSize(100_000))
+
+        // Create unified pool of outputs with diverse denomination buckets
+        val signerKp = DagRingSignatureEngine.generateRingKeyPair(label = "unified_real")
+        val signerOut = DagRingSignatureEngine.DagRingMember(
+            memberId = "out_u_real",
+            publicKeyBase64 = signerKp.publicKeyBase64,
+            sourceRound = 20L,
+            dagVertexHash = "e".repeat(24),
+            isLivePeerKey = false,
+            assetId = "SAFETH",
+            denominationBucket = 0L, // Unified pool output
+            isLedgerOutput = true
+        )
+        val pool = (0 until 35).map { idx ->
+            val kp = DagRingSignatureEngine.generateRingKeyPair(label = "u_decoy_$idx")
+            val bucket = when (idx % 3) {
+                0 -> 0L
+                1 -> 100L
+                else -> 1000L
+            }
+            DagRingSignatureEngine.DagRingMember(
+                memberId = "out_u_$idx",
+                publicKeyBase64 = kp.publicKeyBase64,
+                sourceRound = (idx % 12 + 1).toLong(),
+                dagVertexHash = QuantumCryptoEngine.sha3_256Hex("uo$idx").take(24),
+                isLivePeerKey = false,
+                assetId = "SAFETH",
+                denominationBucket = bucket,
+                isLedgerOutput = true
+            )
+        }
+        val stateRoot = QuantumCryptoEngine.sha3_256Hex("STATE_ROOT_UNIFIED")
+        // Select ring of size 32 with isUnifiedPool = true
+        val ringRes = DagRingSignatureEngine.selectSpendDecoyRing(
+            signerOutput = signerOut,
+            ledgerOutputs = pool,
+            ledgerStateRootSha3 = stateRoot,
+            targetRingSize = 32,
+            isUnifiedPool = true
+        )
+        assertTrue("Unified pool ring selection must succeed", ringRes.isSuccess)
+        val ring = ringRes.getOrThrow()
+        assertEquals(32, ring.size)
+
+        // Verify replay verification passes across mixed buckets in unified mode
+        val replayRes = DagRingSignatureEngine.replayVerifySpendRing(
+            ringMembers = ring,
+            assetId = "SAFETH",
+            denominationBucket = 0L,
+            minRingSize = 32,
+            isUnifiedPool = true
+        )
+        assertTrue("Unified pool replay verification must pass: ${replayRes.second}", replayRes.first)
+    }
+
+    @Test
+    fun evolutionary_primarySha3HashRing_verifiesStandaloneAndRejectsTampering() {
+        val kp = DagRingSignatureEngine.generateRingKeyPair(label = "primary_coin")
+        val members = buildList {
+            add(
+                DagRingSignatureEngine.DagRingMember(
+                    memberId = kp.keyId,
+                    publicKeyBase64 = kp.publicKeyBase64,
+                    sourceRound = 15L,
+                    dagVertexHash = "p".repeat(24),
+                    isLivePeerKey = false,
+                    assetId = "SAFETH",
+                    denominationBucket = 0L,
+                    isLedgerOutput = true
+                )
+            )
+            repeat(15) { idx ->
+                val d = DagRingSignatureEngine.generateRingKeyPair(label = "p_decoy_$idx")
+                add(
+                    DagRingSignatureEngine.DagRingMember(
+                        memberId = d.keyId,
+                        publicKeyBase64 = d.publicKeyBase64,
+                        sourceRound = (idx % 8 + 1).toLong(),
+                        dagVertexHash = QuantumCryptoEngine.sha3_256Hex("pv$idx").take(24),
+                        isLivePeerKey = false,
+                        assetId = "SAFETH",
+                        denominationBucket = 0L,
+                        isLedgerOutput = true
+                    )
+                )
+            }
+        }
+        val msg = QuantumCryptoEngine.sha3_256Hex("spend|primary_sha3_ring")
+        val proof = DagRingSignatureEngine.signDagRing(
+            signerKeyPair = kp,
+            ringMembersInput = members,
+            messageDigestHex = msg,
+            dagSelfParentHash = "3".repeat(64),
+            dagOtherParentHash = "4".repeat(64),
+            consensusRound = 16L,
+            amountDisplay = "250 SAFETH",
+            symbol = "SAFETH",
+            ringType = RingType.SPEND,
+            denominationBucket = 0L,
+            eligiblePoolCount = 2_500
+        )
+
+        val verifyResult = DagRingSignatureEngine.verifyDagRing(proof, msg)
+        assertTrue("Proof must be valid: ${verifyResult.failureReason}", verifyResult.isValid)
+        assertTrue("Primary SHA3 hash ring must be verified", verifyResult.isHashRingPrimaryVerified)
+        assertTrue("ML-LSAG lattice proof must be verified", verifyResult.isLatticeProofVerified)
+        assertEquals("HASH_RING_PRIMARY_SHA3 (NIST FIPS 202) + ML-LSAG_V2 (NIST PQC)", verifyResult.primaryArchitecture)
+
+        // Standalone verification directly via HashRingPrimary
+        val standaloneOk = HashRingPrimary.verifyStandalonePrimaryHashRing(
+            expectedDigestHex = proof.hashFallbackDigestHex,
+            canonicalNullifierHex = proof.spendNonce,
+            dagAnchorSha3 = proof.dagAnchorSha3,
+            memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
+            keyImageSha3 = proof.keyImageSha3,
+            samplerVersion = proof.samplerVersion
+        )
+        assertTrue("Standalone HashRingPrimary check must succeed without lattice engine", standaloneOk)
+
+        // Tampering any member public key must fail standalone check
+        val tamperedMembers = proof.ringMembers.map { it.publicKeyBase64 }.toMutableList()
+        tamperedMembers[1] = "TamperedKeyBase64=="
+        val tamperedMemberOk = HashRingPrimary.verifyStandalonePrimaryHashRing(
+            expectedDigestHex = proof.hashFallbackDigestHex,
+            canonicalNullifierHex = proof.spendNonce,
+            dagAnchorSha3 = proof.dagAnchorSha3,
+            memberPublicKeysBase64 = tamperedMembers,
+            keyImageSha3 = proof.keyImageSha3,
+            samplerVersion = proof.samplerVersion
+        )
+        assertFalse("Tampered member key must be rejected by HashRingPrimary", tamperedMemberOk)
+
+        // Tampering canonical nullifier must fail
+        val tamperedNullifierOk = HashRingPrimary.verifyStandalonePrimaryHashRing(
+            expectedDigestHex = proof.hashFallbackDigestHex,
+            canonicalNullifierHex = "0".repeat(64),
+            dagAnchorSha3 = proof.dagAnchorSha3,
+            memberPublicKeysBase64 = proof.ringMembers.map { it.publicKeyBase64 },
+            keyImageSha3 = proof.keyImageSha3,
+            samplerVersion = proof.samplerVersion
+        )
+        assertFalse("Tampered nullifier must be rejected by HashRingPrimary", tamperedNullifierOk)
+    }
+
+    @Test
+    fun evolutionary_moneroParityGate_honestyEnforcement() {
+        // Low pool and low subnet configuration
+        val lowGate = MoneroParityGate.evaluate(
+            eligibleSpendOutputs = 500,
+            activeRingMin = 16,
+            distinctSubnets = 2,
+            totalMeshNodes = 4,
+            isStrongBoxOrKeystoreBacked = true,
+            isViewKeyDelegationOff = true,
+            isOnionProxyBound = true,
+            gammaSampleCount = 500
+        )
+        // Item 3: Amount privacy with LaBRADOR is PASS
+        val item3 = lowGate.first { it.id == 3 }
+        assertEquals("PASS", item3.status)
+        assertTrue(item3.detail.contains("LaBRADOR"))
+
+        // Item 4: Output pool depth is strictly PENDING_POOL when < 2000
+        val item4Low = lowGate.first { it.id == 4 }
+        assertEquals("PENDING_POOL", item4Low.status)
+        assertTrue("Item 4 detail must mention ledger outputs", item4Low.detail.contains("ledger outputs"))
+
+        // Item 5: Network topology is strictly PENDING_POOL when < 4 subnets
+        val item5Low = lowGate.first { it.id == 5 }
+        assertEquals("PENDING_POOL", item5Low.status)
+        assertTrue("Item 5 detail must mention subnets", item5Low.detail.contains("subnets"))
+
+        // Item 9: External audit mentions IACR ePrint and NIST PQC Forum
+        val item9 = lowGate.first { it.id == 9 }
+        assertEquals("EXTERNAL_AUDIT", item9.status)
+        assertTrue(item9.detail.contains("IACR Cryptology ePrint"))
+        assertTrue(item9.detail.contains("NIST PQC Forum"))
+
+        // High pool and multi-subnet configuration promotes Item 4 and Item 5 to PASS
+        val matureGate = MoneroParityGate.evaluate(
+            eligibleSpendOutputs = 2_500,
+            activeRingMin = 32,
+            distinctSubnets = 5,
+            totalMeshNodes = 12,
+            isStrongBoxOrKeystoreBacked = true,
+            isViewKeyDelegationOff = true,
+            isOnionProxyBound = true,
+            gammaSampleCount = 500
+        )
+        val item4Mature = matureGate.first { it.id == 4 }
+        assertEquals("PASS", item4Mature.status)
+
+        val item5Mature = matureGate.first { it.id == 5 }
+        assertEquals("PASS", item5Mature.status)
+    }
+
+    @Test
+    fun evolutionary_verifyLatticeRangeProof_contractOutput() {
+        val caller = testValidator()
+        val contract = DtraConfidentialPrivacyContract()
+        val proof = LatticeRangeProofEngine.proveRangeAndBalance(
+            inputAmounts = listOf(2000L),
+            outputAmounts = listOf(1980L),
+            fee = 20L,
+            inputBlindings = listOf("in"),
+            outputBlindings = listOf("out"),
+            assetId = "SAFETH"
+        )
+        val proofJson = LatticeRangeProofEngine.encodeProof(proof)
+        val contractRes = contract.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyLatticeRangeProof",
+                arguments = mapOf(
+                    "rangeProofJson" to proofJson,
+                    "declaredFee" to "20",
+                    "assetId" to "SAFETH"
+                )
+            )
+        )
+        assertTrue(contractRes.success)
+        assertTrue(contractRes.returnData.contains("LABRADOR_RANGE_PROOF_VERIFIED"))
+    }
 }
+
+
+

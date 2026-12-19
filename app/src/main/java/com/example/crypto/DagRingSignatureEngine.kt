@@ -36,9 +36,9 @@ object DagRingSignatureEngine {
     const val MASK_BOUND = 32767
     const val RESPONSE_NORM_BOUND = MASK_BOUND - CHALLENGE_WEIGHT // 32739 (fits signed Short)
 
-    // P0-2 / P0-3 hardened ring and pool thresholds
     const val DEFAULT_MIN_RING_SIZE = 16
     const val TARGET_RING_SIZE = 32
+    const val MAX_DYNAMIC_RING_SIZE = 128
     const val MIN_SPEND_POOL_THRESHOLD = 2_000
     const val MIN_DISTINCT_ROUNDS = 4
     const val MIN_OLDER_RATIO = 0.5
@@ -48,6 +48,21 @@ object DagRingSignatureEngine {
     const val GAMMA_VALIDATION_STATUS = "INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA"
     const val GAMMA_SHAPE = 19.28
     const val GAMMA_RATE = 1.61
+
+    /**
+     * Item 2: Scales target ring size dynamically with pool depth so per-spend anonymity >= Monero's
+     * as the eligible ledger spend pool grows.
+     * Monero is fixed at 16. DTRA starts at 16 (min), scales to 32 at threshold (2,000),
+     * and expands to 48, 64, up to 128 as the pool deepens.
+     */
+    fun dynamicTargetRingSize(poolDepth: Int): Int {
+        if (poolDepth < 2_000) return 16
+        if (poolDepth < 4_000) return 32
+        if (poolDepth < 8_000) return 48
+        if (poolDepth < 16_000) return 64
+        if (poolDepth < 32_000) return 96
+        return 128
+    }
 
     private val secureRandom = SecureRandom()
     private val json = Json {
@@ -143,6 +158,9 @@ object DagRingSignatureEngine {
         val ringType: RingType = RingType.ATTESTATION,
         val canonicalNullifierVerified: Boolean = false,
         val hashFallbackVerified: Boolean = false,
+        val isHashRingPrimaryVerified: Boolean = false,
+        val isLatticeProofVerified: Boolean = false,
+        val primaryArchitecture: String = "HASH_RING_PRIMARY_SHA3 (NIST FIPS 202) + ML-LSAG_V2 (NIST PQC)",
         val poolThresholdMet: Boolean = false
     )
 
@@ -217,7 +235,8 @@ object DagRingSignatureEngine {
         signerOutput: DagRingMember,
         ledgerOutputs: List<DagRingMember>,
         ledgerStateRootSha3: String,
-        targetRingSize: Int = DEFAULT_MIN_RING_SIZE
+        targetRingSize: Int = DEFAULT_MIN_RING_SIZE,
+        isUnifiedPool: Boolean = false
     ): Result<List<DagRingMember>> {
         val asset = signerOutput.assetId.trim().uppercase()
         val bucket = signerOutput.denominationBucket
@@ -228,23 +247,25 @@ object DagRingSignatureEngine {
                     !cand.isLocalOwned &&
                     cand.publicKeyBase64 != signerOutput.publicKeyBase64 &&
                     cand.assetId.equals(asset, ignoreCase = true) &&
-                    cand.denominationBucket == bucket
+                    (isUnifiedPool || cand.denominationBucket == bucket)
             }
             .distinctBy { it.publicKeyBase64 }
             .sortedBy { "${it.sourceRound.toString().padStart(12, '0')}|${it.publicKeyBase64}" }
 
         val needed = (targetRingSize - 1).coerceAtLeast(1)
         if (eligible.size < needed) {
+            val scopeNote = if (isUnifiedPool) "unified pool" else "bucket=$bucket"
             return Result.failure(
                 IllegalStateException(
-                    "Insufficient eligible ledger outputs for SPEND ring ($asset bucket=$bucket): have ${eligible.size}, need $needed."
+                    "Insufficient eligible ledger outputs for SPEND ring ($asset $scopeNote): have ${eligible.size}, need $needed."
                 )
             )
         }
 
         // Deterministic gamma/age-matched sampling seeded solely by committed ledger state
+        val poolTag = if (isUnifiedPool) "UNIFIED" else "BUCKET_$bucket"
         val seedHex = QuantumCryptoEngine.sha3_256Hex(
-            "DTRA-GAMMA-SAMPLER-V1|$ledgerStateRootSha3|$asset|$bucket|$targetRingSize"
+            "DTRA-GAMMA-SAMPLER-V1|$ledgerStateRootSha3|$asset|$poolTag|$targetRingSize"
         )
         val sampled = mutableListOf<DagRingMember>()
         val usedIndices = mutableSetOf<Int>()
@@ -293,12 +314,14 @@ object DagRingSignatureEngine {
     /**
      * Verifies a SPEND ring satisfies homogeneity, unspent status, non-local decoys,
      * minimum ring size, distinct consensus rounds, and older-than-input ratio.
+     * When [isUnifiedPool] is true (LaBRADOR range proofs enabled), coins only need to match [assetId].
      */
     fun replayVerifySpendRing(
         ringMembers: List<DagRingMember>,
         assetId: String,
         denominationBucket: Long,
-        minRingSize: Int = DEFAULT_MIN_RING_SIZE
+        minRingSize: Int = DEFAULT_MIN_RING_SIZE,
+        isUnifiedPool: Boolean = false
     ): Pair<Boolean, String?> {
         if (ringMembers.size < minRingSize) {
             return false to "SPEND ring too small (${ringMembers.size} < $minRingSize)."
@@ -312,8 +335,11 @@ object DagRingSignatureEngine {
         if (ringMembers.any { it.isSpent }) {
             return false to "SPEND ring contains an already-spent output."
         }
-        if (ringMembers.any { !it.assetId.equals(assetId, ignoreCase = true) || it.denominationBucket != denominationBucket }) {
+        if (!isUnifiedPool && ringMembers.any { !it.assetId.equals(assetId, ignoreCase = true) || it.denominationBucket != denominationBucket }) {
             return false to "SPEND ring violates asset/denomination bucket homogeneity."
+        }
+        if (isUnifiedPool && ringMembers.any { !it.assetId.equals(assetId, ignoreCase = true) }) {
+            return false to "SPEND ring violates unified asset homogeneity."
         }
         val distinctRounds = ringMembers.map { it.sourceRound }.distinct().size
         if (distinctRounds < MIN_DISTINCT_ROUNDS) {
@@ -806,13 +832,15 @@ object DagRingSignatureEngine {
                 livePeerCount = proof.livePeerRingCount,
                 validatorCoverCount = proof.validatorCoverRingCount,
                 failureReason = when {
-                    !closed -> "AOS DAG ring signature equation failed to close."
-                    !fallbackOk -> "Hybrid SHA3-256 hash-ring fallback binding mismatch."
+                    !fallbackOk -> "Primary SHA3-256 hash-ring binding mismatch."
+                    !closed -> "AOS DAG ring lattice equation failed to close."
                     else -> null
                 },
                 ringType = proof.ringType,
                 canonicalNullifierVerified = canonicalOk,
                 hashFallbackVerified = fallbackOk,
+                isHashRingPrimaryVerified = fallbackOk,
+                isLatticeProofVerified = closed,
                 poolThresholdMet = proof.poolThresholdMet
             )
         } catch (e: Exception) {

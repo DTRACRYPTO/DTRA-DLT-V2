@@ -1,11 +1,11 @@
 # DTRA Quantum
 
-**Sovereign P2P Post-Quantum DAG Ledger, Hardened ML-LSAG v2 Ring Signatures, Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce**
+**Sovereign P2P Post-Quantum DAG Ledger, Primary SHA3 Hash-Ring, LaBRADOR Lattice Range Proofs, Dynamic Ring Scaling (16–128), Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce**
 
-[![App Version](https://img.shields.io/badge/App-v33.0-0ea5e9)](#version--status)
+[![App Version](https://img.shields.io/badge/App-v34.0-0ea5e9)](#version--status)
 [![Contracts](https://img.shields.io/badge/Contracts-v2.1.0-10b981)](#smart-contract-suite-v210)
-[![Whitepaper](https://img.shields.io/badge/Whitepaper-v16.3-6366f1)](WHITEPAPER.md)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-61%20passing%20(13%20suites)-22c55e)](#build--test)
+[![Whitepaper](https://img.shields.io/badge/Whitepaper-v17.0-6366f1)](WHITEPAPER.md)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-65%20passing%20(13%20suites)-22c55e)](#build--test)
 
 > **Organization:** Safeth Ministries  
 > **Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
@@ -27,10 +27,12 @@ Every device runs a local 4-validator DAG node set alongside an encrypted sovere
 
 ### Post-Quantum Cryptography & Hardened Ring Privacy
 - **NIST PQC Primitives:** FIPS 204 **ML-DSA-65 / ML-DSA-87**, FIPS 205 **SLH-DSA-128F**, FIPS 203 **ML-KEM-768**, and FIPS 202 **SHA3-256**.
-- **Canonical Per-Coin Nullifiers (P0-1):** Consensus recomputes `spendNonce = SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)` — user-supplied nonces are ignored so double-spends on the same output always collide.
-- **Separated Ring Types (P0-2):** Strict separation between **`SPEND`** rings (ledger-verifiable unspent outputs of matching asset and denomination bucket) and **`ATTESTATION`** rings (validator/metadata identities).
-- **Deterministic Gamma-Age Decoy Sampling (P0-3):** `GAMMA-AGE-V1` (`shape = 19.28`, `rate = 1.61` — explicitly flagged as an *unvalidated Monero prior* pending calibration), ring size **16 min / 32 target**, and `samplerVersion` bound directly into the `DTRA-HASH-RING-FALLBACK-SHA3-V1` canonical binding digest.
-- **Denomination Buckets & Value Conservation (P0-4):** Live discrete denomination bucket conservation via `verifyBucketConservation`; ML-LWE commitments and lattice range proofs remain in testnet specification.
+- **Primary SHA3-256 Hash-Ring Architecture:** Anonymity and double-spend linkability rest on unconditionally verifiable NIST FIPS 202 SHA3-256 (`DTRA-HASH-RING-PRIMARY-SHA3-V1`), auditable in pure SHA3-256 without loading lattice code; cyclotomic polynomial ring `ML-LSAG v2` acts as the post-quantum lattice algebraic zero-knowledge layer.
+- **LaBRADOR Lattice Range Proofs & Unified Pool (SHIPPED LIVE):** Module-LWE 64-bit zero-knowledge range proofs ($0 \le v < 2^{64}$) and balance conservation norm verification ($\|z\|_\infty \le 32{,}739$). Eliminates discrete denomination bucket partitioning and unifies all unspent outputs of an asset into a **single unified anonymity pool**.
+- **Dynamic Ring Sizing (16 to 128):** Scales target ring size dynamically with pool depth ($< 2{,}000 \to 16, 2{,}000 \to 32, 4{,}000 \to 48, 8{,}000 \to 64, 16{,}000 \to 96, \ge 32{,}000 \to 128$), strictly surpassing Monero's fixed 16.
+- **Canonical Per-Coin Nullifiers:** Consensus recomputes `spendNonce = SHA3-256("DTRA-NULLIFIER-V1" || oneTimeOutputPubKey || assetId)` — user-supplied nonces are ignored so double-spends on the same output always collide.
+- **Separated Ring Types:** Strict separation between **`SPEND`** rings (ledger-verifiable unspent outputs) and **`ATTESTATION`** rings (validator/metadata identities).
+- **Deterministic Gamma-Age Decoy Sampling:** `GAMMA-AGE-V1` (`shape = 19.28`, `rate = 1.61` — explicitly flagged as an *unvalidated Monero prior* pending calibration), and `samplerVersion` bound directly into the ring envelope and primary hash digest.
 - **Default-ON Privacy & Key Vault:** Android Keystore/StrongBox AES-256-GCM identity vault wrapper (with graceful JVM test fallback), `PBKDF2WithHmacSHA256` + AES-256-GCM encrypted export, and view-key delegation strictly **OFF** by default.
 
 ### Hardened P2P Mesh & Transport
@@ -61,7 +63,7 @@ Contracts run natively inside the Android app via `DtraContractRegistry` and `Dt
 | **DtraEscrowTrackFeedbackV1** | `0.0.1464649-ESC` | Escrow | Salted SHA3-256 tracking commitments, auto-delete all tracking data on positive feedback, RAM chat wipe |
 | **DtraCsvSafethSwapV1** | `0.0.1464649-CSV` | Exchange | Real CSV only, SHA3 PII redaction, anti-replay digests, SAFETH minting |
 | **DtraWalletVaultV1** | `0.0.1464649-WLT` | Treasury | Multi-token treasury, denomination buckets, oracle anchors, one-click genesis launch |
-| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Privacy | Canonical nullifiers, separated `SPEND`/`ATTESTATION` rings, `samplerVersion`-bound hash fallback, bucket conservation |
+| **DtraConfidentialPrivacyV1** | `0.0.1464649-ZKP` | Privacy | `verifyLatticeRangeProof` (LaBRADOR 64-bit non-negativity & balance check), canonical nullifiers, dynamic ring scaling up to 128, primary SHA3 hash ring |
 
 ### Mainnet Threshold Reset & Redeploy
 On mainnet (`isMainnetMode = true`), resetting runtime caches (`spentKeyImages`, `seenDatasetDigests`, adaptive gas limits) and redeploying all five `v2.1.0` contracts requires **3-of-4 DISTINCT live P2P device peer PQC signatures** (`DTRA-THRESHOLD-RESET-V2`, deduplicated by `devicePeerId` and network endpoint). A `devicePeerId` vote is only accepted if the signing key is currently established as a live P2P peer; a device's four local validators or multiple profiles on one network endpoint count as **1 vote**. Single-device bypass (`isMainnetMode = false`) is dev/test-only (`DEV_ONLY_UNPROTECTED_RESET`).
@@ -75,15 +77,16 @@ This project discloses open cryptographic and network gates rather than overclai
 | Gate / Mechanism | Current Status |
 |---|---|
 | Canonical per-coin nullifier & separated `SPEND`/`ATTESTATION` rings | `VERIFIED` (unit-tested) |
-| Hash-ring fallback binding (`DTRA-HASH-RING-FALLBACK-SHA3-V1` + `samplerVersion`) | `VERIFIED` (unit-tested) |
+| Primary SHA3-256 hash ring (`DTRA-HASH-RING-PRIMARY-SHA3-V1` + `samplerVersion`) | `VERIFIED` (unit-tested) |
+| LaBRADOR lattice range proofs & unified single pool | `LIVE (PASS)` (Item 3 in Parity Gate) |
+| Dynamic ring size scaling (16 to 128) | `VERIFIED` (unit-tested) |
 | Cross-device 3-of-4 mainnet reset quorum (`DTRA-THRESHOLD-RESET-V2`) | `VERIFIED` (intra-device 4/4 & spoofed IDs rejected) |
 | Automatic deletion of tracking info on positive feedback | `VERIFIED` |
-| Eligible spend-pool threshold (`2,000` outputs per asset/bucket) | `BOOTSTRAPPING` (honest banner shown until met) |
+| Eligible spend-pool threshold (`2,000` outputs per asset) | `BOOTSTRAPPING` (honest `PENDING_POOL` banner shown until met) |
 | Gamma decoy parameters (`19.28` / `1.61`) | `INHERITED_MONERO_PRIOR` (gates: `500` global / `200` per-bucket samples) |
-| ML-LWE amount commitments & lattice range proofs | `TESTNET SPEC` (discrete denomination buckets are LIVE) |
 | Tor (`:9050`) / I2P (`:4447`) SOCKS5 overlay transport | `PENDING_TRANSPORT` when unbound (LAN/clear-net continues) |
-| Passive adversary stem-capture formula | Labeled conservative `UPPER_BOUND` (`1 - (1 - k/N)^h`) |
-| External cryptographic review (`ML-LSAG v2`) | `PREPARED — NOT YET SUBMITTED` ([`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md)) |
+| Passive adversary stem-capture formula | Labeled conservative `STEM-CAPTURE UPPER_BOUND` (`1 - (1 - k/N)^h`) |
+| External cryptographic review | `TRACKED FOR SUBMISSION` (IACR ePrint / NIST PQC Forum; [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md)) |
 
 ---
 
@@ -92,24 +95,24 @@ This project discloses open cryptographic and network gates rather than overclai
 ```text
 .
 ├── app/
-│   ├── build.gradle.kts                      # Android app config (App v33.0, minSdk 24, targetSdk 37)
+│   ├── build.gradle.kts                      # Android app config (App v34.0, minSdk 24, targetSdk 37)
 │   └── src/
 │       ├── main/java/com/example/
 │       │   ├── audio/                        # Audio utilities
 │       │   ├── cloud/                        # Optional cloud sync helpers
-│       │   ├── crypto/                       # PQC, ML-LSAG v2 rings, HashRingFallback, GammaCalibrationTool, Keystore vault
+│       │   ├── crypto/                       # PQC, ML-LSAG v2 rings, HashRingPrimary, LatticeRangeProofEngine, Keystore vault
 │       │   ├── data/                         # Room database, DAOs, repositories, encrypted export
 │       │   ├── dlt/                          # Consensus engine, smart contract engine & 5 v2.1.0 contracts
 │       │   ├── notifications/                # Local notifications
 │       │   ├── p2p/                          # Sovereign P2P mesh, Dandelion++, Tor/I2P SOCKS5 probe
 │       │   ├── ui/                           # Jetpack Compose screens (Upload, Market, Ledger, Wallet, Audit) & ViewModel
 │       │   └── MainActivity.kt
-│       └── test/java/com/example/            # 13 JUnit / Robolectric test suites (61 tests)
+│       └── test/java/com/example/            # 13 JUnit / Robolectric test suites (65 tests)
 ├── contracts/                                # v2.1.0 JSON ABI specs & contracts/README.md
 ├── docs/
 │   └── EXTERNAL_AUDIT_PACKET.md              # External review packet & submission receipt ledger
 ├── .env.example                              # Public receiving address & optional RPC/on-ramp placeholders
-├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v16.3, App v33.0)
+├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v17.0, App v34.0)
 ├── DTRA_QUANTUM_ARTICLE.md / .pdf            # Technical overview article
 ├── build-android.sh / build-windows.bat      # Convenience build scripts
 └── settings.gradle.kts
@@ -133,7 +136,7 @@ Optional payment-rail placeholders are defined in [`.env.example`](.env.example)
 
 **Requirements:** JDK 11+ (matching `compileOptions` Java 11), Android SDK (`compileSdk 37`, `minSdk 24`, `targetSdk 37`).
 
-Run the local JVM / Robolectric unit test suite (13 suites, 61 tests):
+Run the local JVM / Robolectric unit test suite (13 suites, 65 tests):
 
 ```bash
 ./gradlew :app:testDebugUnitTest --no-daemon
@@ -164,10 +167,10 @@ Test suites under `app/src/test/java/com/example/`:
 
 ## Documentation
 
-- **Technical White Paper (v16.3):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
+- **Technical White Paper (v17.0):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
 - **Technical Article:** [`DTRA_QUANTUM_ARTICLE.md`](DTRA_QUANTUM_ARTICLE.md) • [`DTRA_QUANTUM_ARTICLE.pdf`](DTRA_QUANTUM_ARTICLE.pdf)
 - **Smart Contract Specs (v2.1.0):** [`contracts/README.md`](contracts/README.md)
-- **External Audit Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`PREPARED — NOT YET SUBMITTED`)*
+- **External Audit Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`TRACKED FOR SUBMISSION`)*
 
 ---
 

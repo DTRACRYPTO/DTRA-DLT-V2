@@ -1049,9 +1049,10 @@ private fun DagRingVerificationCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val dynamicTarget = com.example.crypto.DagRingSignatureEngine.dynamicTargetRingSize(eligiblePoolCount)
                 ParityMetricRow(
-                    label = "Ring Min / Target (Gamma Age-Matched)",
-                    value = "${com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE} min / ${com.example.crypto.DagRingSignatureEngine.TARGET_RING_SIZE} target (${com.example.crypto.DagRingSignatureEngine.GAMMA_SAMPLER_VERSION} • ${com.example.crypto.DagRingSignatureEngine.GAMMA_VALIDATION_STATUS})"
+                    label = "Ring Min / Scaled Target (Pool-Depth Scaling)",
+                    value = "${com.example.crypto.DagRingSignatureEngine.DEFAULT_MIN_RING_SIZE} min / $dynamicTarget scaled target (max ${com.example.crypto.DagRingSignatureEngine.MAX_DYNAMIC_RING_SIZE}) • Primary: SHA3-256 + ML-LSAG (${com.example.crypto.DagRingSignatureEngine.GAMMA_SAMPLER_VERSION})"
                 )
                 ParityMetricRow(
                     label = "Eligible Spend Pool Outputs",

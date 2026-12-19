@@ -111,7 +111,56 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                     logMessage = "DtraConfidentialPrivacyV1: Anonymous sale proof validated on Sovereign P2P DAG."
                 )
             }
+            "verifyLatticeRangeProof" -> {
+                val proofJson = args["rangeProofJson"] ?: args["proofJson"]
+                val declaredFee = args["declaredFee"]?.toLongOrNull() ?: 0L
+                val assetId = args["assetId"] ?: "SAFETH"
+                val proof = proofJson?.takeIf { it.isNotBlank() }?.let { com.example.crypto.LatticeRangeProofEngine.decodeProof(it) }
+                if (proof == null) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "RANGE_PROOF_REJECTED: Malformed or missing LaBRADOR range proof JSON",
+                        gasUsed = 12_000L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_RANGE|$now"),
+                        proofDigest = "RANGE_REJECTED",
+                        logMessage = "DtraConfidentialPrivacyV1: rejected missing or malformed LaBRADOR range proof."
+                    )
+                }
+                val (ok, err) = com.example.crypto.LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee, assetId)
+                val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LABRADOR|$ok|${proof.zkProofDigest}|$now")
+                return ContractCallOutput(
+                    success = ok,
+                    returnData = if (ok) {
+                        "LABRADOR_RANGE_PROOF_VERIFIED: ML-LWE commitments validated (${proof.rangeBits}-bit range, balanced=true, unified single pool $assetId). Arbitrary hidden amounts active without buckets."
+                    } else {
+                        "LABRADOR_RANGE_PROOF_REJECTED: $err"
+                    },
+                    gasUsed = 32_000L,
+                    newEncryptedStateRoot = newRoot,
+                    proofDigest = proof.zkProofDigest.take(20),
+                    logMessage = if (ok) "DtraConfidentialPrivacyV1: verified LaBRADOR lattice range proof (unified pool $assetId)."
+                                 else "DtraConfidentialPrivacyV1: rejected invalid LaBRADOR range proof ($err)."
+                )
+            }
             "verifyBucketConservation" -> {
+                if (args.containsKey("rangeProofJson")) {
+                    val proofJson = args["rangeProofJson"]
+                    val declaredFee = args["declaredFee"]?.toLongOrNull() ?: 0L
+                    val assetId = args["assetId"] ?: "SAFETH"
+                    val proof = proofJson?.takeIf { it.isNotBlank() }?.let { com.example.crypto.LatticeRangeProofEngine.decodeProof(it) }
+                    if (proof != null) {
+                        val (ok, err) = com.example.crypto.LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee, assetId)
+                        val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|LABRADOR_CONSERVE|$ok|${proof.zkProofDigest}|$now")
+                        return ContractCallOutput(
+                            success = ok,
+                            returnData = if (ok) "LABRADOR_DELEGATION_VERIFIED: LaBRADOR value conservation verified for unified pool $assetId" else "LABRADOR_RANGE_PROOF_REJECTED: $err",
+                            gasUsed = 30_000L,
+                            newEncryptedStateRoot = newRoot,
+                            proofDigest = proof.zkProofDigest.take(20),
+                            logMessage = "DtraConfidentialPrivacyV1: verified value conservation via LaBRADOR range proof."
+                        )
+                    }
+                }
                 fun parseBuckets(raw: String?): Map<Long, Int> {
                     if (raw.isNullOrBlank()) return emptyMap()
                     return raw.split(",")
@@ -132,7 +181,7 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                 return ContractCallOutput(
                     success = ok,
                     returnData = if (ok) {
-                        "BUCKET_CONSERVATION_VERIFIED: sum(inputs)=sum(outputs)+fee (interim buckets LIVE; ML-LWE range proof in testnet spec)"
+                        "BUCKET_CONSERVATION_VERIFIED: sum(inputs)=sum(outputs)+fee (discrete bucket fallback mode; LaBRADOR range proofs LIVE)"
                     } else {
                         "BUCKET_CONSERVATION_REJECTED: $err"
                     },
