@@ -42,6 +42,7 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 bouncycastle = "1.80"
 kotlinxSerializationJson = "1.8.0"
+zxingCore = "3.5.3"
 
 
 [libraries]
@@ -99,6 +100,7 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 
 
 [plugins]

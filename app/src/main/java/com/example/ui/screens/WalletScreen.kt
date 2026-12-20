@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -71,7 +72,10 @@ import com.example.dlt.formatSafeth
 import com.example.ui.DltUiState
 import com.example.ui.components.AdminTreasuryControlCard
 import com.example.ui.components.BuyTokensCard
+import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
+import com.example.ui.components.QrScanMode
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TokenomicsLaunchCard
 import com.example.ui.components.formatTimestamp
@@ -103,6 +107,7 @@ fun WalletScreen(
     val context = LocalContext.current
     var selectedToken by remember { mutableStateOf("SAFETH Cash") }
     var recipient by remember { mutableStateOf("") }
+    var showRecipientQrScanner by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf(if (uiState.isTokenAdmin) "1000" else "0.050") }
     var memo by remember { mutableStateOf("Instant DLT transfer") }
     val isZeroKnowledgePrivate = uiState.isPrivacyDefaultOn
@@ -154,31 +159,18 @@ fun WalletScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "Main Receiving Address (Permanent)",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = uiState.walletAddress.ifBlank { "Syncing permanent address..." },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = EmeraldVerified,
-                                    maxLines = 2,
-                                    modifier = Modifier.testTag("receiving_wallet_address")
-                                )
-                                Text(
-                                    text = "Always stays the same — share this address to receive tokens",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusPill(
                                     text = if (uiState.isTokenAdmin) {
                                         "NODE #${uiState.myNodeNumber} • ADMIN"
@@ -188,6 +180,37 @@ fun WalletScreen(
                                     containerColor = if (uiState.isTokenAdmin) EmeraldContainer else AmberContainer,
                                     contentColor = if (uiState.isTokenAdmin) EmeraldVerified else AmberWarning
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (uiState.walletAddress.isNotBlank()) {
+                                    ExpandableTinyQrCode(
+                                        value = uiState.walletAddress,
+                                        dialogTitle = "Main Receiving Address",
+                                        dialogSubtitle = "Permanent DTRA-PQ address • Tap outside to close",
+                                        thumbnailSize = 54.dp,
+                                        accentColor = EmeraldVerified,
+                                        testTag = "receiving_wallet_tiny_qr",
+                                        expandDialogTestTag = "receiving_wallet_expanded_qr_dialog"
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = uiState.walletAddress.ifBlank { "Syncing permanent address..." },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = EmeraldVerified,
+                                        maxLines = 2,
+                                        modifier = Modifier.testTag("receiving_wallet_address")
+                                    )
+                                    Text(
+                                        text = "Tap QR to expand • Always stays the same to receive tokens",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         val permanentAddr = uiState.walletAddress
@@ -477,6 +500,17 @@ fun WalletScreen(
                                             )
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (peer.walletAddress.isNotBlank()) {
+                                                ExpandableTinyQrCode(
+                                                    value = peer.walletAddress,
+                                                    dialogTitle = "Node #${uiState.nodeNumberFor(peer.userId)} • ${peer.displayName}",
+                                                    dialogSubtitle = "Peer permanent DTRA-PQ address",
+                                                    thumbnailSize = 48.dp,
+                                                    accentColor = QuantumTeal,
+                                                    testTag = "peer_tiny_qr_${peer.userId.take(8)}",
+                                                    expandDialogTestTag = "peer_expanded_qr_${peer.userId.take(8)}"
+                                                )
+                                            }
                                             IconButton(
                                                 onClick = {
                                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -752,6 +786,16 @@ fun WalletScreen(
                                     .testTag("wallet_recipient_input")
                             )
                             IconButton(
+                                onClick = { showRecipientQrScanner = true },
+                                modifier = Modifier.testTag("wallet_scan_recipient_qr_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCodeScanner,
+                                    contentDescription = "Scan Recipient QR Code",
+                                    tint = EmeraldVerified
+                                )
+                            }
+                            IconButton(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
@@ -941,6 +985,19 @@ fun WalletScreen(
                 }
             }
         }
+    }
+
+    if (showRecipientQrScanner) {
+        QrScannerDialog(
+            mode = QrScanMode.DTRA_ADDRESS,
+            onResult = { scannedAddress ->
+                recipient = scannedAddress
+                showRecipientQrScanner = false
+                Toast.makeText(context, "Recipient address scanned!", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showRecipientQrScanner = false },
+            testTag = "wallet_qr_scanner_dialog"
+        )
     }
 }
 

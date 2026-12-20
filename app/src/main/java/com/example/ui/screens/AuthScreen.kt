@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.ui.DltUiState
+import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.EmeraldContainer
@@ -174,14 +175,65 @@ fun IdentityVaultScreen(
                             )
                         }
 
-                        MonospaceFieldRow("Permanent Wallet", uiState.walletAddress)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (uiState.walletAddress.isNotBlank()) {
+                                ExpandableTinyQrCode(
+                                    value = uiState.walletAddress,
+                                    dialogTitle = "Permanent Wallet Address",
+                                    dialogSubtitle = "Tap Copy or scan with another device",
+                                    thumbnailSize = 50.dp,
+                                    accentColor = EmeraldVerified,
+                                    testTag = "vault_wallet_tiny_qr",
+                                    expandDialogTestTag = "vault_wallet_expanded_qr_dialog"
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Permanent Wallet (tap QR to expand)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = uiState.walletAddress.ifBlank { "-" },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmeraldVerified,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (uiState.walletAddress.isNotBlank()) {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Permanent Wallet", uiState.walletAddress))
+                                        Toast.makeText(context, "Copied permanent wallet address!", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.testTag("copy_vault_wallet_address_button")
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Permanent Wallet Address", tint = EmeraldVerified)
+                            }
+                        }
                         MonospaceFieldRow("PGP Approval Key", uiState.userPgpKey?.keyId ?: "-")
                         if (uiState.localP2pInviteUri.isNotBlank()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                ExpandableTinyQrCode(
+                                    value = uiState.localP2pInviteUri,
+                                    dialogTitle = "P2P Peer Invite URI",
+                                    dialogSubtitle = "Scan from Nodes screen to pair over P2P",
+                                    thumbnailSize = 48.dp,
+                                    accentColor = QuantumTeal,
+                                    testTag = "vault_invite_tiny_qr",
+                                    expandDialogTestTag = "vault_invite_expanded_qr_dialog"
+                                )
                                 Text(
                                     text = "Invite: ${uiState.localP2pInviteUri.take(38)}...",
                                     style = MaterialTheme.typography.labelSmall,

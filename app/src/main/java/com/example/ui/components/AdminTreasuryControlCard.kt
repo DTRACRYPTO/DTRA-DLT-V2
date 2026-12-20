@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
@@ -95,6 +96,7 @@ fun AdminTreasuryControlCard(
     val launchedTokenCount = tokenStates.size - unlaunchedCount
     var selectedSymbol by remember { mutableStateOf(DtraTokenRegistry.SAFETH_TOKEN.symbol) }
     var recipientAddress by remember { mutableStateOf("") }
+    var showScanQr by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf("1000") }
     var paymentRef by remember { mutableStateOf("CashApp \$Safeth") }
     var memo by remember { mutableStateOf("Buyer token order fulfillment") }
@@ -411,6 +413,16 @@ fun AdminTreasuryControlCard(
                         .testTag("admin_send_recipient_input")
                 )
                 IconButton(
+                    onClick = { showScanQr = true },
+                    modifier = Modifier.testTag("admin_send_scan_qr_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCodeScanner,
+                        contentDescription = "Scan Buyer DTRA Address QR",
+                        tint = EmeraldVerified
+                    )
+                }
+                IconButton(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
@@ -603,5 +615,18 @@ fun AdminTreasuryControlCard(
                 }
             }
         }
+    }
+
+    if (showScanQr) {
+        QrScannerDialog(
+            mode = QrScanMode.DTRA_ADDRESS,
+            onResult = { scannedAddress ->
+                recipientAddress = scannedAddress
+                showScanQr = false
+                Toast.makeText(context, "Buyer address scanned!", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showScanQr = false },
+            testTag = "admin_qr_scanner_dialog"
+        )
     }
 }

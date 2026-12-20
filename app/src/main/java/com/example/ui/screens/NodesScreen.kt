@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VpnKey
@@ -50,7 +51,10 @@ import com.example.dlt.DltConsensusEngine
 import com.example.dlt.KemHandshakeResult
 import com.example.dlt.ValidatorNode
 import com.example.ui.DltUiState
+import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
+import com.example.ui.components.QrScanMode
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.QuantumStatusBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AmberContainer
@@ -73,6 +77,7 @@ fun NodesScreen(
 ) {
     val context = LocalContext.current
     var peerDialInput by remember { mutableStateOf("") }
+    var showPeerQrScanner by remember { mutableStateOf(false) }
     val onlineNodes = uiState.validators.filter { it.isOnline }
     val localOnlineCount = uiState.validators.count { it.isLocalDeviceNode && it.isOnline }
     val quorumMet = localOnlineCount >= DltConsensusEngine.BFT_MIN_QUORUM
@@ -150,31 +155,62 @@ fun NodesScreen(
                         )
 
                         if (uiState.localP2pInviteUri.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("DTRA P2P Invite", uiState.localP2pInviteUri))
-                                    Toast.makeText(context, "Copied dtra-peer:// invite URI!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("copy_p2p_invite_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copy My dtra-peer:// Invite")
+                                ExpandableTinyQrCode(
+                                    value = uiState.localP2pInviteUri,
+                                    dialogTitle = "My P2P Invite QR",
+                                    dialogSubtitle = "Scan from another device's Nodes tab to pair",
+                                    thumbnailSize = 48.dp,
+                                    accentColor = QuantumTeal,
+                                    testTag = "nodes_invite_tiny_qr",
+                                    expandDialogTestTag = "nodes_invite_expanded_qr_dialog"
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA P2P Invite", uiState.localP2pInviteUri))
+                                        Toast.makeText(context, "Copied dtra-peer:// invite URI!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("copy_p2p_invite_button")
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copy My dtra-peer:// Invite")
+                                }
                             }
                         }
 
-                        OutlinedTextField(
-                            value = peerDialInput,
-                            onValueChange = { peerDialInput = it },
-                            label = { Text("Connect Peer (dtra-peer://... or IP:port)") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("p2p_peer_dial_input")
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = peerDialInput,
+                                onValueChange = { peerDialInput = it },
+                                label = { Text("Connect Peer (dtra-peer://... or IP:port)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("p2p_peer_dial_input")
+                            )
+                            IconButton(
+                                onClick = { showPeerQrScanner = true },
+                                modifier = Modifier.testTag("p2p_scan_peer_qr_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCodeScanner,
+                                    contentDescription = "Scan Peer Invite QR",
+                                    tint = EmeraldVerified
+                                )
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -286,6 +322,19 @@ fun NodesScreen(
                 )
             }
         }
+    }
+
+    if (showPeerQrScanner) {
+        QrScannerDialog(
+            mode = QrScanMode.PEER_INVITE,
+            onResult = { scannedInvite ->
+                peerDialInput = scannedInvite
+                showPeerQrScanner = false
+                Toast.makeText(context, "Peer invite QR scanned!", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showPeerQrScanner = false },
+            testTag = "nodes_qr_scanner_dialog"
+        )
     }
 }
 

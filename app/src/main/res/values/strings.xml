@@ -23,4 +23,19 @@
     <string name="buy_refresh_rates_cd">Refresh live crypto exchange rates</string>
     <string name="buy_step_select_token">1. Choose Token</string>
     <string name="buy_step_select_rail">2. Choose Payment Method</string>
+    <string name="qr_expand_cd">Tap to expand QR code</string>
+    <string name="qr_scan_cd">Scan QR code with camera</string>
+    <string name="qr_copy_value">Copy Value</string>
+    <string name="qr_close">Close</string>
+    <string name="qr_scanner_title_address">Scan DTRA Address QR</string>
+    <string name="qr_scanner_title_peer">Scan Peer Invite QR</string>
+    <string name="qr_scanner_hint_address">Point camera at a permanent or rotating dtra-pq1 QR code</string>
+    <string name="qr_scanner_hint_peer">Point camera at a dtra-peer:// invite or IP:port QR code</string>
+    <string name="qr_camera_permission_title">Camera Access Needed</string>
+    <string name="qr_camera_permission_body">Camera permission is used only on-device to scan QR codes offline. No images are stored or uploaded.</string>
+    <string name="qr_camera_grant_button">Allow Camera</string>
+    <string name="qr_camera_settings_button">Open Settings</string>
+    <string name="qr_toggle_torch_cd">Toggle flashlight</string>
+    <string name="qr_invalid_address">QR detected, but it does not contain a valid dtra-pq1 address.</string>
+    <string name="qr_invalid_peer">QR detected, but it does not contain a valid dtra-peer:// link or IP:port.</string>
 </resources>
