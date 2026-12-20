@@ -8,12 +8,11 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -96,7 +95,9 @@ import androidx.navigation.compose.rememberNavController
 import com.example.notifications.DepositAlert
 import com.example.notifications.DepositNotificationHelper
 import com.example.ui.DltViewModel
+import com.example.ui.components.IncognitoInputScope
 import com.example.ui.components.MerkleProofDialog
+import com.example.ui.components.PrivacyLockGate
 import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
@@ -141,7 +142,7 @@ private data class NavDestinationItem(
     val testTag: String
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -240,6 +241,30 @@ fun DtraQuantumApp(
         }
     }
 
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDest = navBackStackEntry?.destination
+    val isMessagesScreen = currentDest?.hasRoute(MessagesRoute::class) == true
+    val needsSecureScreen = isMessagesScreen || uiState.activeProtectedNft != null || uiState.isAppLocked
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, needsSecureScreen) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    viewModel.sweepExpiredMessagesNow()
+                    viewModel.probeOrbotProxy(launchOrbotIfNeeded = false)
+                    com.example.ui.SecureWindowGuard.setScreenshotBlocked(context.findActivity(), needsSecureScreen)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    viewModel.onAppBackgrounded()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     uiState.activeMerkleVerification?.let { (record, proof) ->
         MerkleProofDialog(
             record = record,
@@ -257,23 +282,13 @@ fun DtraQuantumApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
-        val navBackStackEntry by navController.currentBackStackEntryAsState()
-        val currentDest = navBackStackEntry?.destination
-        val isMessagesScreen = currentDest?.hasRoute(MessagesRoute::class) == true
-        val needsSecureScreen = isMessagesScreen || uiState.activeProtectedNft != null
 
-        // Protect RAM-only private messages and protected NFT views against screenshots
+        // Protect RAM-only private messages and protected NFT views against screenshots & recents snapshots
         DisposableEffect(needsSecureScreen) {
             val activity = context.findActivity()
-            if (needsSecureScreen) {
-                activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            } else {
-                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+            com.example.ui.SecureWindowGuard.setScreenshotBlocked(activity, needsSecureScreen)
             onDispose {
-                if (isMessagesScreen && uiState.activeProtectedNft == null) {
-                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                }
+                com.example.ui.SecureWindowGuard.setScreenshotBlocked(activity, false)
             }
         }
 
@@ -377,89 +392,101 @@ fun DtraQuantumApp(
                         }
                     }
                 } else {
-                    NavHost(
-                        navController = navController,
-                        startDestination = UploadRoute,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        composable<UploadRoute> {
-                            UploadScreen(
-                                uiState = uiState,
-                                onSelectPlatform = viewModel::selectPlatform,
-                                onSelectSigner = viewModel::selectSignerNode,
-                                onImportCsvUri = { uri -> viewModel.importCsvFromUri(context, uri) },
-                                onSubmitPreview = viewModel::submitPreviewToMempool,
-                                onSealConsensusRound = viewModel::sealPendingRound
-                            )
-                        }
-                        composable<MarketRoute> {
-                            MarketEscrowScreen(
-                                uiState = uiState,
-                                onCaptureItemPhoto = viewModel::sealCapturedItemPhoto,
-                                onUploadItemPhoto = { uri -> viewModel.sealUploadedProductPhoto(context, uri) },
-                                onGenerateProductArt = viewModel::generateProductArtworkForListing,
-                                onCreateListing = viewModel::createMarketplaceListing,
-                                onRemoveListing = viewModel::removeMarketplaceListing,
-                                onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
-                                onUpdateTracking = viewModel::updateEscrowTrackingDelivered,
-                                onSubmitFeedback = viewModel::submitEscrowFeedback,
-                                onRefundEscrow = viewModel::refundEscrow,
-                                onRegeneratePgpKey = viewModel::rotatePgpAndRingKeys,
-                                onInspectNft = viewModel::inspectProtectedNftById
-                            )
-                        }
-                        composable<LedgerRoute> {
-                            LedgerScreen(
-                                uiState = uiState,
-                                onVerifyMerkleProof = viewModel::verifyRecordMerkleProof,
-                                onEncryptBuyerPackage = viewModel::encryptBuyerPackage,
-                                onMintProductNft = viewModel::mintProductNft,
-                                onTransferNft = viewModel::transferDatasetNft,
-                                onInspectNft = viewModel::inspectProtectedNft,
-                                onBuildExportJson = viewModel::buildExportSnapshotJson
-                            )
-                        }
-                        composable<WalletRoute> {
-                            WalletScreen(
-                                uiState = uiState,
-                                onTransferSafeth = viewModel::submitSafethTransfer,
-                                onRotateDtraAddress = viewModel::rotateRandomDtraAddress,
-                                onSetPrivacyDefaultOn = viewModel::setPrivacyDefaultOn,
-                                onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
-                                onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
-                                onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
-                                onLaunchTokensAndContracts = viewModel::launchAllTokensAndContracts,
-                                onLaunchNativeTokens = viewModel::launchNativeTokens,
-                                onDeployAllContracts = viewModel::launchAllSmartContracts,
-                                onResetAndRedeployContracts = viewModel::resetAndRedeploySmartContracts,
-                                onMintSafethCash = viewModel::mintAdditionalSafethCash,
-                                onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet,
-                                onOpenIdentityVault = {
-                                    navController.navigate(IdentityVaultRoute) {
-                                        launchSingleTop = true
+                    IncognitoInputScope {
+                        NavHost(
+                            navController = navController,
+                            startDestination = UploadRoute,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            composable<UploadRoute> {
+                                UploadScreen(
+                                    uiState = uiState,
+                                    onSelectPlatform = viewModel::selectPlatform,
+                                    onSelectSigner = viewModel::selectSignerNode,
+                                    onImportCsvUri = { uri -> viewModel.importCsvFromUri(context, uri) },
+                                    onSubmitPreview = viewModel::submitPreviewToMempool,
+                                    onSealConsensusRound = viewModel::sealPendingRound
+                                )
+                            }
+                            composable<MarketRoute> {
+                                MarketEscrowScreen(
+                                    uiState = uiState,
+                                    onCaptureItemPhoto = viewModel::sealCapturedItemPhoto,
+                                    onUploadItemPhoto = { uri -> viewModel.sealUploadedProductPhoto(context, uri) },
+                                    onGenerateProductArt = viewModel::generateProductArtworkForListing,
+                                    onCreateListing = viewModel::createMarketplaceListing,
+                                    onRemoveListing = viewModel::removeMarketplaceListing,
+                                    onBuyWithEscrow = viewModel::buyWithBitcoinStyleEscrow,
+                                    onUpdateTracking = viewModel::updateEscrowTrackingDelivered,
+                                    onSubmitFeedback = viewModel::submitEscrowFeedback,
+                                    onRefundEscrow = viewModel::refundEscrow,
+                                    onRegeneratePgpKey = viewModel::rotatePgpAndRingKeys,
+                                    onInspectNft = viewModel::inspectProtectedNftById,
+                                    onTogglePriceApi = viewModel::togglePriceOracleApi,
+                                    onTogglePriceApiLanExposure = viewModel::setAllowPriceApiLanExposure,
+                                    onOpenWebsiteBrowser = viewModel::openWebsiteInBrowser
+                                )
+                            }
+                            composable<LedgerRoute> {
+                                LedgerScreen(
+                                    uiState = uiState,
+                                    onVerifyMerkleProof = viewModel::verifyRecordMerkleProof,
+                                    onEncryptBuyerPackage = viewModel::encryptBuyerPackage,
+                                    onMintProductNft = viewModel::mintProductNft,
+                                    onTransferNft = viewModel::transferDatasetNft,
+                                    onInspectNft = viewModel::inspectProtectedNft,
+                                    onBuildExportJson = viewModel::buildExportSnapshotJson
+                                )
+                            }
+                            composable<WalletRoute> {
+                                WalletScreen(
+                                    uiState = uiState,
+                                    onTransferSafeth = viewModel::submitSafethTransfer,
+                                    onRotateDtraAddress = viewModel::rotateRandomDtraAddress,
+                                    onSetPrivacyDefaultOn = viewModel::setPrivacyDefaultOn,
+                                    onRefreshPurchaseQuotes = viewModel::refreshPurchaseQuotes,
+                                    onNewPurchaseOrderId = viewModel::generateNewPurchaseOrderId,
+                                    onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
+                                    onLaunchTokensAndContracts = viewModel::launchAllTokensAndContracts,
+                                    onLaunchNativeTokens = viewModel::launchNativeTokens,
+                                    onDeployAllContracts = viewModel::launchAllSmartContracts,
+                                    onResetAndRedeployContracts = viewModel::resetAndRedeploySmartContracts,
+                                    onMintSafethCash = viewModel::mintAdditionalSafethCash,
+                                    onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet,
+                                    onOpenIdentityVault = {
+                                        navController.navigate(IdentityVaultRoute) {
+                                            launchSingleTop = true
+                                        }
                                     }
-                                }
-                            )
-                        }
-                        composable<AuditRoute> {
-                            AuditScreen(
-                                uiState = uiState,
-                                onRunFullAudit = viewModel::runFullChainAudit,
-                                onInjectTamper = viewModel::injectTamper,
-                                onRestoreRecord = viewModel::restoreRecord,
-                                onResetGenesis = viewModel::resetChainToGenesis,
-                                onRunBenchmarks = viewModel::runPqcBenchmarks,
-                                onToggleNodeOnline = viewModel::toggleNodeOnline,
-                                onRotateKemKey = viewModel::rotateNodeKemKey,
-                                onRunKemHandshake = viewModel::runKemHandshakeTest,
-                                onConnectP2pPeer = viewModel::connectToP2pPeer,
-                                onRefreshLanDiscovery = viewModel::refreshLanPeerDiscovery,
-                                onLaunchAllContracts = viewModel::launchAllSmartContracts,
-                                onDeployCustomContract = viewModel::deployCustomEncryptedContract,
-                                onTestEncryptedContract = viewModel::testEncryptedContractExecution,
-                                onOpenWallet = { navigateToTab(WalletRoute) }
-                            )
-                        }
+                                )
+                            }
+                            composable<AuditRoute> {
+                                AuditScreen(
+                                    uiState = uiState,
+                                    onRunFullAudit = viewModel::runFullChainAudit,
+                                    onInjectTamper = viewModel::injectTamper,
+                                    onRestoreRecord = viewModel::restoreRecord,
+                                    onResetGenesis = viewModel::resetChainToGenesis,
+                                    onRunBenchmarks = viewModel::runPqcBenchmarks,
+                                    onToggleNodeOnline = viewModel::toggleNodeOnline,
+                                    onRotateKemKey = viewModel::rotateNodeKemKey,
+                                    onRunKemHandshake = viewModel::runKemHandshakeTest,
+                                    onConnectP2pPeer = viewModel::connectToP2pPeer,
+                                    onRefreshLanDiscovery = viewModel::refreshLanPeerDiscovery,
+                                    onConnectOrbot = viewModel::probeOrbotProxy,
+                                    onSetStrictTorOnly = viewModel::setStrictTorOnly,
+                                    onSetSuppressMdns = viewModel::setSuppressMdnsDiscovery,
+                                    onSetCoverTrafficEnabled = viewModel::setCoverTrafficEnabled,
+                                    onConfigurePrivacyLock = viewModel::configurePrivacyLock,
+                                    onDisablePrivacyLock = viewModel::disablePrivacyLock,
+                                    onLockAppNow = viewModel::lockAppNow,
+                                    onBootstrapRingPool = { viewModel.bootstrapRingPool(25) },
+                                    onLaunchAllContracts = viewModel::launchAllSmartContracts,
+                                    onDeployCustomContract = viewModel::deployCustomEncryptedContract,
+                                    onTestEncryptedContract = viewModel::testEncryptedContractExecution,
+                                    onOpenWallet = { navigateToTab(WalletRoute) }
+                                )
+                            }
                         composable<MessagesRoute> {
                             MessagesScreen(
                                 uiState = uiState,
@@ -482,9 +509,11 @@ fun DtraQuantumApp(
                                 onUpdateIdentityAlias = viewModel::updateActiveIdentityAlias,
                                 onRotateKeys = viewModel::rotatePgpAndRingKeys,
                                 onExportBackupJson = viewModel::exportIdentityBackupJson,
+                                onPinGenesisAdminKey = viewModel::pinActiveIdentityAsTreasuryAdmin,
                                 onBack = { navController.popBackStack() }
                             )
                         }
+                    }
                     }
                 }
             }
@@ -509,6 +538,14 @@ fun DtraQuantumApp(
                     onDismiss = viewModel::dismissDepositAlert
                 )
             }
+        }
+
+        if (uiState.isAppLocked) {
+            PrivacyLockGate(
+                biometricEnabled = uiState.isBiometricLockEnabled,
+                onSubmitPin = viewModel::unlockWithPin,
+                onBiometricSuccess = viewModel::unlockWithBiometric
+            )
         }
     }
 }

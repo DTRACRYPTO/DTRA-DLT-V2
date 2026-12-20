@@ -221,4 +221,75 @@ class EphemeralPgpChatTest {
             meshBob.shutdown()
         }
     }
+
+    @Test
+    fun fourteenDaySelfDestructCeiling_enforcedOnSealAndOpenAndFormatting() {
+        val alicePgp = PgpEscrowEngine.generatePgpStyleKeyPair("Alice-14d")
+        val bobKem = QuantumCryptoEngine.generateKemKeyPair()
+        val now = 1_700_000_000_000L
+        val fourteenDaysMs = 14L * 24L * 60L * 60L * 1000L
+
+        assertEquals(fourteenDaysMs, PgpMessageEngine.MAX_TTL_MILLIS)
+        assertEquals(fourteenDaysMs, com.example.ui.DltUiState().selectedChatTtlMillis)
+        assertEquals("14d", PgpMessageEngine.formatRemainingTtl(14L * 86_400L))
+        assertEquals("1d 2h", PgpMessageEngine.formatRemainingTtl(86_400L + 7_200L))
+        assertEquals("45s", PgpMessageEngine.formatRemainingTtl(45L))
+
+        // Requesting 30 days on seal must clamp strictly to 14 days max
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+        val clampedEnvelope = PgpMessageEngine.sealPgpMessage(
+            senderPeerId = "peer_alice",
+            senderAlias = "Alice",
+            senderPgpKey = alicePgp,
+            recipientPeerId = "peer_bob",
+            recipientKeyId = "0xBOBKEY",
+            recipientKemPublicKeyBase64 = bobKem.publicKeyBase64,
+            plaintextChars = "Self-destruct within 14d max".toCharArray(),
+            ttlMillis = thirtyDaysMs,
+            burnAfterRead = false,
+            nowMillis = now
+        )
+        assertEquals(fourteenDaysMs, clampedEnvelope.ttlMillis)
+        assertEquals(now + fourteenDaysMs, clampedEnvelope.expiresAtMillis)
+
+        // Even if a remote peer alters outer expiresAtMillis to 100 days, open caps it at 14 days
+        val forgedLongExpiryEnvelope = clampedEnvelope.copy(
+            expiresAtMillis = now + 100L * 24L * 60L * 60L * 1000L
+        )
+        val opened = PgpMessageEngine.openAndVerifyPgpMessage(
+            envelope = forgedLongExpiryEnvelope,
+            recipientKemPrivateKeyBase64 = bobKem.privateKeyBase64,
+            expectedRecipientPeerId = "peer_bob",
+            nowMillis = now + 1_000L
+        ).getOrThrow()
+        assertEquals(now + fourteenDaysMs, opened.expiresAtMillis)
+        opened.wipeNow()
+
+        // After 14 days elapse, even a forged 100-day envelope is rejected
+        val expiredAfter14d = PgpMessageEngine.openAndVerifyPgpMessage(
+            envelope = forgedLongExpiryEnvelope,
+            recipientKemPrivateKeyBase64 = bobKem.privateKeyBase64,
+            expectedRecipientPeerId = "peer_bob",
+            nowMillis = now + fourteenDaysMs + 1L
+        )
+        assertTrue(expiredAfter14d.isFailure)
+    }
+
+    @Test
+    fun secureWindowGuard_enforcesAndClearsFlagSecureForMessages() {
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        try {
+            assertFalse(com.example.ui.SecureWindowGuard.isScreenshotBlocked(activity))
+            com.example.ui.SecureWindowGuard.setScreenshotBlocked(activity, true)
+            assertTrue(com.example.ui.SecureWindowGuard.isScreenshotBlocked(activity))
+            assertTrue(
+                (activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+            )
+            com.example.ui.SecureWindowGuard.setScreenshotBlocked(activity, false)
+            assertFalse(com.example.ui.SecureWindowGuard.isScreenshotBlocked(activity))
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 }

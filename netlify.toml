@@ -1,0 +1,30 @@
+[build]
+  publish = "netlify-site"
+
+[[redirects]]
+  from = "/api/v1/prices"
+  to = "/api/v1/prices.json"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/ticker"
+  to = "/api/v1/prices.json"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/api/v1/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Access-Control-Allow-Methods = "GET, OPTIONS"
+    Content-Type = "application/json; charset=utf-8"
+    Cache-Control = "public, max-age=60"

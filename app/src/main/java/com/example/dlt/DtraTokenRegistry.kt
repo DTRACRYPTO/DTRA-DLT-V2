@@ -106,9 +106,51 @@ sealed interface PeerTokenSendValidationResult {
  */
 object DtraTokenRegistry {
 
-    // Only this verified Google account may launch genesis tokens or mint additional Safeth Cash.
-    // Server-side enforcement is also locked in firestore.rules via request.auth.token.email.
+    // Legacy display identifier retained for backwards UI labeling only — NEVER sole authority when PQC keys are pinned.
     const val DTRA_TOKEN_ADMIN_EMAIL = "JoeTattooski@gmail.com"
+
+    /**
+     * Pinned SHA3-256 fingerprints of authorized treasury admin ML-DSA-65/87 public keys.
+     * Populate with genesis admin key SHA3-256 hex digest(s) at mainnet genesis build time.
+     * When non-empty, email aliases are ignored completely and ONLY matching PQC public keys
+     * may launch tokens, mint SAFETH Cash, or send from the treasury.
+     */
+    val PINNED_ADMIN_PUBKEY_SHA3: Set<String> = emptySet()
+
+    fun computePublicKeySha3(publicKeyBase64: String?): String {
+        val clean = publicKeyBase64?.trim().orEmpty()
+        if (clean.isEmpty()) return ""
+        return com.example.crypto.QuantumCryptoEngine.sha3_256Hex(clean).lowercase(Locale.US)
+    }
+
+    fun isAuthorizedAdminKey(
+        sigPublicKeyBase64: String?,
+        pinnedKeySha3s: Set<String> = PINNED_ADMIN_PUBKEY_SHA3
+    ): Boolean {
+        val normalizedPins = pinnedKeySha3s.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+        if (normalizedPins.isEmpty()) return false
+        val fp = computePublicKeySha3(sigPublicKeyBase64)
+        return fp.isNotEmpty() && fp in normalizedPins
+    }
+
+    /**
+     * Authorizes treasury admin actions using pinned post-quantum public keys.
+     *  - If [pinnedKeySha3s] is non-empty (mainnet / post-bootstrap): ONLY a matching PQC public
+     *    key is accepted; mutable email strings are NEVER sufficient.
+     *  - If [pinnedKeySha3s] is empty (pre-genesis bootstrap / unit tests): falls back to
+     *    [isAuthorizedMinter] so the initial genesis installer can bootstrap and pin its key.
+     */
+    fun isAuthorizedAdminCaller(
+        callerEmail: String?,
+        callerSigPublicKeyBase64: String? = null,
+        pinnedKeySha3s: Set<String> = PINNED_ADMIN_PUBKEY_SHA3
+    ): Boolean {
+        val normalizedPins = pinnedKeySha3s.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+        if (normalizedPins.isNotEmpty()) {
+            return isAuthorizedAdminKey(callerSigPublicKeyBase64, normalizedPins)
+        }
+        return isAuthorizedMinter(callerEmail)
+    }
 
     fun isAuthorizedMinter(email: String?): Boolean {
         val clean = email?.trim().orEmpty()
@@ -248,7 +290,9 @@ object DtraTokenRegistry {
 
     fun deriveTokenStates(
         blocks: List<LedgerBlock>,
-        adminWalletAddresses: Set<String> = emptySet()
+        adminWalletAddresses: Set<String> = emptySet(),
+        validatorsById: Map<String, ValidatorNode> = emptyMap(),
+        pinnedAdminKeySha3s: Set<String> = PINNED_ADMIN_PUBKEY_SHA3
     ): List<LaunchedTokenState> {
         // Walk oldest -> newest so genesis happens before any mint or treasury distribution deltas.
         val sortedBlocks = blocks.sortedWith(
@@ -260,6 +304,32 @@ object DtraTokenRegistry {
             .map { it.trim().lowercase(Locale.US) }
             .filter { it.isNotEmpty() }
             .toSet()
+
+        // Cryptographic admin key pinning during consensus replay:
+        // If explicit genesis pins are configured, enforce them strictly.
+        // Otherwise, lock to the first valid TOKEN_LAUNCH signer's PQC public key so no rogue peer
+        // can spoof subsequent TOKEN_LAUNCH / TOKEN_MINT / TREASURY_SEND records.
+        val explicitPins = pinnedAdminKeySha3s.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+        var lockedGenesisAdminKeySha3: String? = null
+        fun signerKeyMatchesAdmin(rec: LedgerRecord, allowLockFirstLaunch: Boolean): Boolean {
+            if (validatorsById.isEmpty() && explicitPins.isEmpty()) return true
+            val signer = validatorsById[rec.signerNodeId] ?: return explicitPins.isEmpty()
+            val signerKeySha3 = computePublicKeySha3(signer.sigPublicKeyBase64)
+            if (signerKeySha3.isEmpty()) return false
+            if (explicitPins.isNotEmpty()) {
+                return signerKeySha3 in explicitPins
+            }
+            val locked = lockedGenesisAdminKeySha3
+            if (locked != null) {
+                return signerKeySha3 == locked
+            }
+            return if (allowLockFirstLaunch) {
+                lockedGenesisAdminKeySha3 = signerKeySha3
+                true
+            } else {
+                false
+            }
+        }
 
         return allSpecs.map { spec ->
             var launched = false
@@ -279,6 +349,7 @@ object DtraTokenRegistry {
                         RecordType.TOKEN_LAUNCH -> {
                             val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
                             if (recSymbol.equals(spec.symbol, ignoreCase = true) && !launched) {
+                                if (!signerKeyMatchesAdmin(rec, allowLockFirstLaunch = true)) continue
                                 launched = true
                                 launchRound = block.consensusRound
                                 launchTs = rec.timestampMillis
@@ -289,6 +360,7 @@ object DtraTokenRegistry {
                         RecordType.TOKEN_MINT -> {
                             val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
                             if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && spec.isMintable) {
+                                if (!signerKeyMatchesAdmin(rec, allowLockFirstLaunch = false)) continue
                                 val delta = parsePayloadField(rec.payload, "mint_amount")
                                     ?.let { runCatching { BigInteger(it) }.getOrNull() }
                                 if (delta != null && delta > BigInteger.ZERO) {
@@ -301,6 +373,7 @@ object DtraTokenRegistry {
                             val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
                             val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
                             if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && toAddr !in normalizedAdmin) {
+                                if (!signerKeyMatchesAdmin(rec, allowLockFirstLaunch = false)) continue
                                 val amount = parsePayloadField(rec.payload, "amount")
                                     ?.let { runCatching { BigInteger(it) }.getOrNull() }
                                 val remaining = supply.subtract(distributed)
@@ -643,11 +716,13 @@ object DtraTokenRegistry {
         symbol: String,
         rawAmountText: String,
         currentStates: List<LaunchedTokenState>,
-        callerEmail: String?
+        callerEmail: String?,
+        callerSigPublicKeyBase64: String? = null,
+        pinnedAdminKeySha3s: Set<String> = PINNED_ADMIN_PUBKEY_SHA3
     ): MintValidationResult {
-        if (!isAuthorizedMinter(callerEmail)) {
+        if (!isAuthorizedAdminCaller(callerEmail, callerSigPublicKeyBase64, pinnedAdminKeySha3s)) {
             return MintValidationResult.Rejected(
-                "Unauthorized: only the Safeth Ministries treasury admin may mint Safeth Cash."
+                "Unauthorized: caller does not hold the pinned Safeth Ministries treasury PQC key."
             )
         }
         val spec = findBySymbol(symbol)
@@ -684,11 +759,13 @@ object DtraTokenRegistry {
         recipientAddress: String,
         currentStates: List<LaunchedTokenState>,
         callerEmail: String?,
-        adminWalletAddresses: Set<String> = emptySet()
+        adminWalletAddresses: Set<String> = emptySet(),
+        callerSigPublicKeyBase64: String? = null,
+        pinnedAdminKeySha3s: Set<String> = PINNED_ADMIN_PUBKEY_SHA3
     ): TreasurySendValidationResult {
-        if (!isAuthorizedMinter(callerEmail)) {
+        if (!isAuthorizedAdminCaller(callerEmail, callerSigPublicKeyBase64, pinnedAdminKeySha3s)) {
             return TreasurySendValidationResult.Rejected(
-                "Unauthorized: only the Safeth Ministries treasury admin ($DTRA_TOKEN_ADMIN_EMAIL) may send from the control wallet."
+                "Unauthorized: caller does not hold the pinned Safeth Ministries treasury PQC key."
             )
         }
         val spec = findBySymbol(symbol)

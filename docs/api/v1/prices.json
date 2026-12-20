@@ -1,0 +1,108 @@
+{
+  "schema": "dtra-price-oracle-v1",
+  "network": "dtra-pqc-p2p-mainnet-v1",
+  "baseCurrency": "USD",
+  "oracleSource": "DTRA_BASELINE_REFERENCE",
+  "demandRegime": "BALANCED",
+  "dtraDemandOps": 0,
+  "updatedAtEpochMs": 1797797588000,
+  "updatedAtIso": "2026-12-20T20:13:08Z",
+  "updateCadenceSeconds": {
+    "SAFETH": 86400,
+    "SFT": 86400,
+    "DTRA": 7200
+  },
+  "prices": {
+    "SAFETH": 0.1,
+    "SFT": 1.0,
+    "DTRA": 10.0
+  },
+  "tokens": [
+    {
+      "symbol": "SAFETH",
+      "name": "Safeth Cash",
+      "contractAddress": "0.0.1464649-CASH",
+      "pair": "SAFETH/USD",
+      "priceUsd": 0.1,
+      "basePriceUsd": 0.1,
+      "isDynamic": false,
+      "deltaPercent": 0.0,
+      "pegStatus": "FIXED_USD_PEG",
+      "circulatingSupply": "0",
+      "totalSupply": "3140000000",
+      "maxSupply": "UNLIMITED",
+      "isMintable": true,
+      "updateIntervalSeconds": 86400,
+      "updateCadenceLabel": "1x / 24h",
+      "lastUpdatedEpochMs": 1797797588000,
+      "nextUpdateEpochMs": 1797883988000
+    },
+    {
+      "symbol": "SFT",
+      "name": "Safeth Token",
+      "contractAddress": "0.0.1464649-SFT",
+      "pair": "SFT/USD",
+      "priceUsd": 1.0,
+      "basePriceUsd": 1.0,
+      "isDynamic": false,
+      "deltaPercent": 0.0,
+      "pegStatus": "FIXED_USD_PEG",
+      "circulatingSupply": "0",
+      "totalSupply": "21000000",
+      "maxSupply": "21000000",
+      "isMintable": false,
+      "updateIntervalSeconds": 86400,
+      "updateCadenceLabel": "1x / 24h",
+      "lastUpdatedEpochMs": 1797797588000,
+      "nextUpdateEpochMs": 1797883988000
+    },
+    {
+      "symbol": "DTRA",
+      "name": "DTRA Token",
+      "contractAddress": "0.0.1464649-DTRA-T",
+      "pair": "DTRA/USD",
+      "priceUsd": 10.0,
+      "basePriceUsd": 10.0,
+      "isDynamic": true,
+      "deltaPercent": 0.0,
+      "pegStatus": "DYNAMIC_ORACLE",
+      "circulatingSupply": "0",
+      "totalSupply": "10000000",
+      "maxSupply": "10000000",
+      "isMintable": false,
+      "updateIntervalSeconds": 7200,
+      "updateCadenceLabel": "Every 2h",
+      "lastUpdatedEpochMs": 1797797588000,
+      "nextUpdateEpochMs": 1797804788000
+    }
+  ],
+  "tickers": [
+    {
+      "pair": "SAFETH/USD",
+      "baseSymbol": "SAFETH",
+      "quoteCurrency": "USD",
+      "lastPriceUsd": 0.1,
+      "basePriceUsd": 0.1,
+      "changePercent": 0.0,
+      "isPegged": true
+    },
+    {
+      "pair": "SFT/USD",
+      "baseSymbol": "SFT",
+      "quoteCurrency": "USD",
+      "lastPriceUsd": 1.0,
+      "basePriceUsd": 1.0,
+      "changePercent": 0.0,
+      "isPegged": true
+    },
+    {
+      "pair": "DTRA/USD",
+      "baseSymbol": "DTRA",
+      "quoteCurrency": "USD",
+      "lastPriceUsd": 10.0,
+      "basePriceUsd": 10.0,
+      "changePercent": 0.0,
+      "isPegged": false
+    }
+  ]
+}

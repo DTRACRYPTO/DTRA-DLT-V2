@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import com.example.crypto.ArmoredPgpEncryptedMessage
 import com.example.crypto.NetworkAdversaryModel
+import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.BufferedReader
-import java.io.BufferedWriter
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -55,7 +52,13 @@ data class P2pMeshStatus(
     val nsdActive: Boolean = false,
     val totalPacketsRelayed: Int = 0,
     val isOnionProxyBound: Boolean = false,
-    val onionProxyLabel: String = "Unbound (Direct TCP)"
+    val onionProxyLabel: String = "Unbound (Direct TCP)",
+    val isPqChannelEncrypted: Boolean = true,
+    val channelProtocolLabel: String = P2pSecureChannel.PROTOCOL_VERSION,
+    val strictTorOnly: Boolean = false,
+    val suppressMdns: Boolean = false,
+    val coverTrafficEnabled: Boolean = true,
+    val coverPacketsRelayed: Int = 0
 )
 
 data class OnionProxyConfig(
@@ -65,7 +68,15 @@ data class OnionProxyConfig(
 ) {
     companion object {
         const val DEFAULT_TOR_SOCKS_PORT = 9050
+        const val DEFAULT_TOR_ALT_SOCKS_PORT = 9150
         const val DEFAULT_I2P_SOCKS_PORT = 4447
+
+        fun defaultCandidates(): List<OnionProxyConfig> = listOf(
+            OnionProxyConfig("127.0.0.1", DEFAULT_TOR_SOCKS_PORT, "Tor SOCKS5 (Orbot :9050)"),
+            OnionProxyConfig("::1", DEFAULT_TOR_SOCKS_PORT, "Tor SOCKS5 (Orbot [::1]:9050)"),
+            OnionProxyConfig("127.0.0.1", DEFAULT_TOR_ALT_SOCKS_PORT, "Tor SOCKS5 (:9150)"),
+            OnionProxyConfig("127.0.0.1", DEFAULT_I2P_SOCKS_PORT, "I2P SOCKS5 (:4447)")
+        )
     }
 }
 
@@ -102,11 +113,16 @@ class DtraP2pMeshEngine(
     private val peerMap = ConcurrentHashMap<String, PeerWalletSummary>()
     private val peerBehaviorScores = ConcurrentHashMap<String, Int>()
     private val blacklistedPeerIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val authenticatedPeerIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val authenticatedPeerKeys = ConcurrentHashMap<String, String>()
     private val lanRendezvousTable = ConcurrentHashMap<String, Pair<String, Int>>()
     private val secureRandom = SecureRandom()
 
     @Volatile
     private var localIdentityPeer: PeerWalletSummary? = null
+
+    @Volatile
+    private var localChannelIdentity: LocalChannelIdentity? = null
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -116,6 +132,64 @@ class DtraP2pMeshEngine(
 
     @Volatile
     private var onionProxyConfig: OnionProxyConfig? = null
+
+    @Volatile
+    private var strictTorOnlyMode: Boolean = false
+
+    @Volatile
+    private var suppressMdnsMode: Boolean = false
+
+    @Volatile
+    private var coverTrafficEnabledMode: Boolean = true
+
+    fun activeSocksProxy(): Proxy? {
+        val cfg = onionProxyConfig ?: return null
+        return Proxy(Proxy.Type.SOCKS, InetSocketAddress(cfg.host, cfg.port))
+    }
+
+    fun isStrictTorOnlyEnabled(): Boolean = strictTorOnlyMode
+
+    fun setStrictTorOnly(enabled: Boolean) {
+        strictTorOnlyMode = enabled
+        _meshStatus.update {
+            it.copy(
+                strictTorOnly = enabled,
+                lastRelayNote = if (enabled) {
+                    "Strict Tor-Only Kill Switch active (clearnet/LAN blocked)"
+                } else {
+                    "Hybrid Tor/LAN relay ready"
+                }
+            )
+        }
+        if (enabled || suppressMdnsMode) {
+            stopNsd()
+        } else if (isStarted) {
+            val port = _meshStatus.value.listeningPort
+            val peerId = localIdentityPeer?.userId
+            if (port > 0 && !peerId.isNullOrBlank()) {
+                startNsd(port = port, peerId = peerId)
+            }
+        }
+    }
+
+    fun setSuppressMdns(enabled: Boolean) {
+        suppressMdnsMode = enabled
+        _meshStatus.update { it.copy(suppressMdns = enabled) }
+        if (enabled || strictTorOnlyMode) {
+            stopNsd()
+        } else if (isStarted) {
+            val port = _meshStatus.value.listeningPort
+            val peerId = localIdentityPeer?.userId
+            if (port > 0 && !peerId.isNullOrBlank()) {
+                startNsd(port = port, peerId = peerId)
+            }
+        }
+    }
+
+    fun setCoverTrafficEnabled(enabled: Boolean) {
+        coverTrafficEnabledMode = enabled
+        _meshStatus.update { it.copy(coverTrafficEnabled = enabled) }
+    }
 
     fun configureOnionProxy(config: OnionProxyConfig?) {
         onionProxyConfig = config
@@ -127,20 +201,17 @@ class DtraP2pMeshEngine(
         }
     }
 
-    /** Probes local Tor (Orbot :9050) or I2P (:4447) SOCKS5 proxy; binds only if actually reachable. */
-    fun probeAndBindLocalOnionProxy(timeoutMs: Int = 350): OnionProxyConfig? {
-        val candidates = listOf(
-            OnionProxyConfig("127.0.0.1", OnionProxyConfig.DEFAULT_TOR_SOCKS_PORT, "Tor SOCKS5 (:9050)"),
-            OnionProxyConfig("127.0.0.1", OnionProxyConfig.DEFAULT_I2P_SOCKS_PORT, "I2P SOCKS5 (:4447)")
-        )
+    /**
+     * Probes local Tor (Orbot :9050 / [::1]:9050 / :9150) or I2P (:4447) proxies with a real
+     * RFC 1928 SOCKS5 greeting handshake (`0x05, 0x01, 0x00` -> `0x05, 0x00`). Binds only when
+     * a real SOCKS5 endpoint responds cleanly.
+     */
+    fun probeAndBindLocalOnionProxy(
+        timeoutMs: Int = 1_200,
+        candidates: List<OnionProxyConfig> = OnionProxyConfig.defaultCandidates()
+    ): OnionProxyConfig? {
         for (cfg in candidates) {
-            val reachable = runCatching {
-                Socket().use { s ->
-                    s.connect(InetSocketAddress(cfg.host, cfg.port), timeoutMs)
-                }
-                true
-            }.getOrDefault(false)
-            if (reachable) {
+            if (isReachableSocks5Proxy(cfg.host, cfg.port, timeoutMs)) {
                 configureOnionProxy(cfg)
                 return cfg
             }
@@ -149,13 +220,61 @@ class DtraP2pMeshEngine(
         return null
     }
 
+    internal fun isReachableSocks5Proxy(host: String, port: Int, timeoutMs: Int = 1_200): Boolean {
+        return runCatching {
+            Socket().use { s ->
+                s.soTimeout = timeoutMs
+                s.connect(InetSocketAddress(host, port), timeoutMs)
+                val out = s.getOutputStream()
+                // RFC 1928 SOCKS5 greeting: VER=5, NMETHODS=1, METHOD=0 (No Auth)
+                out.write(byteArrayOf(0x05, 0x01, 0x00))
+                out.flush()
+                val inp = s.getInputStream()
+                val ver = inp.read()
+                val method = inp.read()
+                ver == 0x05 && method == 0x00
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Returns true for loopback and private RFC1918 / link-local LAN addresses so local Wi-Fi
+     * peer-to-peer sync continues uninterrupted even when Orbot/Tor SOCKS5 is active.
+     */
+    internal fun isLocalOrLanHost(host: String): Boolean {
+        val clean = host.trim().trimStart('[').trimEnd(']').lowercase()
+        if (clean == "localhost" || clean == "::1" || clean == "0:0:0:0:0:0:0:1" || clean.endsWith(".local")) {
+            return true
+        }
+        val parts = clean.split('.')
+        if (parts.size == 4) {
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            val a = octets[0]
+            val b = octets[1]
+            return a == 127 ||
+                a == 10 ||
+                (a == 192 && b == 168) ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31)
+        }
+        return false
+    }
+
     /**
      * Hybrid-network socket factory:
      *  - When a local SOCKS5 proxy (Orbot :9050 / I2P :4447) is bound, `.onion`/`.b32.i2p` hosts
-     *    and non-loopback peers route through SOCKS5 with unresolved DNS.
+     *    and public clear-net peers route through SOCKS5 with unresolved DNS (preventing DNS leaks).
+     *  - Local loopback & RFC1918 LAN peers stay on direct TCP so Wi-Fi mesh sync never breaks
+     *    when Orbot is enabled.
      *  - When no proxy is bound, LAN / clear-net TCP peers continue syncing normally without
      *    stalling; `.onion`/`.b32.i2p` peers fail cleanly per-call and are skipped until proxy comes up.
      */
+    internal fun isLoopbackHost(host: String): Boolean {
+        val clean = host.trim().trimStart('[').trimEnd(']').lowercase()
+        return clean == "127.0.0.1" || clean == "localhost" || clean == "::1" || clean == "0:0:0:0:0:0:0:1"
+    }
+
     internal fun isOverlayHost(host: String): Boolean =
         host.endsWith(".onion", ignoreCase = true) ||
             host.endsWith(".b32.i2p", ignoreCase = true)
@@ -163,23 +282,33 @@ class DtraP2pMeshEngine(
     internal fun openOutboundSocket(host: String, port: Int, timeoutMs: Int = 7_000): Socket {
         val proxyCfg = onionProxyConfig
         val overlay = isOverlayHost(host)
+        val loopback = isLoopbackHost(host)
+        if (strictTorOnlyMode && !loopback) {
+            if (proxyCfg == null) {
+                throw java.io.IOException(
+                    "Strict Tor-Only Kill Switch blocked direct socket to $host without active Tor SOCKS5 proxy."
+                )
+            }
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
+            return Socket(proxy).apply {
+                soTimeout = timeoutMs
+                connect(InetSocketAddress.createUnresolved(host, port), timeoutMs)
+            }
+        }
         if (overlay && proxyCfg == null) {
             throw java.io.IOException("Overlay host $host unreachable without bound Tor/I2P SOCKS5 proxy; LAN/clear-net peers continue syncing.")
         }
-        return if (proxyCfg != null && overlay) {
+        return if (proxyCfg != null && (overlay || !isLocalOrLanHost(host))) {
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
             Socket(proxy).apply {
                 soTimeout = timeoutMs
                 connect(InetSocketAddress.createUnresolved(host, port), timeoutMs)
             }
-        } else if (proxyCfg != null && !host.startsWith("127.") && host != "localhost") {
-            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
-            Socket(proxy).apply {
+        } else {
+            Socket().apply {
                 soTimeout = timeoutMs
                 connect(InetSocketAddress(host, port), timeoutMs)
             }
-        } else {
-            Socket(host, port).apply { soTimeout = timeoutMs }
         }
     }
 
@@ -211,9 +340,27 @@ class DtraP2pMeshEngine(
                         lastRelayNote = "Listening (onion ${onionHost.take(12)}…:$port)"
                     )
                 }
-                startNsd(port = port, peerId = localPeer.userId)
-                // Auto-detect local Orbot/Tor (:9050) or I2P (:4447) SOCKS5 proxy; stay honestly unbound if absent.
+                if (!strictTorOnlyMode && !suppressMdnsMode) {
+                    startNsd(port = port, peerId = localPeer.userId)
+                }
+                // Auto-detect local Orbot/Tor (:9050) or I2P (:4447) SOCKS5 proxy; keep re-probing in the background
+                // so starting or stopping Orbot after app launch is detected automatically.
                 probeAndBindLocalOnionProxy()
+                launch {
+                    while (isStarted) {
+                        delay(if (onionProxyConfig == null) 15_000L else 30_000L)
+                        if (!isStarted) break
+                        probeAndBindLocalOnionProxy()
+                    }
+                }
+                launch {
+                    while (isStarted) {
+                        val jitterMs = 20_000L + secureRandom.nextInt(35_000).toLong()
+                        delay(jitterMs)
+                        if (!isStarted || !coverTrafficEnabledMode) continue
+                        emitCoverTrafficTick()
+                    }
+                }
 
                 while (!socket.isClosed && isStarted) {
                     val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -237,6 +384,52 @@ class DtraP2pMeshEngine(
             port = currentStatus.listeningPort,
             isDirectTcpConnected = true
         )
+    }
+
+    /**
+     * Binds the persisted sovereign ML-DSA signing identity to the P2P transport channel so
+     * every inbound/outbound TCP socket performs mutual post-quantum transcript authentication.
+     */
+    fun updateLocalSigningIdentity(
+        peerId: String,
+        sigAlgorithm: PqcSignatureAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
+        sigPublicKeyBase64: String,
+        sigPrivateKeyBase64: String
+    ) {
+        if (peerId.isNotBlank() && sigPublicKeyBase64.isNotBlank() && sigPrivateKeyBase64.isNotBlank()) {
+            localChannelIdentity = LocalChannelIdentity(
+                peerId = peerId,
+                sigAlgorithm = sigAlgorithm,
+                sigPublicKeyBase64 = sigPublicKeyBase64,
+                sigPrivateKeyBase64 = sigPrivateKeyBase64
+            )
+        }
+    }
+
+    fun getAuthenticatedPeerIds(): Set<String> = synchronized(authenticatedPeerIds) {
+        authenticatedPeerIds.toSet()
+    }
+
+    private fun resolveLocalChannelIdentity(): LocalChannelIdentity {
+        val existing = localChannelIdentity
+        val expectedPeerId = localIdentityPeer?.userId
+        if (existing != null && (expectedPeerId.isNullOrBlank() || existing.peerId == expectedPeerId)) {
+            return existing
+        }
+        val generated = P2pSecureChannel.generateEphemeralIdentity(expectedPeerId ?: "local_peer")
+        localChannelIdentity = generated
+        return generated
+    }
+
+    private fun recordAuthenticatedPeer(auth: P2pSecureChannel.PeerAuthInfo) {
+        if (auth.peerId.isBlank() || auth.peerId in blacklistedPeerIds) return
+        val previousFp = authenticatedPeerKeys.putIfAbsent(auth.peerId, auth.sigPubKeySha3)
+        if (previousFp != null && previousFp != auth.sigPubKeySha3) {
+            // Pin violation: remote peer attempted to change signing key for an already-authenticated peerId
+            penalizePeer(auth.peerId, 100)
+            throw SecurityException("Signing key pin mismatch for peer ${auth.peerId.take(12)}")
+        }
+        authenticatedPeerIds.add(auth.peerId)
     }
 
     fun currentInviteUri(): String {
@@ -272,7 +465,15 @@ class DtraP2pMeshEngine(
             } else {
                 parsed.host to parsed.port
             }
-            val remoteInfo = sendAndAwaitHandshake(resolvedEndpoint.first, resolvedEndpoint.second, parsed.peer)
+            val expectedPeerId = parsed.peer.userId.takeIf {
+                it.isNotBlank() && !it.startsWith("peer_") || parsed.isRendezvousTransport
+            }
+            val remoteInfo = sendAndAwaitHandshake(
+                host = resolvedEndpoint.first,
+                port = resolvedEndpoint.second,
+                fallbackPeer = parsed.peer,
+                expectedPeerId = expectedPeerId?.takeIf { it.isNotBlank() }
+            )
             if (remoteInfo.userId in blacklistedPeerIds) {
                 error("Peer ${remoteInfo.userId.take(10)} is quarantined for relay behavior violations.")
             }
@@ -282,7 +483,12 @@ class DtraP2pMeshEngine(
             registerConnectedPeer(remoteInfo)
             runCatching {
                 val localSnap = snapshotProvider()
-                sendEnvelopeOnce(resolvedEndpoint.first, resolvedEndpoint.second, P2pWireEnvelope.SnapshotResponse(localSnap))
+                sendEnvelopeOnce(
+                    host = resolvedEndpoint.first,
+                    port = resolvedEndpoint.second,
+                    envelope = P2pWireEnvelope.SnapshotResponse(localSnap),
+                    expectedPeerId = remoteInfo.userId
+                )
             }
             remoteInfo
         }
@@ -329,13 +535,18 @@ class DtraP2pMeshEngine(
                     hopDelayMs = hopDelayMs,
                     snapshot = snapshot
                 )
-                val bucketBytes = sendEnvelopeOnce(stemPeer.host, stemPeer.port, stemEnvelope)
+                val bucketBytes = sendEnvelopeOnce(
+                    host = stemPeer.host,
+                    port = stemPeer.port,
+                    envelope = stemEnvelope,
+                    expectedPeerId = stemPeer.userId
+                )
                 _meshStatus.update {
                     it.copy(
                         dandelionMode = "Dandelion++ Hardened ($stemHops hops)",
                         activeStemHops = stemHops,
                         paddedBucketBytes = bucketBytes,
-                        lastRelayNote = "Stemmed via rdv=$rotatingRdvTag (+${hopDelayMs}ms, ${bucketBytes}B bucket)",
+                        lastRelayNote = "Stemmed via rdv=$rotatingRdvTag (+${hopDelayMs}ms, ${bucketBytes}B PQ-encrypted)",
                         totalPacketsRelayed = it.totalPacketsRelayed + 1
                     )
                 }
@@ -344,7 +555,14 @@ class DtraP2pMeshEngine(
                 val fluffEnvelope = P2pWireEnvelope.FluffLedgerBroadcast(packetId = packetId, snapshot = snapshot)
                 var bucketBytes = 0
                 livePeers.forEach { peer ->
-                    runCatching { bucketBytes = sendEnvelopeOnce(peer.host, peer.port, fluffEnvelope) }
+                    runCatching {
+                        bucketBytes = sendEnvelopeOnce(
+                            host = peer.host,
+                            port = peer.port,
+                            envelope = fluffEnvelope,
+                            expectedPeerId = peer.userId
+                        )
+                    }
                 }
                 _meshStatus.update {
                     it.copy(
@@ -379,19 +597,24 @@ class DtraP2pMeshEngine(
                 ?: _discoveredPeers.value.find { it.userId == recipientPeerId }
 
             if (targetPeer != null && targetPeer.host.isNotBlank() && targetPeer.port > 0) {
-                sendEnvelopeOnce(targetPeer.host, targetPeer.port, envelope)
+                sendEnvelopeOnce(
+                    host = targetPeer.host,
+                    port = targetPeer.port,
+                    envelope = envelope,
+                    expectedPeerId = targetPeer.userId
+                )
                 _meshStatus.update {
                     it.copy(
-                        lastRelayNote = "PGP P2P msg delivered directly to ${targetPeer.displayName} (0 server traces)",
+                        lastRelayNote = "PGP P2P msg delivered over PQ-encrypted channel to ${targetPeer.displayName}",
                         totalPacketsRelayed = it.totalPacketsRelayed + 1
                     )
                 }
-                "Delivered directly over TCP to ${targetPeer.displayName} (ephemeral RAM-only)"
+                "Delivered over mutually authenticated PQ channel to ${targetPeer.displayName} (RAM-only)"
             } else {
                 val status = _meshStatus.value
                 if (status.isListening && status.listeningPort > 0 && recipientPeerId == localIdentityPeer?.userId) {
-                    sendEnvelopeOnce("127.0.0.1", status.listeningPort, envelope)
-                    "Delivered via encrypted local loopback"
+                    sendEnvelopeOnce("127.0.0.1", status.listeningPort, envelope, expectedPeerId = localIdentityPeer?.userId)
+                    "Delivered via PQ-encrypted local loopback"
                 } else {
                     error("Peer ${recipientPeerId.take(12)} is not currently reachable over direct TCP. Pair their dtra-peer:// link in Nodes first.")
                 }
@@ -405,7 +628,12 @@ class DtraP2pMeshEngine(
             ?: return@withContext
         if (targetPeer.host.isNotBlank() && targetPeer.port > 0) {
             runCatching {
-                sendEnvelopeOnce(targetPeer.host, targetPeer.port, P2pWireEnvelope.ChatWipe(signal))
+                sendEnvelopeOnce(
+                    host = targetPeer.host,
+                    port = targetPeer.port,
+                    envelope = P2pWireEnvelope.ChatWipe(signal),
+                    expectedPeerId = targetPeer.userId
+                )
             }
         }
     }
@@ -421,22 +649,38 @@ class DtraP2pMeshEngine(
     private suspend fun handleIncomingSocket(client: Socket) {
         client.use { sock ->
             sock.soTimeout = 10_000
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
-            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
-            val rawLine = reader.readLine() ?: return
-            val line = rawLine.trim()
             val remoteIp = sock.inetAddress?.hostAddress ?: "127.0.0.1"
-            val envelope = runCatching { json.decodeFromString<P2pWireEnvelope>(line) }.getOrNull() ?: run {
-                // Penalize peers sending malformed frames (eclipse/non-standard relay protection)
+            val session = runCatching {
+                val s = P2pSecureChannel.performServerHandshake(sock, resolveLocalChannelIdentity())
+                if (s.remotePeer.peerId in blacklistedPeerIds) {
+                    throw SecurityException("Peer ${s.remotePeer.peerId.take(10)} is quarantined")
+                }
+                recordAuthenticatedPeer(s.remotePeer)
+                s
+            }.getOrElse {
+                // Reject unencrypted, unauthenticated, or tampered handshakes strictly.
                 peerMap.values.find { it.host == remoteIp }?.let { penalizePeer(it.userId, 25) }
+                return
+            }
+
+            val rawLine = runCatching { session.receiveJson() }.getOrNull() ?: return
+            val line = rawLine.trim()
+            val envelope = runCatching { json.decodeFromString<P2pWireEnvelope>(line) }.getOrNull() ?: run {
+                penalizePeer(session.remotePeer.peerId, 25)
                 return
             }
 
             when (envelope) {
                 is P2pWireEnvelope.Hello -> {
+                    // Reject spoofed Hello peerId mismatches against the ML-DSA authenticated session identity.
+                    if (envelope.peer.userId != session.remotePeer.peerId) {
+                        penalizePeer(session.remotePeer.peerId, 50)
+                        return
+                    }
                     val peerWithHost = envelope.peer.copy(
                         host = envelope.peer.host.ifBlank { remoteIp },
                         port = envelope.listenPort.takeIf { it > 0 } ?: envelope.peer.port,
+                        pgpPublicKeyBase64 = session.remotePeer.sigPublicKeyBase64,
                         isOnline = true,
                         isDirectTcpConnected = true,
                         lastSeenMillis = System.currentTimeMillis()
@@ -456,15 +700,11 @@ class DtraP2pMeshEngine(
                         peer = replyPeer,
                         listenPort = _meshStatus.value.listeningPort
                     )
-                    writer.write(json.encodeToString<P2pWireEnvelope>(reply))
-                    writer.newLine()
-                    writer.flush()
+                    runCatching { session.sendJson(json.encodeToString<P2pWireEnvelope>(reply)) }
                 }
                 is P2pWireEnvelope.SnapshotRequest -> {
                     val snap = snapshotProvider()
-                    writer.write(json.encodeToString<P2pWireEnvelope>(P2pWireEnvelope.SnapshotResponse(snap)))
-                    writer.newLine()
-                    writer.flush()
+                    runCatching { session.sendJson(json.encodeToString<P2pWireEnvelope>(P2pWireEnvelope.SnapshotResponse(snap))) }
                 }
                 is P2pWireEnvelope.SnapshotResponse -> {
                     snapshotMerger(envelope.snapshot)
@@ -475,7 +715,7 @@ class DtraP2pMeshEngine(
                     }
                     _meshStatus.update {
                         it.copy(
-                            lastRelayNote = "Synced DAG snapshot from ${envelope.snapshot.senderLabel}",
+                            lastRelayNote = "Synced PQ-encrypted DAG snapshot from ${envelope.snapshot.senderLabel}",
                             totalPacketsRelayed = it.totalPacketsRelayed + 1
                         )
                     }
@@ -495,13 +735,14 @@ class DtraP2pMeshEngine(
                         delay(hopDelayMs)
                         runCatching {
                             sendEnvelopeOnce(
-                                nextPeer.host,
-                                nextPeer.port,
-                                envelope.copy(
+                                host = nextPeer.host,
+                                port = nextPeer.port,
+                                envelope = envelope.copy(
                                     remainingStemHops = envelope.remainingStemHops - 1,
                                     rendezvousTag = nextRdv,
                                     hopDelayMs = hopDelayMs
-                                )
+                                ),
+                                expectedPeerId = nextPeer.userId
                             )
                         }
                     } else {
@@ -510,13 +751,20 @@ class DtraP2pMeshEngine(
                             snapshot = envelope.snapshot
                         )
                         peers.forEach { peer ->
-                            runCatching { sendEnvelopeOnce(peer.host, peer.port, fluff) }
+                            runCatching {
+                                sendEnvelopeOnce(
+                                    host = peer.host,
+                                    port = peer.port,
+                                    envelope = fluff,
+                                    expectedPeerId = peer.userId
+                                )
+                            }
                         }
                     }
                     _meshStatus.update {
                         it.copy(
                             dandelionMode = "Dandelion++ Hardened Relay",
-                            lastRelayNote = "Relayed stem rdv=${envelope.rendezvousTag.ifBlank { envelope.packetId.take(8) }}",
+                            lastRelayNote = "Relayed PQ stem rdv=${envelope.rendezvousTag.ifBlank { envelope.packetId.take(8) }}",
                             totalPacketsRelayed = it.totalPacketsRelayed + 1
                         )
                     }
@@ -527,11 +775,18 @@ class DtraP2pMeshEngine(
                     peerMap.values
                         .filter { it.userId != envelope.snapshot.senderPeerId && it.host.isNotBlank() && it.port > 0 }
                         .forEach { peer ->
-                            runCatching { sendEnvelopeOnce(peer.host, peer.port, envelope) }
+                            runCatching {
+                                sendEnvelopeOnce(
+                                    host = peer.host,
+                                    port = peer.port,
+                                    envelope = envelope,
+                                    expectedPeerId = peer.userId
+                                )
+                            }
                         }
                     _meshStatus.update {
                         it.copy(
-                            lastRelayNote = "Merged fluff block from ${envelope.snapshot.senderLabel}",
+                            lastRelayNote = "Merged PQ-authenticated fluff block from ${envelope.snapshot.senderLabel}",
                             totalPacketsRelayed = it.totalPacketsRelayed + 1
                         )
                     }
@@ -544,6 +799,36 @@ class DtraP2pMeshEngine(
                 is P2pWireEnvelope.ChatWipe -> {
                     _incomingWipeFlow.emit(envelope.signal)
                 }
+                is P2pWireEnvelope.DecoyCover -> {
+                    if (!markPacketSeen(envelope.packetId)) return
+                    _meshStatus.update {
+                        it.copy(coverPacketsRelayed = it.coverPacketsRelayed + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun emitCoverTrafficTick() {
+        val candidates = peerMap.values.filter {
+            it.userId !in blacklistedPeerIds && it.host.isNotBlank() && it.port > 0
+        }
+        if (candidates.isEmpty()) return
+        val target = candidates[secureRandom.nextInt(candidates.size)]
+        val decoy = P2pWireEnvelope.DecoyCover(
+            packetId = "cov_${UUID.randomUUID()}",
+            epochBucket = System.currentTimeMillis() / 300_000L,
+            padding = "0".repeat(256)
+        )
+        runCatching {
+            sendEnvelopeOnce(
+                host = target.host,
+                port = target.port,
+                envelope = decoy,
+                expectedPeerId = target.userId
+            )
+            _meshStatus.update {
+                it.copy(coverPacketsRelayed = it.coverPacketsRelayed + 1)
             }
         }
     }
@@ -551,13 +836,19 @@ class DtraP2pMeshEngine(
     private fun sendAndAwaitHandshake(
         host: String,
         port: Int,
-        fallbackPeer: PeerWalletSummary
+        fallbackPeer: PeerWalletSummary,
+        expectedPeerId: String? = null
     ): PeerWalletSummary {
-        openOutboundSocket(host, port, timeoutMs = 7_000).use { sock ->
-            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
+        openOutboundSocket(host, port, timeoutMs = 10_000).use { sock ->
+            val session = P2pSecureChannel.performClientHandshake(
+                socket = sock,
+                localIdentity = resolveLocalChannelIdentity(),
+                expectedPeerId = expectedPeerId
+            )
+            recordAuthenticatedPeer(session.remotePeer)
+
             val myPeer = localIdentityPeer ?: PeerWalletSummary(
-                userId = "local_peer",
+                userId = resolveLocalChannelIdentity().peerId,
                 displayName = "DTRA Peer",
                 walletAddress = "",
                 pgpKeyId = ""
@@ -566,34 +857,41 @@ class DtraP2pMeshEngine(
                 peer = myPeer,
                 listenPort = _meshStatus.value.listeningPort
             )
-            writer.write(json.encodeToString<P2pWireEnvelope>(hello))
-            writer.newLine()
-            writer.flush()
+            session.sendJson(json.encodeToString<P2pWireEnvelope>(hello))
 
-            val replyLine = reader.readLine()?.trim()
+            val replyLine = session.receiveJson()?.trim()
             val reply = replyLine?.let { runCatching { json.decodeFromString<P2pWireEnvelope>(it) }.getOrNull() }
-            return if (reply is P2pWireEnvelope.Hello) {
+            return if (reply is P2pWireEnvelope.Hello && reply.peer.userId == session.remotePeer.peerId) {
                 reply.peer.copy(
                     host = host,
                     port = reply.listenPort.takeIf { it > 0 } ?: port,
+                    pgpPublicKeyBase64 = session.remotePeer.sigPublicKeyBase64,
                     isOnline = true,
                     isDirectTcpConnected = true,
                     lastSeenMillis = System.currentTimeMillis()
                 )
             } else {
-                fallbackPeer.copy(host = host, port = port, isOnline = true, isDirectTcpConnected = true)
+                throw SecurityException("Peer Hello identity did not match PQ-authenticated session identity")
             }
         }
     }
 
-    private fun sendEnvelopeOnce(host: String, port: Int, envelope: P2pWireEnvelope): Int {
+    private fun sendEnvelopeOnce(
+        host: String,
+        port: Int,
+        envelope: P2pWireEnvelope,
+        expectedPeerId: String? = null
+    ): Int {
         val rawJson = json.encodeToString<P2pWireEnvelope>(envelope)
         val padded = NetworkAdversaryModel.padToFixedBucket(rawJson)
-        openOutboundSocket(host, port, timeoutMs = 7_000).use { sock ->
-            val writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
-            writer.write(padded)
-            writer.newLine()
-            writer.flush()
+        openOutboundSocket(host, port, timeoutMs = 10_000).use { sock ->
+            val session = P2pSecureChannel.performClientHandshake(
+                socket = sock,
+                localIdentity = resolveLocalChannelIdentity(),
+                expectedPeerId = expectedPeerId
+            )
+            recordAuthenticatedPeer(session.remotePeer)
+            session.sendJson(padded)
         }
         return padded.toByteArray(Charsets.UTF_8).size
     }
@@ -711,11 +1009,14 @@ class DtraP2pMeshEngine(
     }
 
     private fun stopNsd() {
-        val mgr = nsdManager ?: return
-        regListener?.let { runCatching { mgr.unregisterService(it) } }
-        discListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
+        val mgr = nsdManager
+        if (mgr != null) {
+            regListener?.let { runCatching { mgr.unregisterService(it) } }
+            discListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
+        }
         regListener = null
         discListener = null
+        _meshStatus.update { it.copy(nsdActive = false) }
     }
 
     private fun resolveLocalIpv4Address(): String {

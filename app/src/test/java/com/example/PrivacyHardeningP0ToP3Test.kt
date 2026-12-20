@@ -810,7 +810,8 @@ class PrivacyHardeningP0ToP3Test {
         assertTrue("Valid LaBRADOR range proof must verify: ${verifyRes.second}", verifyRes.first)
         assertEquals(64, proof.rangeBits)
         assertTrue(proof.isBalanced)
-        assertTrue(proof.balanceResponseNorm in 1024L..32739L)
+        assertEquals(com.example.crypto.PqRangeProofEngine.SCHEME_ID, proof.proofVersion)
+        assertTrue("Verified balance response bit-width must be positive and within M_127 bound", proof.balanceResponseNorm in 1L..115L)
 
         // Invalid fee mismatch
         val badFeeRes = LatticeRangeProofEngine.verifyRangeProof(proof, declaredFee = 50L, assetId = "SAFETH")

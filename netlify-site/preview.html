@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DTRA Quantum — Sovereign Post-Quantum P2P Ledger, Dark-Web Mesh &amp; Zero-Trace Commerce</title>
+  <meta name="description" content="Download, install, and explore DTRA Quantum (v35.0): NIST post-quantum cryptography, primary SHA3 hash-ring + LaBRADOR range proofs, Orbot/Tor SOCKS5 routing, and 14-day max RAM-only FLAG_SECURE chat." />
+  <meta name="theme-color" content="#05070b" />
+  <style>
+    :root {
+      --bg-void: #05070b;
+      --bg-panel: #0b1017;
+      --bg-panel-elevated: #101722;
+      --bg-code: #070b10;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-glow: rgba(0, 229, 176, 0.42);
+      --teal: #00e5b0;
+      --cyan: #22d3ee;
+      --onion: #a855f7;
+      --amber: #f59e0b;
+      --text-main: #e6edf5;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --font-sans: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --max-width: 1180px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg-void); color: var(--text-main); }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(0, 229, 176, 0.08), transparent 36%),
+        radial-gradient(circle at 86% 18%, rgba(168, 85, 247, 0.09), transparent 34%),
+        linear-gradient(180deg, #04060a 0%, #070b12 50%, #05070b 100%);
+      color: var(--text-main);
+      overflow-x: hidden;
+    }
+
+    .matrix-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(ellipse at center, black 45%, transparent 92%);
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre, .mono { font-family: var(--font-mono); }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(5, 7, 11, 0.88);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-main);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border-glow);
+      background: #081018;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-meta { display: flex; flex-direction: column; line-height: 1.15; }
+    .brand-name { font-size: 1.02rem; }
+    .brand-sub { font-family: var(--font-mono); font-size: 0.7rem; color: var(--teal); }
+
+    .nav-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .nav-links a { color: var(--text-muted); font-size: 0.88rem; font-weight: 500; transition: color 0.15s ease; }
+    .nav-links a:hover { color: var(--teal); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      text-decoration: none !important;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--teal), var(--cyan));
+      color: #041014;
+      box-shadow: 0 0 24px rgba(0, 229, 176, 0.24);
+    }
+    .btn-primary:hover { box-shadow: 0 0 32px rgba(0, 229, 176, 0.4); }
+    .btn-outline {
+      background: rgba(16, 23, 34, 0.88);
+      color: var(--text-main);
+      border-color: var(--border-subtle);
+    }
+    .btn-outline:hover { border-color: var(--teal); color: var(--teal); }
+    .btn-onion {
+      background: rgba(168, 85, 247, 0.14);
+      color: #e9d5ff;
+      border-color: rgba(168, 85, 247, 0.45);
+    }
+    .btn-onion:hover { border-color: var(--onion); background: rgba(168, 85, 247, 0.24); }
+    .btn-sm { min-height: 36px; padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--text-muted);
+    }
+    .pill-teal { color: var(--teal); border-color: rgba(0, 229, 176, 0.4); background: rgba(0, 229, 176, 0.08); }
+    .pill-onion { color: #d8b4fe; border-color: rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.1); }
+    .pill-amber { color: #fcd34d; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--teal);
+      box-shadow: 0 0 8px var(--teal);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .hero { padding: 48px 0 36px; }
+    .hero-grid { display: grid; grid-template-columns: 1.15fr 0.95fr; gap: 28px; align-items: center; }
+    .hero h1 {
+      margin: 14px 0 14px;
+      font-size: clamp(1.95rem, 4.1vw, 3.1rem);
+      line-height: 1.09;
+      letter-spacing: -0.03em;
+    }
+    .hero h1 .accent {
+      background: linear-gradient(90deg, var(--teal), var(--cyan), #c084fc);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-lead { color: var(--text-muted); font-size: 1.02rem; max-width: 60ch; margin-bottom: 22px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    .telemetry-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .hero-card {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-glow);
+      background: linear-gradient(160deg, rgba(16, 23, 34, 0.96), rgba(7, 10, 16, 0.98));
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .hero-svg-banner {
+      width: 100%;
+      height: 175px;
+      display: block;
+      border-bottom: 1px solid var(--border-subtle);
+      background: radial-gradient(circle at 50% 45%, rgba(0, 229, 176, 0.14), rgba(168, 85, 247, 0.12) 48%, #06090f 85%);
+    }
+    .hero-terminal { padding: 16px 18px; font-family: var(--font-mono); font-size: 0.76rem; color: #cbd5e1; }
+    .term-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 5px 0;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.14);
+    }
+    .term-line:last-child { border-bottom: none; }
+    .term-key { color: var(--text-dim); }
+    .term-val { color: var(--teal); text-align: right; }
+
+    section { padding: 42px 0; }
+    .section-header { display: flex; flex-direction: column; gap: 6px; margin-bottom: 22px; }
+    .section-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--teal);
+    }
+    .section-title { margin: 0; font-size: clamp(1.45rem, 2.9vw, 2.1rem); letter-spacing: -0.02em; }
+    .section-desc { margin: 0; color: var(--text-muted); max-width: 68ch; font-size: 0.96rem; }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .card-glow {
+      border-color: var(--border-glow);
+      background: linear-gradient(180deg, rgba(16, 23, 34, 0.92), rgba(9, 13, 20, 0.96));
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+
+    .repo-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(34, 211, 238, 0.28);
+      background: rgba(7, 13, 22, 0.9);
+    }
+    .repo-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 300px; }
+    .repo-input {
+      flex: 1 1 190px;
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-code);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+    }
+    .repo-input:focus { outline: none; border-color: var(--cyan); }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 0.84rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text-main); border-color: rgba(34, 211, 238, 0.45); }
+    .tab-btn.active {
+      color: #041014;
+      background: linear-gradient(135deg, var(--teal), var(--cyan));
+      border-color: transparent;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .code-block {
+      margin: 10px 0;
+      padding: 13px 15px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-code);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .copy-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+    .step-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 9px; color: var(--text-muted); font-size: 0.92rem; }
+    .step-list strong { color: var(--text-main); }
+
+    .table-wrap { overflow-x: auto; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+    th {
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--teal);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .price-value { font-family: var(--font-mono); font-size: 1.85rem; font-weight: 700; color: var(--teal); margin: 6px 0 4px; }
+    .notice-box {
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.07);
+      color: #fde68a;
+      font-size: 0.86rem;
+    }
+
+    footer {
+      position: relative;
+      z-index: 1;
+      border-top: 1px solid var(--border-subtle);
+      padding: 28px 0 40px;
+      color: var(--text-dim);
+      font-size: 0.84rem;
+    }
+    .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: center; }
+
+    @media (max-width: 900px) {
+      .hero-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="matrix-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#00e5b0" stroke-width="1.8" fill="rgba(0,229,176,0.12)" />
+            <circle cx="12" cy="12" r="4" stroke="#a855f7" stroke-width="1.6" />
+            <circle cx="12" cy="12" r="1.5" fill="#22d3ee" />
+          </svg>
+        </div>
+        <div class="brand-meta">
+          <span class="brand-name">DTRA QUANTUM</span>
+          <span class="brand-sub">dtra-pqc-p2p-mainnet-v1 • v35.0</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#download">Download</a>
+        <a href="#install">Install Guide</a>
+        <a href="#learn">Architecture</a>
+        <a href="#prices">Price API</a>
+        <a href="#docs">Whitepaper &amp; Audit</a>
+      </nav>
+
+      <a class="btn btn-primary btn-sm" href="#download">Get APK v35.0</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="pill pill-onion">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            ONION RENDEZVOUS • ORBOT :9050 • PQ-ENCRYPTED P2P
+          </span>
+          <h1>
+            Sovereign <span class="accent">Post-Quantum</span> P2P Ledger &amp; Zero-Trace Dark-Web Commerce
+          </h1>
+          <p class="hero-lead">
+            <strong>DTRA Quantum</strong> runs a full 4-validator DAG node directly on Android with
+            <strong>NIST ML-DSA-65 / ML-KEM-768 / SHA3-256</strong>, LaBRADOR 64-bit lattice range proofs,
+            hardened Dandelion++ over Tor/I2P, and RAM-only <code>FLAG_SECURE</code> PGP messaging that
+            self-destructs within <strong>14 days max</strong>.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#download" data-link-apk>Download Signed APK (v35.0)</a>
+            <a class="btn btn-onion" href="#prices">Live Exchange Price API</a>
+            <a class="btn btn-outline" href="#install">Install Instructions</a>
+          </div>
+
+          <div class="telemetry-strip">
+            <span class="pill pill-teal">PQC ML-DSA-65 + ML-KEM-768</span>
+            <span class="pill pill-teal">Contracts v2.1.0 (5/5 Live)</span>
+            <span class="pill pill-amber">SAFETH/SFT 1x/24h • DTRA 2h API</span>
+          </div>
+        </div>
+
+        <aside class="hero-card" aria-label="Mainnet node specification summary">
+          <svg class="hero-svg-banner" viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="DTRA Quantum Post-Quantum DAG Mesh Illustration">
+            <defs>
+              <linearGradient id="meshGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#00e5b0" stop-opacity="0.8" />
+                <stop offset="50%" stop-color="#22d3ee" stop-opacity="0.65" />
+                <stop offset="100%" stop-color="#a855f7" stop-opacity="0.85" />
+              </linearGradient>
+            </defs>
+            <g stroke="url(#meshGrad)" stroke-width="1.2" opacity="0.5">
+              <line x1="60" y1="40" x2="180" y2="110" />
+              <line x1="180" y1="110" x2="300" y2="55" />
+              <line x1="300" y1="55" x2="430" y2="130" />
+              <line x1="430" y1="130" x2="540" y2="60" />
+              <line x1="90" y1="155" x2="180" y2="110" />
+              <line x1="180" y1="110" x2="300" y2="160" />
+              <line x1="300" y1="160" x2="430" y2="130" />
+              <line x1="300" y1="55" x2="300" y2="160" />
+            </g>
+            <g transform="translate(300,100)">
+              <polygon points="0,-54 47,-27 47,27 0,54 -47,27 -47,-27" fill="rgba(5,7,11,0.88)" stroke="#00e5b0" stroke-width="2" />
+              <circle r="30" fill="none" stroke="#a855f7" stroke-width="1.6" stroke-dasharray="5 4" />
+              <circle r="13" fill="rgba(0,229,176,0.18)" stroke="#22d3ee" stroke-width="1.8" />
+              <circle r="4" fill="#00e5b0" />
+            </g>
+            <g fill="#00e5b0">
+              <circle cx="60" cy="40" r="4" />
+              <circle cx="180" cy="110" r="5" fill="#22d3ee" />
+              <circle cx="300" cy="55" r="4.5" fill="#a855f7" />
+              <circle cx="430" cy="130" r="5" />
+              <circle cx="540" cy="60" r="4" fill="#a855f7" />
+              <circle cx="90" cy="155" r="4" fill="#22d3ee" />
+              <circle cx="300" cy="160" r="4" fill="#a855f7" />
+            </g>
+            <text x="18" y="24" fill="#94a3b8" font-family="monospace" font-size="11">MAINNET :: dtra-pqc-p2p-mainnet-v1</text>
+            <text x="18" y="186" fill="#00e5b0" font-family="monospace" font-size="11">SHA3-256 RING + ML-LSAG v2 (16..128) + LaBRADOR 64-BIT</text>
+          </svg>
+          <div class="hero-terminal">
+            <div class="term-line">
+              <span class="term-key">ANDROID PACKAGE</span>
+              <span class="term-val">com.aistudio.dtraquantum.vqxkzm</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">SUPPORTED OS</span>
+              <span class="term-val">Android 7.0+ (API 24–37)</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">OVERLAY TRANSPORT</span>
+              <span class="term-val">DTRA-P2P-PQCHAN-V1 • Tor :9050 / I2P :4447</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">EPHEMERAL CHAT</span>
+              <span class="term-val">RAM CharArray • 14d Max TTL • FLAG_SECURE</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">ORACLE CADENCE</span>
+              <span class="term-val">SAFETH/SFT 1x/24h • DTRA Every 2h</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD HUB -->
+    <section id="download">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 01. BINARY RELEASE MIRROR</span>
+          <h2 class="section-title">Download DTRA Quantum v35.0 (Build 35)</h2>
+          <p class="section-desc">
+            Currently ships natively for <strong>Android 7.0 or newer</strong> (<code>minSdk 24</code>, <code>targetSdk 37</code>).
+            Native iOS, Windows, macOS, and Linux desktop installers are not yet available—the repo scripts compile the Android APK from your desktop.
+          </p>
+        </div>
+
+        <div class="repo-bar">
+          <div>
+            <strong style="display:block;font-size:0.9rem;">GitHub Release Mirror Configuration</strong>
+            <span id="repoStatusNote" class="mono" style="font-size:0.78rem;color:var(--text-muted);">
+              Enter your GitHub owner/repo to bind direct release downloads.
+            </span>
+          </div>
+          <form id="githubRepoForm" class="repo-form">
+            <label for="githubRepoInput" class="mono" style="font-size:0.78rem;color:var(--cyan);">repo:</label>
+            <input id="githubRepoInput" class="repo-input" type="text" placeholder="owner/dtra-quantum" aria-label="GitHub repository owner/repo" />
+            <button class="btn btn-outline btn-sm" type="submit">Bind Mirror</button>
+          </form>
+        </div>
+
+        <div class="grid-3">
+          <article class="card card-glow">
+            <span class="pill pill-teal">RECOMMENDED • ANDROID</span>
+            <h3 style="margin:12px 0 8px;">Signed Release APK</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:16px;">
+              R8-minified, hardware Keystore ready production build (<code>DTRA-Quantum-v35.0-release.apk</code>) for direct Android installation.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-primary btn-sm" href="#install" data-link-apk>Download APK</a>
+              <a class="btn btn-outline btn-sm" href="#install" data-link-releases>All Releases</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="pill pill-onion">INTEGRITY VERIFICATION</span>
+            <h3 style="margin:12px 0 8px;">SHA-256 Checksums</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:16px;">
+              Verify every byte of your APK or Play Bundle before sideloading with <code>SHA256SUMS.txt</code> from GitHub Releases.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-onion btn-sm" href="#install" data-link-sha>Get SHA256SUMS.txt</a>
+              <a class="btn btn-outline btn-sm" href="#install" data-link-aab>Download .AAB</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="pill">OFFLINE &amp; SOURCE BUILD</span>
+            <h3 style="margin:12px 0 8px;">Build From Source</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:16px;">
+              Audit every line of Kotlin, BouncyCastle PQC, and smart contracts yourself and compile locally on Linux, macOS, or Windows.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-outline btn-sm" href="#install">View Build Commands</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALL GUIDE -->
+    <section id="install">
+      <div class="container" data-tab-group>
+        <div class="section-header">
+          <span class="section-kicker">// 02. DEPLOYMENT &amp; VERIFICATION</span>
+          <h2 class="section-title">How to Install &amp; Harden Your Node</h2>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Install methods">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab-target="apk">1. Direct Android APK</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="adb">2. ADB USB Install</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="source">3. Compile From Source</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="orbot">4. Connect Orbot / Tor</button>
+        </div>
+
+        <div class="card tab-panel active" data-tab-panel="apk">
+          <ol class="step-list">
+            <li><strong>Download Release Artifacts:</strong> Grab <code>DTRA-Quantum-v35.0-release.apk</code> and <code>SHA256SUMS.txt</code> from GitHub Releases.</li>
+            <li><strong>Verify SHA-256 Checksum:</strong> Ensure your download matches the signed CI checksum before transferring to your phone:</li>
+          </ol>
+          <div class="copy-row" style="margin-top:12px;">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Linux / macOS Terminal</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdVerifyUnix">Copy</button>
+          </div>
+          <pre id="cmdVerifyUnix" class="code-block">sha256sum -c SHA256SUMS.txt</pre>
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--cyan);">Windows PowerShell</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdVerifyWin">Copy</button>
+          </div>
+          <pre id="cmdVerifyWin" class="code-block">Get-FileHash .\DTRA-Quantum-v35.0-release.apk -Algorithm SHA256</pre>
+          <ol class="step-list" start="3" style="margin-top:8px;">
+            <li><strong>Sideload &amp; Back Up Identity Vault:</strong> Install the <code>.apk</code>, open <em>Identity Vault</em> in the app top bar, and export a <code>PBKDF2WithHmacSHA256 + AES-256-GCM</code> offline backup.</li>
+          </ol>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="adb">
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Install or upgrade via ADB (Android 7.0+)</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdAdbInstall">Copy</button>
+          </div>
+          <pre id="cmdAdbInstall" class="code-block">adb install -r DTRA-Quantum-v35.0-release.apk</pre>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="source">
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Linux / macOS — JDK 21 + Android SDK (API 37)</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdSourceUnix">Copy</button>
+          </div>
+          <pre id="cmdSourceUnix" class="code-block" data-git-clone>git clone https://github.com/YOUR_GITHUB_USER/dtra-quantum.git
+cd dtra-quantum
+./gradlew :app:testDebugUnitTest --no-daemon
+./build-android.sh release</pre>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="orbot">
+          <ol class="step-list">
+            <li><strong>Auto Play Store Redirect:</strong> Tapping <strong>Connect Orbot</strong> in DTRA Quantum checks if <code>org.torproject.android</code> is installed. If missing, it opens Google Play directly to Orbot's install page.</li>
+            <li><strong>SOCKS5 Handshake on Mainnet:</strong> Once installed, DTRA connects to <code>127.0.0.1:9050</code> (<code>:9150</code> or I2P <code>:4447</code>), routing <code>.onion</code> / public peers through Tor without DNS leaks while keeping local Wi-Fi RFC1918 LAN peers fast.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEARN ARCHITECTURE -->
+    <section id="learn">
+      <div class="container" data-tab-group>
+        <div class="section-header">
+          <span class="section-kicker">// 03. ARCHITECTURE &amp; PRIVACY STACK</span>
+          <h2 class="section-title">How DTRA Quantum Protects Every Layer</h2>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Architecture modules">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab-target="pqc">Post-Quantum &amp; Rings</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="mesh">Dark-Web Mesh &amp; Dandelion++</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="chat">14d Ephemeral Chat &amp; Escrow</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="contracts">5 Smart Contracts (v2.1.0)</button>
+        </div>
+
+        <div class="tab-panel active" data-tab-panel="pqc">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-teal">DUAL-LAYER ANONYMITY</span>
+              <h3 style="margin:10px 0 8px;">Primary SHA3 Hash-Ring + ML-LSAG v2</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Base anonymity uses unconditional <strong>NIST FIPS 202 SHA3-256</strong> Merkle binding (<code>DTRA-HASH-RING-PRIMARY-SHA3-V1</code>) paired with cyclotomic lattice ring <code>ML-LSAG v2</code> scaling <strong>16 &rarr; 128</strong> and canonical per-coin nullifiers.
+              </p>
+            </div>
+            <div class="card">
+              <span class="pill pill-onion">UNIFIED SINGLE POOL</span>
+              <h3 style="margin:10px 0 8px;">LaBRADOR 64-Bit Range Proofs</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Verifies <code>0 &le; v &lt; 2^64</code> and exact value conservation over Module-LWE commitments inside a single unified asset pool per token—zero denomination bucket leakage.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="mesh">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-onion">ORIGIN-FREE PROPAGATION</span>
+              <h3 style="margin:10px 0 8px;">Hardened Dandelion++ &amp; Derived Bounds</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Strips <code>originPeerId</code>, rotates per-hop <code>rendezvousTag</code>, randomizes <code>2..4</code> stem hops + delays (<code>120..650 ms</code>), pads frames to <code>1–256 KB</code>, and computes <code>1 - (1 - k/N)^h</code> honestly.
+              </p>
+            </div>
+            <div class="card">
+              <span class="pill pill-teal">FORWARD-SECRET TCP</span>
+              <h3 style="margin:10px 0 8px;">DTRA-P2P-PQCHAN-V1 &amp; .onion Invites</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Ephemeral <strong>ML-KEM-768</strong> key exchange + mutual <strong>ML-DSA</strong> identity binding + directional <code>AES-256-GCM</code> framing over Tor/I2P SOCKS5.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="chat">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-teal">14D MAX SELF-DESTRUCT • NO SCREENSHOTS</span>
+              <h3 style="margin:10px 0 8px;">RAM-Only PGP Chat (<code>FLAG_SECURE</code>)</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Zero SQLite message persistence. Holds messages in volatile RAM <code>CharArray</code> buffers wiped with <code>\u0000</code>, caps lifetime at <strong>14 days max</strong> (defaults to 14d, down to 10s), and locks screen capture via <code>FLAG_SECURE</code> + Android 13+ <code>setRecentsScreenshotEnabled(false)</code>.
+              </p>
+            </div>
+            <div class="card">
+              <span class="pill pill-onion">ZERO-TRACE COMMERCE</span>
+              <h3 style="margin:10px 0 8px;">Anonymous Listings &amp; Auto-Delete Escrow</h3>
+              <p style="color:var(--text-muted);font-size:0.9rem;">
+                Default-ON anonymous listings with fresh ephemeral listing keys, blurred <code>FLAG_SECURE</code> Product Image NFTs, 2-of-3 SHA3-256 HTLC escrow, and automatic purge of tracking hashes upon positive feedback.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="contracts">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Contract (v2.1.0)</th><th>Address</th><th>Role &amp; Guarantees</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>DtraProductMarketV1</strong></td><td class="mono">0.0.1464649-MKT</td><td>Default-ON anonymous listings, custom categories, <code>FLAG_SECURE</code> Image NFTs, ML-LSAG v2 attestation.</td></tr>
+                  <tr><td><strong>DtraEscrowTrackFeedbackV1</strong></td><td class="mono">0.0.1464649-ESC</td><td>2-of-3 HTLC lock, salted SHA3-256 tracking commitments, auto-purge on positive feedback.</td></tr>
+                  <tr><td><strong>DtraCsvSafethSwapV1</strong></td><td class="mono">0.0.1464649-CSV</td><td>Real user CSV ingestion (Amazon, eBay, Temu, Facebook), SHA3 PII redaction, SAFETH Cash minting.</td></tr>
+                  <tr><td><strong>DtraWalletVaultV1</strong></td><td class="mono">0.0.1464649-WLT</td><td>Multi-token treasury (`SAFETH`, `SFT`, `DTRA`), pinned ML-DSA-65 admin controls, atomic genesis launch.</td></tr>
+                  <tr><td><strong>DtraConfidentialPrivacyV1</strong></td><td class="mono">0.0.1464649-ZKP</td><td>Nullifiers, SHA3 + ML-LSAG v2 + LaBRADOR range proofs, 14d max ephemeral PGP verification.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE TOKEN ORACLE API -->
+    <section id="prices">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 04. EXCHANGE PRICE ORACLE API</span>
+          <h2 class="section-title">Live Token Prices &amp; Strict API Update Cadence</h2>
+          <p class="section-desc">
+            Read-only JSON exchange oracle endpoints (<code>dtra-price-oracle-v1</code>). Rate-limited natively in the node and API server: <strong>Safeth Cash</strong> &amp; <strong>Safeth Token</strong> update at most <strong>1x every 24 hours</strong>, while <strong>DTRA Token</strong> updates every <strong>2 hours</strong>.
+          </p>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:18px;">
+          <article class="card">
+            <span class="pill pill-teal">FIXED PEG • 1x / 24h</span>
+            <h3 style="margin:10px 0 2px;">Safeth Cash (<code>SAFETH</code>)</h3>
+            <div id="priceSafeth" class="price-value">$0.10</div>
+            <p class="mono" style="font-size:0.76rem;color:var(--text-muted);margin:0;">0.0.1464649-CASH • SAFETH/USD • 86400s</p>
+          </article>
+
+          <article class="card">
+            <span class="pill pill-teal">FIXED PEG • 1x / 24h</span>
+            <h3 style="margin:10px 0 2px;">Safeth Token (<code>SFT</code>)</h3>
+            <div id="priceSft" class="price-value">$1.00</div>
+            <p class="mono" style="font-size:0.76rem;color:var(--text-muted);margin:0;">0.0.1464649-SFT • SFT/USD • 86400s</p>
+          </article>
+
+          <article class="card card-glow">
+            <span class="pill pill-onion">DYNAMIC • EVERY 2h</span>
+            <h3 style="margin:10px 0 2px;">DTRA Token (<code>DTRA</code>)</h3>
+            <div id="priceDtra" class="price-value">$10.00</div>
+            <p class="mono" style="font-size:0.76rem;color:var(--text-muted);margin:0;">0.0.1464649-DTRA-T • DTRA/USD • 7200s</p>
+          </article>
+        </div>
+
+        <div class="card">
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.8rem;color:var(--teal);">
+              Oracle Endpoint: <span id="oracleEndpointUrl">/api/v1/prices</span>
+            </span>
+            <button id="copyOracleUrlBtn" class="btn btn-outline btn-sm" type="button" data-copy-text="/api/v1/prices">Copy URL</button>
+          </div>
+          <pre id="oracleJsonPreview" class="code-block" style="max-height:280px;"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOCS & INFO -->
+    <section id="docs">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 05. WHITEPAPER &amp; AUDIT PACKET</span>
+          <h2 class="section-title">Primary Documentation &amp; Verification</h2>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill pill-teal">WHITEPAPER v18.0</span>
+            <h3 style="margin:10px 0 6px;">DTRA Quantum Protocol Spec</h3>
+            <p style="color:var(--text-muted);font-size:0.88rem;margin:0;">
+              Covers SHA3 Hash-Ring + ML-LSAG v2, LaBRADOR proofs, Dandelion++ upper bound, Orbot SOCKS5 probing, 14d RAM-only chat, and 24h/2h Exchange Price API.
+            </p>
+          </div>
+          <div class="card">
+            <span class="pill pill-onion">MAINNET RELEASE ARTICLE</span>
+            <h3 style="margin:10px 0 6px;">Exchange &amp; Node Overview</h3>
+            <p style="color:var(--text-muted);font-size:0.88rem;margin:0;">
+              Executive launch summary for exchanges listing SAFETH ($0.10), SFT ($1.00), and DTRA ($10.00+) via <code>dtra-price-oracle-v1</code>.
+            </p>
+          </div>
+          <div class="card">
+            <span class="pill pill-teal">IN-HOUSE AUDIT DONE</span>
+            <h3 style="margin:10px 0 6px;">Remediation &amp; IACR Packet</h3>
+            <p style="color:var(--text-muted);font-size:0.88rem;margin:0;">
+              Documents remediated findings (IH-01 through IH-08), full JUnit/Robolectric test matrix, and open external peer review packet.
+            </p>
+          </div>
+        </div>
+
+        <div class="notice-box" style="margin-top:18px;">
+          <strong>Self-Contained Browser Preview &amp; Netlify Sync:</strong> This standalone HTML file works directly in any desktop or mobile browser, inside the DTRA Quantum app WebView, or deployed cleanly on Netlify via <code>netlify-site/</code>.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>DTRA Quantum</strong> &copy; 2026 Safeth Ministries. All Rights Reserved.
+        Authored by Rev. Joseph W. Lathus (<a href="mailto:JoeTattooski@gmail.com">JoeTattooski@gmail.com</a>).
+      </div>
+      <div class="mono" style="font-size:0.78rem;color:var(--text-muted);">
+        App v35.0 • Contracts v2.1.0 • Whitepaper v18.0
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+      const DEFAULT_GITHUB_REPO = "YOUR_GITHUB_USER/dtra-quantum";
+      const RELEASE_TAG = "v35.0";
+      const STORAGE_KEY = "dtra_quantum_github_repo";
+
+      const BASELINE_ORACLE = {
+        schema: "dtra-price-oracle-v1",
+        network: "dtra-pqc-p2p-mainnet-v1",
+        baseCurrency: "USD",
+        oracleSource: "DTRA_DAG_CONSENSUS_STATE",
+        demandRegime: "BALANCED",
+        dtraDemandOps: 0,
+        updateCadenceSeconds: { SAFETH: 86400, SFT: 86400, DTRA: 7200 },
+        prices: { SAFETH: 0.1, SFT: 1.0, DTRA: 10.0 },
+        tokens: [
+          { symbol: "SAFETH", name: "Safeth Cash", contractAddress: "0.0.1464649-CASH", pair: "SAFETH/USD", priceUsd: 0.1, updateIntervalSeconds: 86400, updateCadenceLabel: "1x / 24h" },
+          { symbol: "SFT", name: "Safeth Token", contractAddress: "0.0.1464649-SFT", pair: "SFT/USD", priceUsd: 1.0, updateIntervalSeconds: 86400, updateCadenceLabel: "1x / 24h" },
+          { symbol: "DTRA", name: "DTRA Token", contractAddress: "0.0.1464649-DTRA-T", pair: "DTRA/USD", priceUsd: 10.0, updateIntervalSeconds: 7200, updateCadenceLabel: "Every 2h" }
+        ]
+      };
+
+      function sanitizeRepo(raw) {
+        const cleaned = (raw || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+        return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleaned) ? cleaned : null;
+      }
+
+      function applyRepoLinks(repoSlug) {
+        const isPlaceholder = repoSlug === DEFAULT_GITHUB_REPO || !repoSlug;
+        const base = `https://github.com/${repoSlug}`;
+        const latestDownload = `${base}/releases/latest/download`;
+        document.querySelectorAll("[data-link-apk]").forEach((el) => el.setAttribute("href", isPlaceholder ? "#install" : `${latestDownload}/DTRA-Quantum-${RELEASE_TAG}-release.apk`));
+        document.querySelectorAll("[data-link-aab]").forEach((el) => el.setAttribute("href", isPlaceholder ? "#install" : `${latestDownload}/DTRA-Quantum-${RELEASE_TAG}-release.aab`));
+        document.querySelectorAll("[data-link-sha]").forEach((el) => el.setAttribute("href", isPlaceholder ? "#install" : `${latestDownload}/SHA256SUMS.txt`));
+        document.querySelectorAll("[data-link-releases]").forEach((el) => el.setAttribute("href", isPlaceholder ? "#install" : `${base}/releases`));
+        document.querySelectorAll("[data-git-clone]").forEach((el) => {
+          el.textContent = `git clone ${base}.git\ncd ${repoSlug.split("/")[1] || "dtra-quantum"}\n./gradlew :app:testDebugUnitTest --no-daemon\n./build-android.sh release`;
+        });
+        const hint = document.getElementById("repoStatusNote");
+        if (hint) {
+          hint.textContent = isPlaceholder
+            ? "Enter your GitHub owner/repo (e.g. SafethMinistries/dtra-quantum) to bind direct release links."
+            : `Active GitHub Release Mirror: github.com/${repoSlug} (${RELEASE_TAG})`;
+        }
+      }
+
+      function initRepoControl() {
+        const input = document.getElementById("githubRepoInput");
+        const form = document.getElementById("githubRepoForm");
+        let saved = DEFAULT_GITHUB_REPO;
+        try {
+          const fromQuery = sanitizeRepo(new URLSearchParams(window.location.search).get("repo"));
+          const fromStorage = sanitizeRepo(localStorage.getItem(STORAGE_KEY));
+          saved = fromQuery || fromStorage || DEFAULT_GITHUB_REPO;
+        } catch (_) {}
+        if (input && saved !== DEFAULT_GITHUB_REPO) input.value = saved;
+        applyRepoLinks(saved);
+        if (form && input) {
+          form.addEventListener("submit", (ev) => {
+            ev.preventDefault();
+            const parsed = sanitizeRepo(input.value);
+            if (!parsed) return;
+            try { localStorage.setItem(STORAGE_KEY, parsed); } catch (_) {}
+            applyRepoLinks(parsed);
+          });
+        }
+      }
+
+      function initTabGroups() {
+        document.querySelectorAll("[data-tab-group]").forEach((group) => {
+          const buttons = group.querySelectorAll("[data-tab-target]");
+          const panels = group.querySelectorAll("[data-tab-panel]");
+          buttons.forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const target = btn.getAttribute("data-tab-target");
+              buttons.forEach((b) => {
+                const active = b === btn;
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-selected", active ? "true" : "false");
+              });
+              panels.forEach((panel) => {
+                panel.classList.toggle("active", panel.getAttribute("data-tab-panel") === target);
+              });
+            });
+          });
+        });
+      }
+
+      function initCopyButtons() {
+        document.querySelectorAll("[data-copy-target], [data-copy-text]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            let text = btn.getAttribute("data-copy-text") || "";
+            const targetId = btn.getAttribute("data-copy-target");
+            if (!text && targetId) {
+              const node = document.getElementById(targetId);
+              text = node ? node.textContent.trim() : "";
+            }
+            if (!text) return;
+            const original = btn.textContent;
+            try {
+              await navigator.clipboard.writeText(text);
+              btn.textContent = "Copied!";
+            } catch (_) {
+              btn.textContent = "Select & Copy";
+            }
+            setTimeout(() => { btn.textContent = original; }, 1600);
+          });
+        });
+      }
+
+      function renderOraclePayload(payload) {
+        const pre = document.getElementById("oracleJsonPreview");
+        const setPrice = (id, val) => {
+          const el = document.getElementById(id);
+          if (el && typeof val === "number") el.textContent = `$${val.toFixed(2)}`;
+        };
+        if (payload && payload.prices) {
+          setPrice("priceSafeth", payload.prices.SAFETH);
+          setPrice("priceSft", payload.prices.SFT);
+          setPrice("priceDtra", payload.prices.DTRA);
+        }
+        if (pre) pre.textContent = JSON.stringify(payload || BASELINE_ORACLE, null, 2);
+      }
+
+      async function initOraclePreview() {
+        const urlLabel = document.getElementById("oracleEndpointUrl");
+        const copyBtn = document.getElementById("copyOracleUrlBtn");
+        const isHttpLocal = window.location.protocol === "http:" || (window.location.protocol === "https:" && window.location.hostname !== "dtra-quantum.local");
+        const endpoint = isHttpLocal ? `${window.location.origin}/api/v1/prices` : "http://127.0.0.1:8787/api/v1/prices";
+        if (urlLabel) urlLabel.textContent = endpoint;
+        if (copyBtn) copyBtn.setAttribute("data-copy-text", endpoint);
+
+        if (window.__DTRA_LIVE_ORACLE) {
+          renderOraclePayload(window.__DTRA_LIVE_ORACLE);
+          return;
+        }
+        renderOraclePayload(BASELINE_ORACLE);
+
+        if (!isHttpLocal) return;
+        for (const path of ["/api/v1/prices", "api/v1/prices.json"]) {
+          try {
+            const res = await fetch(path, { cache: "no-store" });
+            if (res.ok) {
+              const payload = await res.json();
+              if (payload && payload.prices) {
+                renderOraclePayload(payload);
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        initRepoControl();
+        initTabGroups();
+        initCopyButtons();
+        initOraclePreview();
+      });
+    })();
+  </script>
+</body>
+</html>

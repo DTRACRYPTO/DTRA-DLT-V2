@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.dtraquantum.vqxkzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 34
-    versionName = "34.0"
+    versionCode = 35
+    versionName = "35.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -44,7 +44,7 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -128,6 +128,9 @@ dependencies {
   implementation(libs.bouncycastle.bcprov)
   implementation(libs.bouncycastle.bcpkix)
   implementation(libs.zxing.core)
+  implementation(libs.sqlcipher.android)
+  implementation(libs.androidx.sqlite.ktx)
+  implementation(libs.androidx.biometric)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

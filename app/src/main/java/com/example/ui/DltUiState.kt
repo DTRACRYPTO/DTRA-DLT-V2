@@ -14,6 +14,7 @@ import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DtraContractModule
 import com.example.dlt.DtraDataNft
 import com.example.dlt.DtraPriceOracleState
+import com.example.dlt.PriceOracleApiServer
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.EscrowStatus
@@ -91,6 +92,9 @@ data class DltUiState(
     val purchaseFeedbackIsError: Boolean = false,
     val verifiedTokenPurchases: List<TokenPurchaseEntity> = emptyList(),
     val nativeTokenStates: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
+    val isPinnedTreasuryAdmin: Boolean = false,
+    val adminPubKeyBase64: String = "",
+    val hasAnyAdminPin: Boolean = false,
     val recentTreasurySends: List<TreasuryDistributionItem> = emptyList(),
     val receivedTokenBalances: Map<String, BigInteger> = emptyMap(),
     val contractDeployMessage: String? = null,
@@ -108,6 +112,9 @@ data class DltUiState(
     val activeDepositAlert: DepositAlert? = null,
     val walletDagActivity: List<WalletDagActivityItem> = emptyList(),
     val priceOracle: DtraPriceOracleState = DtraPriceOracleState(),
+    val isPriceApiRunning: Boolean = false,
+    val priceApiPort: Int = PriceOracleApiServer.DEFAULT_PORT,
+    val priceApiStatusMessage: String? = null,
     val marketFeedbackMessage: String? = null,
     val marketFeedbackIsError: Boolean = false,
     val marketListingCreatedCount: Int = 0,
@@ -122,10 +129,21 @@ data class DltUiState(
     val localP2pInviteUri: String = "",
     val ephemeralMessages: List<EphemeralPgpMessageUi> = emptyList(),
     val selectedChatPeerId: String = "",
-    val selectedChatTtlMillis: Long = 30_000L,
+    val selectedChatTtlMillis: Long = com.example.crypto.PgpMessageEngine.DEFAULT_TTL_MILLIS,
     val chatBurnAfterRead: Boolean = false,
     val chatStatusMessage: String? = null,
-    val chatStatusIsError: Boolean = false
+    val chatStatusIsError: Boolean = false,
+    // Pre-mainnet privacy & security hardening controls
+    val allowPriceApiLanExposure: Boolean = false,
+    val strictTorOnly: Boolean = false,
+    val suppressMdnsDiscovery: Boolean = false,
+    val coverTrafficEnabled: Boolean = true,
+    val isSqlCipherEnabled: Boolean = false,
+    val hasPrivacyPinConfigured: Boolean = false,
+    val hasDuressPinConfigured: Boolean = false,
+    val isBiometricLockEnabled: Boolean = false,
+    val isAppLocked: Boolean = false,
+    val isDuressDecoyMode: Boolean = false
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -317,8 +335,18 @@ data class DltUiState(
                     .thenBy { nodeNumberFor(it.userId) }
             )
 
+    val hasCompileTimeAdminPin: Boolean
+        get() = DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()
+
+    val adminPubKeyFingerprintSha3: String
+        get() = DtraTokenRegistry.computePublicKeySha3(adminPubKeyBase64)
+
     val isTokenAdmin: Boolean
-        get() = DtraTokenRegistry.isAuthorizedMinter(userEmail)
+        get() = if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) {
+            DtraTokenRegistry.isAuthorizedAdminKey(adminPubKeyBase64)
+        } else {
+            isPinnedTreasuryAdmin
+        }
 
     fun launchedTokenState(symbol: String): LaunchedTokenState? =
         nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }

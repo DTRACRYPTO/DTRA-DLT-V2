@@ -69,7 +69,7 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                 val messageId = args["messageId"] ?: "msg_$now"
                 val senderPeerId = args["senderPeerId"] ?: "peer_sender"
                 val recipientPeerId = args["recipientPeerId"] ?: "peer_recipient"
-                val ttlMillis = args["ttlMillis"]?.toLongOrNull()?.coerceAtLeast(5_000L) ?: 30_000L
+                val requestedTtl = args["ttlMillis"]?.toLongOrNull() ?: com.example.crypto.PgpMessageEngine.DEFAULT_TTL_MILLIS
                 val burnAfterRead = args["burnAfterRead"]?.toBooleanStrictOrNull() ?: true
                 val flagSecureEnabled = args["flagSecureEnabled"]?.toBooleanStrictOrNull() ?: true
 
@@ -84,12 +84,24 @@ class DtraConfidentialPrivacyContract : DtraSmartContract {
                     )
                 }
 
+                if (requestedTtl > com.example.crypto.PgpMessageEngine.MAX_TTL_MILLIS || requestedTtl <= 0L) {
+                    return ContractCallOutput(
+                        success = false,
+                        returnData = "EPHEMERAL_CHAT_POLICY_REJECTED: Max self-destruct TTL is 14 days (${com.example.crypto.PgpMessageEngine.MAX_TTL_MILLIS}ms)",
+                        gasUsed = 8_000L,
+                        newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_CHAT_TTL|$messageId"),
+                        proofDigest = "MAX_TTL_14D_REQUIRED",
+                        logMessage = "DtraConfidentialPrivacyV1 rejected ephemeral PGP session exceeding 14-day max self-destruct policy."
+                    )
+                }
+                val ttlMillis = com.example.crypto.PgpMessageEngine.clampTtlMillis(requestedTtl)
+
                 // Store only an irreversible session digest (zero plaintext, zero Room tables)
                 val newRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|EPHEMERAL_PGP|$messageId|$senderPeerId|$recipientPeerId|$ttlMillis|$burnAfterRead|$now")
                 val zkProof = QuantumCryptoEngine.sha3_256Hex("ZK_PGP_RAM|$messageId").take(20)
                 ContractCallOutput(
                     success = true,
-                    returnData = "EPHEMERAL_PGP_SESSION_ATTESTED: RAM-only CharArray buffer (TTL=${ttlMillis}ms, burnOnView=$burnAfterRead, FLAG_SECURE=true, 0 DB traces)",
+                    returnData = "EPHEMERAL_PGP_SESSION_ATTESTED: RAM-only CharArray buffer (TTL=${ttlMillis}ms, max14d=true, burnOnView=$burnAfterRead, FLAG_SECURE=true, 0 DB traces)",
                     gasUsed = 29_000L,
                     newEncryptedStateRoot = newRoot,
                     proofDigest = zkProof,

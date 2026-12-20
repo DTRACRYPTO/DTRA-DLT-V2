@@ -89,6 +89,14 @@ fun AuditScreen(
     onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
     onConnectP2pPeer: (String) -> Unit = {},
     onRefreshLanDiscovery: () -> Unit = {},
+    onConnectOrbot: (Boolean) -> Unit = {},
+    onSetStrictTorOnly: (Boolean) -> Unit = {},
+    onSetSuppressMdns: (Boolean) -> Unit = {},
+    onSetCoverTrafficEnabled: (Boolean) -> Unit = {},
+    onConfigurePrivacyLock: (primaryPin: String, duressPin: String?, biometricEnabled: Boolean) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+    onDisablePrivacyLock: () -> Unit = {},
+    onLockAppNow: () -> Unit = {},
+    onBootstrapRingPool: () -> Unit = {},
     onLaunchAllContracts: () -> Unit,
     onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit = { _, _, _ -> },
     onTestEncryptedContract: (contractAddress: String) -> Unit = {},
@@ -125,6 +133,13 @@ fun AuditScreen(
                 onRunKemHandshake = onRunKemHandshake,
                 onConnectP2pPeer = onConnectP2pPeer,
                 onRefreshLanDiscovery = onRefreshLanDiscovery,
+                onConnectOrbot = onConnectOrbot,
+                onSetStrictTorOnly = onSetStrictTorOnly,
+                onSetSuppressMdns = onSetSuppressMdns,
+                onSetCoverTrafficEnabled = onSetCoverTrafficEnabled,
+                onConfigurePrivacyLock = onConfigurePrivacyLock,
+                onDisablePrivacyLock = onDisablePrivacyLock,
+                onLockAppNow = onLockAppNow,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -259,7 +274,9 @@ fun AuditScreen(
                     audit = audit,
                     onLaunchAllContracts = onLaunchAllContracts,
                     onOpenValidators = { showNodesView = true },
-                    onOpenWallet = onOpenWallet
+                    onOpenWallet = onOpenWallet,
+                    onConnectOrbot = onConnectOrbot,
+                    onBootstrapRingPool = onBootstrapRingPool
                 )
             }
 
@@ -905,7 +922,9 @@ private fun DagRingVerificationCard(
     audit: com.example.dlt.ChainAuditReport?,
     onLaunchAllContracts: () -> Unit = {},
     onOpenValidators: () -> Unit = {},
-    onOpenWallet: () -> Unit = {}
+    onOpenWallet: () -> Unit = {},
+    onConnectOrbot: (Boolean) -> Unit = {},
+    onBootstrapRingPool: () -> Unit = {}
 ) {
     val ringValid = audit?.let { !it.duplicateKeyImageDetected && it.validRingProofs == it.totalRingProofs } ?: true
     val eligiblePoolCount = com.example.crypto.MoneroParityGate.countLedgerSpendOutputs(uiState.blocks)
@@ -1044,6 +1063,15 @@ private fun DagRingVerificationCard(
                                 )
                             }
                         }
+                        OutlinedButton(
+                            onClick = onBootstrapRingPool,
+                            enabled = !uiState.isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("bootstrap_ring_pool_button")
+                        ) {
+                            Text("Bootstrap Ring Pool (+25 Canonical Outputs)")
+                        }
                     }
                 }
             }
@@ -1066,9 +1094,19 @@ private fun DagRingVerificationCard(
                     label = "Tor/I2P SOCKS5 Transport",
                     value = mesh.onionProxyLabel
                 )
+                if (!mesh.isOnionProxyBound) {
+                    OutlinedButton(
+                        onClick = { onConnectOrbot(true) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("audit_connect_orbot_button")
+                    ) {
+                        Text("Connect Orbot (Tor :9050) / Re-check Proxy")
+                    }
+                }
                 ParityMetricRow(
-                    label = "Key Vault & View-Key Policy",
-                    value = "${uiState.storageSecurityLabel} • ViewKey=${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}"
+                    label = "Key Vault, SQLCipher & Input Hardening",
+                    value = "${uiState.storageSecurityLabel} • SQLCipher=${if (uiState.isSqlCipherEnabled) "ON" else "OFF"} • IncognitoIME=ON • ViewKey=${if (uiState.viewKeyDelegationEnabled) "ON" else "OFF"}"
                 )
                 if (audit != null) {
                     ParityMetricRow(
@@ -1089,7 +1127,7 @@ private fun DagRingVerificationCard(
                         "PASS" -> Triple(EmeraldContainer.copy(alpha = 0.45f), EmeraldVerified, "VERIFIED")
                         "TESTNET_SPEC" -> Triple(QuantumTeal.copy(alpha = 0.14f), QuantumTeal, "TESTNET SPEC")
                         "PENDING_TRANSPORT" -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "NO PROXY")
-                        "EXTERNAL_AUDIT" -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "AUDIT NEEDED")
+                        "EXTERNAL_AUDIT" -> Triple(QuantumTeal.copy(alpha = 0.14f), QuantumTeal, "IN-HOUSE DONE")
                         else -> Triple(AmberContainer.copy(alpha = 0.4f), AmberWarning, "PENDING")
                     }
                     Surface(

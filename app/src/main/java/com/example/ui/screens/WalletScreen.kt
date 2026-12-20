@@ -354,6 +354,66 @@ fun WalletScreen(
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }
+            } else if (!uiState.hasAnyAdminPin && !uiState.hasCompileTimeAdminPin) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.5.dp, QuantumTeal.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("one_time_genesis_launch_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Mainnet Genesis Launch",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                StatusPill(
+                                    text = "1x USE READY",
+                                    containerColor = EmeraldContainer,
+                                    contentColor = EmeraldVerified
+                                )
+                            }
+                            Text(
+                                text = "One tap pins this device's ML-DSA-65 genesis admin key, launches all 3 mainnet tokens (SFT 21M, DTRA 10M, SAFETH 3.14B), and deploys all 5 PQC smart contracts in one atomic round. This launch button permanently locks after 1x use.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = onLaunchTokensAndContracts,
+                                enabled = !uiState.isBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("one_time_genesis_launch_button")
+                            ) {
+                                Text(
+                                    text = if (uiState.isBusy) {
+                                        "Launching Mainnet Genesis…"
+                                    } else {
+                                        "Launch Mainnet (Key + 3 Tokens + 5 Contracts)"
+                                    }
+                                )
+                            }
+                            if (!uiState.contractDeployMessage.isNullOrBlank()) {
+                                Text(
+                                    text = uiState.contractDeployMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.contractDeployIsError) AmberWarning else EmeraldVerified
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
                 item {
                     Card(
@@ -383,7 +443,7 @@ fun WalletScreen(
                                 )
                             }
                             Text(
-                                text = "Token deployment, minting, and treasury distribution buttons are hidden until you unlock the authorized Safeth Ministries treasury email alias in Identity Vault.",
+                                text = "Token deployment, minting, and treasury distribution require the pinned genesis ML-DSA-65 admin key in Identity Vault.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -394,7 +454,7 @@ fun WalletScreen(
                                     .fillMaxWidth()
                                     .testTag("wallet_unlock_admin_button")
                             ) {
-                                Text("Open Identity Vault to Unlock Admin")
+                                Text("Open Identity Vault to View Pinned Key")
                             }
                         }
                     }

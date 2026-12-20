@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -55,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,13 +65,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.crypto.PgpMessageEngine
 import com.example.ui.DltUiState
 import com.example.ui.EphemeralPgpMessageUi
+import com.example.ui.SecureWindowGuard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
@@ -76,7 +82,6 @@ import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonTamper
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
-import com.example.ui.theme.LatticeCyan
 import com.example.ui.theme.LatticeCyanContainer
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.QuantumTeal
@@ -98,6 +103,11 @@ fun MessagesScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    DisposableEffect(context) {
+        SecureWindowGuard.setScreenshotBlocked(context.findMsgActivity(), true)
+        onDispose { }
+    }
+
     var messageDraft by remember { mutableStateOf("") }
     var showConnectPeerDialog by remember { mutableStateOf(false) }
     var peerInviteInput by remember { mutableStateOf("") }
@@ -120,6 +130,14 @@ fun MessagesScreen(
             },
             title = { Text("Connect P2P Peer Link") },
             text = {
+                val dialogView = LocalView.current
+                DisposableEffect(dialogView) {
+                    val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+                    SecureWindowGuard.setDialogScreenshotBlocked(dialogWindow, true)
+                    onDispose {
+                        SecureWindowGuard.setDialogScreenshotBlocked(dialogWindow, false)
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Paste a peer's dtra-peer:// invite link (or host:port) to establish a direct encrypted TCP tunnel without any server.",
@@ -254,7 +272,7 @@ fun MessagesScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "0 Server Traces • 0 DB Storage • FLAG_SECURE",
+                                text = "Screenshots Blocked • 14d Max Auto-Erase",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldVerified
@@ -278,7 +296,7 @@ fun MessagesScreen(
                         }
                     }
                     Text(
-                        text = "Plaintext never touches SQLite, disk, or logs. Messages live only in volatile RAM CharArrays and are overwritten with zeros when their timer expires or you tap Erase Now.",
+                        text = "FLAG_SECURE & Recents blocking prevent screenshots or screen recordings. Plaintext lives only in RAM CharArrays and self-destructs within 14 days (or sooner if configured).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -349,7 +367,7 @@ fun MessagesScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Self-Destruct Timer",
+                                text = "Self-Destruct Timer (Max 14d)",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -597,7 +615,7 @@ private fun EphemeralMessageBubble(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     StatusPill(
-                        text = "${msg.remainingSeconds}s",
+                        text = PgpMessageEngine.formatRemainingTtl(msg.remainingSeconds),
                         containerColor = if (msg.remainingSeconds <= 10L) CrimsonContainer else AmberContainer,
                         contentColor = if (msg.remainingSeconds <= 10L) CrimsonTamper else AmberWarning
                     )
@@ -641,4 +659,10 @@ private fun EphemeralMessageBubble(
             }
         }
     }
+}
+
+private tailrec fun Context.findMsgActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findMsgActivity()
+    else -> null
 }

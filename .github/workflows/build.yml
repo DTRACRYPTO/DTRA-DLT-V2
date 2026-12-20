@@ -1,4 +1,4 @@
-name: Android and Windows Build
+name: Android CI and Production Release
 
 on:
   push:
@@ -8,9 +8,12 @@ on:
     branches: ["main", "master"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   android-build:
-    name: Build Android (Ubuntu)
+    name: Test, Lint & Build Android APK (Ubuntu)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -38,8 +41,8 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Run Unit Tests & Build Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Run Unit Tests, Lint & Build Debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4
@@ -47,26 +50,8 @@ jobs:
           name: dtra-quantum-android-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Build Signed Release AAB (if signing secrets configured)
-        if: ${{ env.KEYSTORE_BASE64 != '' && env.STORE_PASSWORD != '' && env.KEY_PASSWORD != '' }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          export KEYSTORE_PATH="$PWD/my-upload-key.jks"
-          ./gradlew :app:bundleRelease --no-daemon
-
-      - name: Upload Android Release AAB
-        if: ${{ hashFiles('app/build/outputs/bundle/release/app-release.aab') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dtra-quantum-android-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
-
   windows-build:
-    name: Build on Windows (gradlew.bat)
+    name: Build Android APK on Windows (gradlew.bat)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -95,11 +80,127 @@ jobs:
             Copy-Item ".env.example" ".env"
           }
 
-      - name: Run Unit Tests & Build APK via gradlew.bat
+      - name: Run Unit Tests & Build Android APK via gradlew.bat
         run: .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
-      - name: Upload Windows Build APK
+      - name: Upload Android Debug APK (Windows build)
         uses: actions/upload-artifact@v4
         with:
-          name: dtra-quantum-windows-build-apk
+          name: dtra-quantum-android-debug-apk-windows
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  release-build:
+    name: Build & Publish Signed Android Release (APK + AAB)
+    needs: [android-build]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        id: check_secrets
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Production signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD with keyAlias 'upload') are not configured in GitHub repository secrets. Skipping signed release build."
+          fi
+
+      - name: Set up JDK 21
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore, env, and version metadata
+        id: meta
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        run: |
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > my-upload-key.jks
+          if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+            echo "::error::Keystore is invalid, STORE_PASSWORD is wrong, or alias 'upload' was not found (required by app/build.gradle.kts)."
+            exit 1
+          fi
+          VERSION_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+')
+          echo "version_name=${VERSION_NAME:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE:-0}" >> "$GITHUB_OUTPUT"
+          chmod +x gradlew
+
+      - name: Build Signed Release APK & AAB (R8 Enabled)
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+
+      - name: Package Release Artifacts & SHA-256 Checksums
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        run: |
+          mkdir -p release-dist
+          V="${{ steps.meta.outputs.version_name }}"
+          cp app/build/outputs/apk/release/app-release.apk "release-dist/DTRA-Quantum-v${V}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-dist/DTRA-Quantum-v${V}-release.aab"
+          (cd release-dist && sha256sum "DTRA-Quantum-v${V}-release.apk" "DTRA-Quantum-v${V}-release.aab" > SHA256SUMS.txt)
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Upload Signed Release Artifacts (APK, AAB, SHA256SUMS)
+        if: steps.check_secrets.outputs.has_secrets == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtra-quantum-production-release-v${{ steps.meta.outputs.version_name }}
+          path: release-dist/*
+
+      - name: Upload R8 ProGuard Mapping (Crash Deobfuscation)
+        if: steps.check_secrets.outputs.has_secrets == 'true' && hashFiles('app/build/outputs/mapping/release/mapping.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtra-quantum-r8-mapping-v${{ steps.meta.outputs.version_name }}
+          path: app/build/outputs/mapping/release/mapping.txt
+
+      - name: Publish GitHub Release (on v* tags)
+        if: steps.check_secrets.outputs.has_secrets == 'true' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-dist/DTRA-Quantum-v${{ steps.meta.outputs.version_name }}-release.apk
+            release-dist/DTRA-Quantum-v${{ steps.meta.outputs.version_name }}-release.aab
+            release-dist/SHA256SUMS.txt
+          generate_release_notes: true
+          body: |
+            ## DTRA Quantum v${{ steps.meta.outputs.version_name }} (build ${{ steps.meta.outputs.version_code }})
+
+            **Supported Platform:** Android 7.0+ (`minSdk 24`, `targetSdk 37`). Native iOS and desktop builds are not available yet.
+
+            ### Downloads
+            - **`DTRA-Quantum-v${{ steps.meta.outputs.version_name }}-release.apk`** — Signed production APK for direct Android installation.
+            - **`DTRA-Quantum-v${{ steps.meta.outputs.version_name }}-release.aab`** — Signed Android App Bundle for Google Play.
+            - **`SHA256SUMS.txt`** — SHA-256 checksums to verify integrity after downloading.
+
+            Verify checksums with:
+            ```sh
+            sha256sum -c SHA256SUMS.txt
+            ```
+
+      - name: Clean up temporary signing keystore
+        if: always()
+        run: rm -f my-upload-key.jks

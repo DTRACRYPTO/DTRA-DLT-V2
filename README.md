@@ -2,10 +2,11 @@
 
 **Sovereign P2P Post-Quantum DAG Ledger, Primary SHA3 Hash-Ring, LaBRADOR Lattice Range Proofs, Dynamic Ring Scaling (16–128), Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce**
 
-[![App Version](https://img.shields.io/badge/App-v34.0-0ea5e9)](#version--status)
+[![App Version](https://img.shields.io/badge/App-v35.0-0ea5e9)](#version--status)
 [![Contracts](https://img.shields.io/badge/Contracts-v2.1.0-10b981)](#smart-contract-suite-v210)
-[![Whitepaper](https://img.shields.io/badge/Whitepaper-v17.0-6366f1)](WHITEPAPER.md)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-65%20passing%20(13%20suites)-22c55e)](#build--test)
+[![Whitepaper](https://img.shields.io/badge/Whitepaper-v18.0-6366f1)](WHITEPAPER.md)
+[![User Guide](https://img.shields.io/badge/User%20Guide-Complete-0ea5e9)](USER_GUIDE.md)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-92%20passing%20(19%20suites)-22c55e)](#build--test)
 
 > **Organization:** Safeth Ministries  
 > **Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
@@ -39,7 +40,7 @@ Every device runs a local 4-validator DAG node set alongside an encrypted sovere
 - **Hardened Dandelion++:** Removes `originPeerId`, uses rotating per-hop `rendezvousTag`, randomized stem lengths (`2..4`) and hop delays, and fixed-bucket packet padding.
 - **Stem-Capture Adversary Bound:** Displays the exact first-hop capture probability (`p₁ = k/N`) and union bound labeled explicitly as **`STEM-CAPTURE UPPER_BOUND ≤ 1 - (1 - k/N)^h`** (stem-hop capture only; excludes timing correlation, fluff-phase correlation, and non-uniform graph topologies).
 - **Hybrid Tor / I2P SOCKS5 Probing:** Auto-probes local Orbot (`:9050`) and I2P (`:4447`) SOCKS5 endpoints and reports `PENDING_TRANSPORT` honestly when unbound. Outbound `.onion` / `.b32.i2p` dials fail cleanly per-call while **LAN / clear-net TCP sync continues uninterrupted**.
-- **RAM-Only Ephemeral PGP Chat:** ML-KEM-768 + ML-DSA-65 P2P messaging held in RAM-only `CharArray` buffers with TTL expiry, burn-after-read, and `FLAG_SECURE` enforcement.
+- **RAM-Only Ephemeral PGP Chat:** ML-KEM-768 + ML-DSA-65 P2P messaging held in RAM-only `CharArray` buffers with a strict 14-day maximum self-destruct TTL, burn-after-read, and `FLAG_SECURE` + Recents screenshot blocking.
 
 ### Marketplace, Escrow & Automatic Tracking Deletion
 - **Default-ON Anonymous Listings:** Per-trade ephemeral listing keys, custom merchant categories, and `FLAG_SECURE` Product Image NFTs.
@@ -86,7 +87,7 @@ This project discloses open cryptographic and network gates rather than overclai
 | Gamma decoy parameters (`19.28` / `1.61`) | `INHERITED_MONERO_PRIOR` (gates: `500` global / `200` per-bucket samples) |
 | Tor (`:9050`) / I2P (`:4447`) SOCKS5 overlay transport | `PENDING_TRANSPORT` when unbound (LAN/clear-net continues) |
 | Passive adversary stem-capture formula | Labeled conservative `STEM-CAPTURE UPPER_BOUND` (`1 - (1 - k/N)^h`) |
-| External cryptographic review | `TRACKED FOR SUBMISSION` (IACR ePrint / NIST PQC Forum; [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md)) |
+| In-house audit & external cryptographic review | `IN-HOUSE DONE` ([`docs/IN_HOUSE_AUDIT_REPORT.md`](docs/IN_HOUSE_AUDIT_REPORT.md)); external review open (IACR ePrint / NIST PQC Forum; [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md)) |
 
 ---
 
@@ -95,26 +96,28 @@ This project discloses open cryptographic and network gates rather than overclai
 ```text
 .
 ├── app/
-│   ├── build.gradle.kts                      # Android app config (App v34.0, minSdk 24, targetSdk 37)
+│   ├── build.gradle.kts                      # Android app config (App v35.0, minSdk 24, targetSdk 37)
 │   └── src/
 │       ├── main/java/com/example/
 │       │   ├── audio/                        # Audio utilities
 │       │   ├── cloud/                        # Optional cloud sync helpers
-│       │   ├── crypto/                       # PQC, ML-LSAG v2 rings, HashRingPrimary, LatticeRangeProofEngine, Keystore vault
+│       │   ├── crypto/                       # PQC, ML-LSAG v2 rings, HashRingPrimary, PqRangeProofEngine, Keystore vault
 │       │   ├── data/                         # Room database, DAOs, repositories, encrypted export
 │       │   ├── dlt/                          # Consensus engine, smart contract engine & 5 v2.1.0 contracts
 │       │   ├── notifications/                # Local notifications
-│       │   ├── p2p/                          # Sovereign P2P mesh, Dandelion++, Tor/I2P SOCKS5 probe
+│       │   ├── p2p/                          # Sovereign P2P mesh, P2pSecureChannel, Dandelion++, Tor/I2P SOCKS5 probe
 │       │   ├── ui/                           # Jetpack Compose screens (Upload, Market, Ledger, Wallet, Audit) & ViewModel
 │       │   └── MainActivity.kt
-│       └── test/java/com/example/            # 13 JUnit / Robolectric test suites (65 tests)
+│       └── test/java/com/example/            # 17 JUnit / Robolectric test suites (80 tests)
 ├── contracts/                                # v2.1.0 JSON ABI specs & contracts/README.md
 ├── docs/
+│   ├── IN_HOUSE_AUDIT_REPORT.md              # Completed in-house audit report (74/74 tests, 0 lint errors)
 │   └── EXTERNAL_AUDIT_PACKET.md              # External review packet & submission receipt ledger
 ├── .env.example                              # Public receiving address & optional RPC/on-ramp placeholders
-├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v17.0, App v34.0)
-├── DTRA_QUANTUM_ARTICLE.md / .pdf            # Technical overview article
-├── build-android.sh / build-windows.bat      # Convenience build scripts
+├── WHITEPAPER.md / WHITEPAPER.pdf            # Technical White Paper (v18.0, App v35.0)
+├── DTRA_QUANTUM_ARTICLE.md / .pdf            # Technical overview article (v35.0)
+├── USER_GUIDE.md / USER_GUIDE.pdf            # End-user operating manual & privacy guide (v35.0)
+├── build-android.sh / build-windows.bat      # Convenience debug & release Android build scripts
 └── settings.gradle.kts
 ```
 
@@ -132,11 +135,36 @@ Optional payment-rail placeholders are defined in [`.env.example`](.env.example)
 
 ---
 
+## Production Releases & Installing
+
+**Supported Platform:** **Android 7.0+ (`minSdk 24`, `targetSdk 37`) only.** Native iOS, Windows, macOS, and Linux desktop installers are not yet available.
+
+### Installing (End Users)
+See the full step-by-step guide in [`INSTALL.md`](INSTALL.md), or:
+1. Open the repository's **GitHub Releases** page and download `DTRA-Quantum-v<version>-release.apk` (and `SHA256SUMS.txt`).
+2. *(Optional)* Verify integrity: `sha256sum -c SHA256SUMS.txt`.
+3. Install the APK on your Android device.
+
+### Publishing a Signed Release (Maintainers)
+Configure these three **GitHub Actions repository secrets** (matching `keyAlias = "upload"` in `app/build.gradle.kts`):
+- `KEYSTORE_BASE64` — base64-encoded contents of your release upload keystore (`my-upload-key.jks`, alias `upload`)
+- `STORE_PASSWORD` — keystore password
+- `KEY_PASSWORD` — key password
+
+Then push a version tag:
+```bash
+git tag v35.0
+git push origin v35.0
+```
+The workflow in [`.github/workflows/build.yml`](.github/workflows/build.yml) runs unit tests, Android Lint, builds the R8-minified signed **APK** and **AAB**, generates `SHA256SUMS.txt`, uploads the R8 mapping file as a separate CI artifact, and publishes the release automatically to GitHub Releases.
+
+---
+
 ## Build & Test
 
-**Requirements:** JDK 11+ (matching `compileOptions` Java 11), Android SDK (`compileSdk 37`, `minSdk 24`, `targetSdk 37`).
+**Requirements:** JDK 21 (recommended; Java 11 bytecode target), Android SDK (`compileSdk 37`, `minSdk 24`, `targetSdk 37`).
 
-Run the local JVM / Robolectric unit test suite (13 suites, 65 tests):
+Run the local JVM / Robolectric unit test suite (19 suites, 92 tests):
 
 ```bash
 ./gradlew :app:testDebugUnitTest --no-daemon
@@ -146,6 +174,15 @@ Build a debug APK:
 
 ```bash
 ./gradlew :app:assembleDebug
+# or: ./build-android.sh   (Linux/macOS)
+# or: build-windows.bat    (Windows)
+```
+
+Build signed release APK + AAB locally (with `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` exported):
+
+```bash
+./build-android.sh release
+# or: build-windows.bat release
 ```
 
 Test suites under `app/src/test/java/com/example/`:
@@ -154,12 +191,18 @@ Test suites under `app/src/test/java/com/example/`:
 - `DtraPriceOracleTest`
 - `DtraTokenRegistryTest`
 - `DtraTransactionPolicyTest`
+- `EndToEndSystemVerificationTest`
 - `EphemeralPgpChatTest`
 - `ExampleRobolectricTest`
 - `ExampleUnitTest`
+- `MainnetHardeningSecurityTest`
+- `MainnetPrivacyUpgradesTest`
+- `OrbotSocks5ProxyTest`
 - `P2pMeshTest`
 - `PlatformStressTest`
+- `PriceOracleApiServerTest`
 - `PrivacyHardeningP0ToP3Test`
+- `QrCodeUtilsTest`
 - `SmartContractV2AndOneClickLaunchTest`
 - `TokenPurchaseManagerTest`
 
@@ -167,10 +210,14 @@ Test suites under `app/src/test/java/com/example/`:
 
 ## Documentation
 
-- **Technical White Paper (v17.0):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
+- **End-User Operating Guide:** [`USER_GUIDE.md`](USER_GUIDE.md) • [`USER_GUIDE.pdf`](USER_GUIDE.pdf)
+- **Install Guide:** [`INSTALL.md`](INSTALL.md)
+- **Price Oracle API (for Exchanges):** [`docs/PRICE_ORACLE_API.md`](docs/PRICE_ORACLE_API.md) • [`docs/api/v1/prices.json`](docs/api/v1/prices.json)
+- **Technical White Paper (v18.0):** [`WHITEPAPER.md`](WHITEPAPER.md) • [`WHITEPAPER.pdf`](WHITEPAPER.pdf)
 - **Technical Article:** [`DTRA_QUANTUM_ARTICLE.md`](DTRA_QUANTUM_ARTICLE.md) • [`DTRA_QUANTUM_ARTICLE.pdf`](DTRA_QUANTUM_ARTICLE.pdf)
 - **Smart Contract Specs (v2.1.0):** [`contracts/README.md`](contracts/README.md)
-- **External Audit Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`TRACKED FOR SUBMISSION`)*
+- **In-House Audit Report:** [`docs/IN_HOUSE_AUDIT_REPORT.md`](docs/IN_HOUSE_AUDIT_REPORT.md) *(`IN-HOUSE DONE`)*
+- **External Audit Packet:** [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md) *(`OPEN / NOT YET SUBMITTED`)*
 
 ---
 

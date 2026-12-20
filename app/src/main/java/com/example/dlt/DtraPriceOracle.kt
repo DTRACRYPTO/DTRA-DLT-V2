@@ -49,7 +49,13 @@ data class DtraPriceOracleState(
     val dtraReturnSupplyVolume: BigInteger = BigInteger.ZERO,
     val activeUserMarketDemandCount: Int = 0,
     val demandRegime: DtraDemandRegime = DtraDemandRegime.BALANCED,
-    val quotes: List<TokenOracleQuote> = emptyList()
+    val quotes: List<TokenOracleQuote> = emptyList(),
+    val safethUpdatedAtMs: Long = 0L,
+    val safethNextUpdateAtMs: Long = 0L,
+    val sftUpdatedAtMs: Long = 0L,
+    val sftNextUpdateAtMs: Long = 0L,
+    val dtraUpdatedAtMs: Long = 0L,
+    val dtraNextUpdateAtMs: Long = 0L
 ) {
     fun usdPriceForSymbol(symbol: String): Double = when (symbol.trim().uppercase(Locale.US)) {
         DtraTokenRegistry.SAFETH_CASH.symbol -> safethCashUsd
@@ -89,6 +95,88 @@ object DtraPriceOracle {
     const val DTRA_BASE_USD = 10.00
     const val DTRA_MIN_USD = 1.00
     const val DTRA_MAX_USD = 100.00
+
+    /** Safeth Cash and Safeth Token update at most once per 24 hours (86,400,000 ms). */
+    const val SAFETH_CASH_UPDATE_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+    const val SAFETH_TOKEN_UPDATE_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+
+    /** DTRA Token updates at most once every 2 hours (7,200,000 ms). */
+    const val DTRA_TOKEN_UPDATE_INTERVAL_MS: Long = 2L * 60L * 60L * 1000L
+
+    /**
+     * Enforces per-token update rate limits:
+     * - SAFETH (Safeth Cash): max 1 update per 24 hours
+     * - SFT (Safeth Token): max 1 update per 24 hours
+     * - DTRA (DTRA Token): max 1 update every 2 hours
+     */
+    fun applyUpdateCadence(
+        previous: DtraPriceOracleState?,
+        candidate: DtraPriceOracleState,
+        nowMs: Long = System.currentTimeMillis()
+    ): DtraPriceOracleState {
+        if (previous == null || (previous.safethUpdatedAtMs <= 0L && previous.sftUpdatedAtMs <= 0L && previous.dtraUpdatedAtMs <= 0L)) {
+            return candidate.copy(
+                safethUpdatedAtMs = nowMs,
+                safethNextUpdateAtMs = nowMs + SAFETH_CASH_UPDATE_INTERVAL_MS,
+                sftUpdatedAtMs = nowMs,
+                sftNextUpdateAtMs = nowMs + SAFETH_TOKEN_UPDATE_INTERVAL_MS,
+                dtraUpdatedAtMs = nowMs,
+                dtraNextUpdateAtMs = nowMs + DTRA_TOKEN_UPDATE_INTERVAL_MS
+            )
+        }
+
+        val canUpdateSafeth = previous.safethUpdatedAtMs <= 0L || (nowMs - previous.safethUpdatedAtMs) >= SAFETH_CASH_UPDATE_INTERVAL_MS
+        val canUpdateSft = previous.sftUpdatedAtMs <= 0L || (nowMs - previous.sftUpdatedAtMs) >= SAFETH_TOKEN_UPDATE_INTERVAL_MS
+        val canUpdateDtra = previous.dtraUpdatedAtMs <= 0L || (nowMs - previous.dtraUpdatedAtMs) >= DTRA_TOKEN_UPDATE_INTERVAL_MS
+
+        val safethUpdatedAt = if (canUpdateSafeth) nowMs else previous.safethUpdatedAtMs
+        val safethNextAt = if (canUpdateSafeth) nowMs + SAFETH_CASH_UPDATE_INTERVAL_MS else previous.safethNextUpdateAtMs.coerceAtLeast(safethUpdatedAt + SAFETH_CASH_UPDATE_INTERVAL_MS)
+        val sftUpdatedAt = if (canUpdateSft) nowMs else previous.sftUpdatedAtMs
+        val sftNextAt = if (canUpdateSft) nowMs + SAFETH_TOKEN_UPDATE_INTERVAL_MS else previous.sftNextUpdateAtMs.coerceAtLeast(sftUpdatedAt + SAFETH_TOKEN_UPDATE_INTERVAL_MS)
+        val dtraUpdatedAt = if (canUpdateDtra) nowMs else previous.dtraUpdatedAtMs
+        val dtraNextAt = if (canUpdateDtra) nowMs + DTRA_TOKEN_UPDATE_INTERVAL_MS else previous.dtraNextUpdateAtMs.coerceAtLeast(dtraUpdatedAt + DTRA_TOKEN_UPDATE_INTERVAL_MS)
+
+        val resolvedSafethQuote = if (canUpdateSafeth) {
+            candidate.quoteForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
+        } else {
+            previous.quoteForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
+        }
+        val resolvedSftQuote = if (canUpdateSft) {
+            candidate.quoteForSymbol(DtraTokenRegistry.SAFETH_TOKEN.symbol)
+        } else {
+            previous.quoteForSymbol(DtraTokenRegistry.SAFETH_TOKEN.symbol)
+        }
+        val resolvedDtraQuote = if (canUpdateDtra) {
+            candidate.quoteForSymbol(DtraTokenRegistry.DTRA_TOKEN.symbol)
+        } else {
+            previous.quoteForSymbol(DtraTokenRegistry.DTRA_TOKEN.symbol)
+        }
+        val resolvedQuotes = listOfNotNull(resolvedSafethQuote, resolvedSftQuote, resolvedDtraQuote)
+            .ifEmpty { candidate.quotes.ifEmpty { previous.quotes } }
+
+        return DtraPriceOracleState(
+            safethCashUsd = if (canUpdateSafeth) candidate.safethCashUsd else previous.safethCashUsd,
+            safethTokenUsd = if (canUpdateSft) candidate.safethTokenUsd else previous.safethTokenUsd,
+            dtraTokenUsd = if (canUpdateDtra) candidate.dtraTokenUsd else previous.dtraTokenUsd,
+            dtraBaseUsd = if (canUpdateDtra) candidate.dtraBaseUsd else previous.dtraBaseUsd,
+            dtraDeltaPercent = if (canUpdateDtra) candidate.dtraDeltaPercent else previous.dtraDeltaPercent,
+            dtraCirculatingSupply = if (canUpdateDtra) candidate.dtraCirculatingSupply else previous.dtraCirculatingSupply,
+            dtraTotalSupply = if (canUpdateDtra) candidate.dtraTotalSupply else previous.dtraTotalSupply,
+            dtraTreasuryRemaining = if (canUpdateDtra) candidate.dtraTreasuryRemaining else previous.dtraTreasuryRemaining,
+            dtraTreasurySendVolume = if (canUpdateDtra) candidate.dtraTreasurySendVolume else previous.dtraTreasurySendVolume,
+            dtraPeerTransferVolume = if (canUpdateDtra) candidate.dtraPeerTransferVolume else previous.dtraPeerTransferVolume,
+            dtraReturnSupplyVolume = if (canUpdateDtra) candidate.dtraReturnSupplyVolume else previous.dtraReturnSupplyVolume,
+            activeUserMarketDemandCount = if (canUpdateDtra) candidate.activeUserMarketDemandCount else previous.activeUserMarketDemandCount,
+            demandRegime = if (canUpdateDtra) candidate.demandRegime else previous.demandRegime,
+            quotes = resolvedQuotes,
+            safethUpdatedAtMs = safethUpdatedAt,
+            safethNextUpdateAtMs = safethNextAt,
+            sftUpdatedAtMs = sftUpdatedAt,
+            sftNextUpdateAtMs = sftNextAt,
+            dtraUpdatedAtMs = dtraUpdatedAt,
+            dtraNextUpdateAtMs = dtraNextAt
+        )
+    }
 
     fun compute(
         tokenStates: List<LaunchedTokenState>,

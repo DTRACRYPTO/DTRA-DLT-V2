@@ -76,6 +76,7 @@ fun IdentityVaultScreen(
     onUpdateIdentityAlias: (displayAlias: String, emailAlias: String) -> Unit,
     onRotateKeys: () -> Unit,
     onExportBackupJson: () -> String,
+    onPinGenesisAdminKey: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -219,6 +220,87 @@ fun IdentityVaultScreen(
                             }
                         }
                         MonospaceFieldRow("PGP Approval Key", uiState.userPgpKey?.keyId ?: "-")
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Full Admin Key Fingerprint (SHA3-256)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = uiState.adminPubKeyFingerprintSha3.ifBlank { "-" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = QuantumTeal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val fp = uiState.adminPubKeyFingerprintSha3
+                                            if (fp.isNotBlank()) {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Admin Key SHA3-256", fp))
+                                                Toast.makeText(context, "Copied full 64-char SHA3-256 fingerprint!", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("copy_admin_pubkey_sha3_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = "Copy full admin key SHA3-256 fingerprint",
+                                            tint = QuantumTeal
+                                        )
+                                    }
+                                }
+                                if (uiState.hasCompileTimeAdminPin) {
+                                    StatusPill(
+                                        text = "COMPILED GENESIS PIN ACTIVE",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldVerified
+                                    )
+                                } else if (uiState.hasAnyAdminPin) {
+                                    StatusPill(
+                                        text = if (uiState.isTokenAdmin) "LOCAL GENESIS PIN ACTIVE (THIS KEY)" else "LOCAL GENESIS PIN SET (OTHER KEY)",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldVerified
+                                    )
+                                } else {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onPinGenesisAdminKey()
+                                            Toast.makeText(context, "Pinned this PQC key as local genesis admin!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        enabled = uiState.adminPubKeyFingerprintSha3.isNotBlank(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("pin_genesis_admin_key_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.VerifiedUser,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Pin as Genesis Admin Key (One-Time)")
+                                    }
+                                }
+                            }
+                        }
                         if (uiState.localP2pInviteUri.isNotBlank()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

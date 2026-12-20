@@ -84,13 +84,45 @@ object PgpMessageEngine {
     private const val ARMOR_SIG_BEGIN = "-----BEGIN DTRA PGP SIGNATURE-----"
     private const val ARMOR_SIG_END = "-----END DTRA PGP SIGNATURE-----"
 
+    const val MIN_TTL_MILLIS: Long = 5_000L
+    const val MAX_TTL_DAYS: Long = 14L
+    const val MAX_TTL_MILLIS: Long = MAX_TTL_DAYS * 24L * 60L * 60L * 1000L // 14 days (1,209,600,000 ms)
+    const val DEFAULT_TTL_MILLIS: Long = MAX_TTL_MILLIS
+
     val TTL_PRESETS_MS: List<Pair<String, Long>> = listOf(
         "10s" to 10_000L,
         "30s" to 30_000L,
         "1m" to 60_000L,
         "5m" to 300_000L,
-        "15m" to 900_000L
+        "1h" to 3_600_000L,
+        "24h" to 86_400_000L,
+        "7d" to 7L * 86_400_000L,
+        "14d" to MAX_TTL_MILLIS
     )
+
+    fun clampTtlMillis(ttlMillis: Long): Long = ttlMillis.coerceIn(MIN_TTL_MILLIS, MAX_TTL_MILLIS)
+
+    fun formatRemainingTtl(remainingSeconds: Long): String {
+        val sec = remainingSeconds.coerceAtLeast(1L)
+        return when {
+            sec >= 86_400L -> {
+                val days = sec / 86_400L
+                val hours = (sec % 86_400L) / 3_600L
+                if (hours > 0L) "${days}d ${hours}h" else "${days}d"
+            }
+            sec >= 3_600L -> {
+                val hours = sec / 3_600L
+                val mins = (sec % 3_600L) / 60L
+                if (mins > 0L) "${hours}h ${mins}m" else "${hours}h"
+            }
+            sec >= 60L -> {
+                val mins = sec / 60L
+                val remSec = sec % 60L
+                if (remSec > 0L) "${mins}m ${remSec}s" else "${mins}m"
+            }
+            else -> "${sec}s"
+        }
+    }
 
     fun sealPgpMessage(
         senderPeerId: String,
@@ -100,14 +132,14 @@ object PgpMessageEngine {
         recipientKeyId: String,
         recipientKemPublicKeyBase64: String,
         plaintextChars: CharArray,
-        ttlMillis: Long,
+        ttlMillis: Long = DEFAULT_TTL_MILLIS,
         burnAfterRead: Boolean,
         messageId: String = "msg_${UUID.randomUUID().toString().replace("-", "").take(16)}",
         nowMillis: Long = System.currentTimeMillis()
     ): ArmoredPgpEncryptedMessage {
         require(plaintextChars.isNotEmpty()) { "Message text cannot be empty." }
         require(recipientKemPublicKeyBase64.isNotBlank()) { "Recipient ML-KEM-768 public key is required for PGP P2P sealing." }
-        val boundedTtl = ttlMillis.coerceIn(5_000L, 24 * 60 * 60 * 1000L)
+        val boundedTtl = clampTtlMillis(ttlMillis)
         val expiresAt = nowMillis + boundedTtl
 
         val bodyBytes = charsToUtf8Bytes(plaintextChars)
@@ -169,7 +201,15 @@ object PgpMessageEngine {
         expectedRecipientPeerId: String,
         nowMillis: Long = System.currentTimeMillis()
     ): Result<VerifiedEphemeralMessage> = runCatching {
-        require(nowMillis < envelope.expiresAtMillis) {
+        require(envelope.ttlMillis > 0L && envelope.expiresAtMillis > envelope.sentAtMillis) {
+            "Invalid ephemeral PGP message lifetime."
+        }
+        val maxAllowedExpiry = minOf(
+            envelope.sentAtMillis + MAX_TTL_MILLIS,
+            nowMillis + MAX_TTL_MILLIS
+        )
+        val effectiveExpiresAtMillis = minOf(envelope.expiresAtMillis, maxAllowedExpiry)
+        require(nowMillis < effectiveExpiresAtMillis) {
             "Ephemeral PGP message already expired and cannot be reopened."
         }
         require(
@@ -249,8 +289,8 @@ object PgpMessageEngine {
             isOutgoing = false,
             pgpSignatureVerified = true,
             sentAtMillis = envelope.sentAtMillis,
-            ttlMillis = envelope.ttlMillis,
-            expiresAtMillis = envelope.expiresAtMillis,
+            ttlMillis = clampTtlMillis(envelope.ttlMillis),
+            expiresAtMillis = effectiveExpiresAtMillis,
             burnAfterRead = envelope.burnAfterRead,
             isReadByRecipient = false,
             buffer = EphemeralPlaintextBuffer(decodedChars)

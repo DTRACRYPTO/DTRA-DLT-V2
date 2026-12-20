@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -14,7 +15,10 @@ import com.example.crypto.EphemeralPlaintextBuffer
 import com.example.crypto.ImageNftVault
 import com.example.crypto.MerkleTree
 import com.example.crypto.PgpMessageEngine
+import com.example.crypto.PinVerificationOutcome
+import com.example.crypto.PrivacyLockManager
 import com.example.crypto.QuantumCryptoEngine
+import com.example.data.DltDatabase
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.ContractCallKind
@@ -22,7 +26,9 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
+import com.example.dlt.DtraDemandRegime
 import com.example.dlt.DtraPriceOracle
+import com.example.dlt.DtraPriceOracleState
 import com.example.dlt.DtraSmartContractEngine
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
@@ -33,8 +39,10 @@ import com.example.dlt.MarketplaceItem
 import com.example.dlt.MintValidationResult
 import com.example.dlt.OnChainVerificationResult
 import com.example.dlt.PeerTokenSendValidationResult
+import com.example.dlt.PriceOracleApiServer
 import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
+import com.example.dlt.TokenOracleQuote
 import com.example.dlt.TokenPurchaseManager
 import com.example.dlt.TokenPurchaseOrder
 import com.example.dlt.TreasuryPurchaseConfig
@@ -47,6 +55,7 @@ import com.example.notifications.DepositAlert
 import com.example.notifications.DepositNotificationHelper
 import com.example.p2p.ChatWipeSignal
 import com.example.p2p.DtraP2pMeshEngine
+import com.example.p2p.OrbotHelper
 import com.example.p2p.P2pIdentityManager
 import com.example.p2p.P2pInviteCodec
 import com.example.p2p.PeerWalletSummary
@@ -64,6 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.math.BigInteger
+import java.net.InetAddress
 import java.util.Locale
 import java.util.UUID
 
@@ -84,9 +94,20 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     // Ephemeral PGP messages live EXCLUSIVELY in RAM — NEVER written to Room, SharedPreferences, or files.
     private val ephemeralMessagesFlow = MutableStateFlow<List<EphemeralPgpMessageUi>>(emptyList())
 
+    private val privacyLockManager = PrivacyLockManager(application)
+
     private val privacyPrefs by lazy {
         getApplication<Application>().getSharedPreferences("dtra_privacy_defaults_v1", Context.MODE_PRIVATE)
     }
+
+    private val oracleCadencePrefs by lazy {
+        getApplication<Application>().getSharedPreferences("dtra_price_oracle_cadence_v1", Context.MODE_PRIVATE)
+    }
+
+    @Volatile
+    private var lastPublishedOracleState: DtraPriceOracleState? = null
+
+    private val priceOracleApiServer = PriceOracleApiServer()
 
     private val meshEngine: DtraP2pMeshEngine = DtraP2pMeshEngine(
         context = application,
@@ -98,6 +119,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             repository.mergeRemoteP2pSnapshot(snap, activeIdentityFlow.value.peerId)
         }
     )
+
+    private val initialLockStatus = privacyLockManager.status()
 
     private val _uiState = MutableStateFlow(
         DltUiState(
@@ -115,14 +138,41 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             purchaseOrderId = TokenPurchaseManager.generateOrderId(),
             treasuryConfig = TreasuryPurchaseConfig.fromBuildConfig(),
             activeRandomDtraAddress = activeRandomAddressFlow.value,
-            knownWalletAddresses = knownWalletAddressesFlow.value
+            knownWalletAddresses = knownWalletAddressesFlow.value,
+            isPinnedTreasuryAdmin = activeIdentityFlow.value.isTreasuryAdmin,
+            adminPubKeyBase64 = activeIdentityFlow.value.pgpPublicKeyBase64,
+            hasAnyAdminPin = identityManager.pinnedAdminKeySha3s().isNotEmpty(),
+            allowPriceApiLanExposure = privacyPrefs.getBoolean(KEY_ALLOW_PRICE_API_LAN, false),
+            strictTorOnly = privacyPrefs.getBoolean(KEY_STRICT_TOR_ONLY, false),
+            suppressMdnsDiscovery = privacyPrefs.getBoolean(KEY_SUPPRESS_MDNS, false),
+            coverTrafficEnabled = privacyPrefs.getBoolean(KEY_COVER_TRAFFIC, true),
+            isSqlCipherEnabled = DltDatabase.isSqlCipherActive(),
+            hasPrivacyPinConfigured = initialLockStatus.hasPrimaryPin,
+            hasDuressPinConfigured = initialLockStatus.hasDuressPin,
+            isBiometricLockEnabled = initialLockStatus.biometricEnabled,
+            isAppLocked = initialLockStatus.hasPrimaryPin
         )
     )
     val uiState: StateFlow<DltUiState> = _uiState.asStateFlow()
 
     init {
+        lastPublishedOracleState = loadPersistedOracleState()
+        priceOracleApiServer.websiteHtml = runCatching {
+            application.assets.open("dtra_quantum_site.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull()
         loadAddressPrefsForIdentity(activeIdentityFlow.value)
-        meshEngine.start(toPeerSummary(activeIdentityFlow.value))
+        val initIdentity = activeIdentityFlow.value
+        meshEngine.setStrictTorOnly(privacyPrefs.getBoolean(KEY_STRICT_TOR_ONLY, false))
+        meshEngine.setSuppressMdns(privacyPrefs.getBoolean(KEY_SUPPRESS_MDNS, false))
+        meshEngine.setCoverTrafficEnabled(privacyPrefs.getBoolean(KEY_COVER_TRAFFIC, true))
+        TokenPurchaseManager.activeSocksProxyProvider = { meshEngine.activeSocksProxy() }
+        TokenPurchaseManager.strictTorOnlyProvider = { meshEngine.isStrictTorOnlyEnabled() }
+        meshEngine.updateLocalSigningIdentity(
+            peerId = initIdentity.peerId,
+            sigPublicKeyBase64 = initIdentity.pgpPublicKeyBase64,
+            sigPrivateKeyBase64 = initIdentity.pgpPrivateKeyBase64
+        )
+        meshEngine.start(toPeerSummary(initIdentity))
 
         // Start ephemeral self-destruct ticker (RAM buffer overwrite on expiry)
         viewModelScope.launch {
@@ -176,6 +226,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     val now = System.currentTimeMillis()
+                    val cappedExpiry = minOf(verified.expiresAtMillis, now + PgpMessageEngine.MAX_TTL_MILLIS)
                     val msgUi = EphemeralPgpMessageUi(
                         messageId = verified.messageId,
                         peerId = verified.senderPeerId,
@@ -185,8 +236,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         pgpSignatureVerified = verified.pgpSignatureVerified,
                         sentAtMillis = verified.sentAtMillis,
                         ttlMillis = verified.ttlMillis,
-                        expiresAtMillis = verified.expiresAtMillis,
-                        remainingSeconds = ((verified.expiresAtMillis - now) / 1000L).coerceAtLeast(1L),
+                        expiresAtMillis = cappedExpiry,
+                        remainingSeconds = ((cappedExpiry - now + 999L) / 1000L).coerceAtLeast(1L),
                         burnAfterRead = verified.burnAfterRead,
                         isRead = false,
                         buffer = verified.buffer
@@ -301,8 +352,15 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     knownWalletAddresses = latestKnown
                 )
 
+                val validatorsById = validators.associateBy { it.id }
+                val pinnedAdminKeys = identityManager.pinnedAdminKeySha3s()
                 val tokenStates = withContext(Dispatchers.Default) {
-                    DtraTokenRegistry.deriveTokenStates(blocks, adminAddrs)
+                    DtraTokenRegistry.deriveTokenStates(
+                        blocks = blocks,
+                        adminWalletAddresses = adminAddrs,
+                        validatorsById = validatorsById,
+                        pinnedAdminKeySha3s = pinnedAdminKeys
+                    )
                 }
                 val treasurySends = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
@@ -315,7 +373,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 val receivedBalances = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveReceivedTokenBalances(blocks, walletTargets)
                 }
-                val isAdmin = DtraTokenRegistry.isAuthorizedMinter(identity.emailAlias)
+                val isAdmin = identity.isTreasuryAdmin
                 val walletActivity = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveWalletDagActivity(
                         blocks = blocks,
@@ -324,7 +382,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         isAdmin = isAdmin
                     )
                 }
-                val liveOracle = withContext(Dispatchers.Default) {
+                val candidateOracle = withContext(Dispatchers.Default) {
                     DtraPriceOracle.compute(
                         tokenStates = tokenStates,
                         blocks = blocks,
@@ -333,6 +391,22 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         adminWalletAddresses = adminAddrs
                     )
                 }
+                val liveOracle = if (blocks.isNotEmpty()) {
+                    val nowMs = System.currentTimeMillis()
+                    val gated = DtraPriceOracle.applyUpdateCadence(
+                        previous = lastPublishedOracleState,
+                        candidate = candidateOracle,
+                        nowMs = nowMs
+                    )
+                    if (lastPublishedOracleState != gated) {
+                        lastPublishedOracleState = gated
+                        persistOracleState(gated)
+                    }
+                    gated
+                } else {
+                    lastPublishedOracleState ?: candidateOracle
+                }
+                priceOracleApiServer.updateOracleState(liveOracle)
                 contractEngine.syncLiveDeployments(blocks)
                 val syncedContract = contractEngine.syncPersistedNfts(nfts)
 
@@ -371,6 +445,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
+                        isPinnedTreasuryAdmin = identity.isTreasuryAdmin,
+                        adminPubKeyBase64 = identity.pgpPublicKeyBase64,
+                        hasAnyAdminPin = pinnedAdminKeys.isNotEmpty(),
                         recentTreasurySends = treasurySends,
                         receivedTokenBalances = receivedBalances,
                         walletDagActivity = walletActivity,
@@ -410,9 +487,388 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        priceOracleApiServer.stop()
         wipeAllEphemeralMessagesNow(silent = true)
         meshEngine.shutdown()
         super.onCleared()
+    }
+
+    fun togglePriceOracleApi(enable: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (enable) {
+                priceOracleApiServer.updateOracleState(_uiState.value.priceOracle)
+                val allowLan = _uiState.value.allowPriceApiLanExposure
+                val bindAddr = if (allowLan) null else InetAddress.getLoopbackAddress()
+                val result = priceOracleApiServer.start(
+                    port = PriceOracleApiServer.DEFAULT_PORT,
+                    bindAddress = bindAddr
+                )
+                result.onSuccess { port ->
+                    val hostLabel = if (allowLan) {
+                        meshEngine.meshStatus.value.localIpAddress.ifBlank { "127.0.0.1" }
+                    } else {
+                        "127.0.0.1"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isPriceApiRunning = true,
+                            priceApiPort = port,
+                            priceApiStatusMessage = "Live at http://$hostLabel:$port/api/v1/prices (Site: /site)"
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isPriceApiRunning = false,
+                            priceApiStatusMessage = "Could not start API on port ${PriceOracleApiServer.DEFAULT_PORT}: ${err.message ?: "port unavailable"}"
+                        )
+                    }
+                }
+            } else {
+                priceOracleApiServer.stop()
+                _uiState.update {
+                    it.copy(
+                        isPriceApiRunning = false,
+                        priceApiStatusMessage = "Price Oracle API stopped"
+                    )
+                }
+            }
+        }
+    }
+
+    fun setAllowPriceApiLanExposure(allow: Boolean) {
+        privacyPrefs.edit().putBoolean(KEY_ALLOW_PRICE_API_LAN, allow).apply()
+        val wasRunning = _uiState.value.isPriceApiRunning
+        _uiState.update { it.copy(allowPriceApiLanExposure = allow) }
+        if (wasRunning) {
+            viewModelScope.launch(Dispatchers.IO) {
+                priceOracleApiServer.stop()
+                priceOracleApiServer.updateOracleState(_uiState.value.priceOracle)
+                val bindAddr = if (allow) null else InetAddress.getLoopbackAddress()
+                val res = priceOracleApiServer.start(
+                    port = PriceOracleApiServer.DEFAULT_PORT,
+                    bindAddress = bindAddr
+                )
+                res.onSuccess { port ->
+                    val hostLabel = if (allow) {
+                        meshEngine.meshStatus.value.localIpAddress.ifBlank { "127.0.0.1" }
+                    } else {
+                        "127.0.0.1"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isPriceApiRunning = true,
+                            priceApiPort = port,
+                            priceApiStatusMessage = "Rebound to http://$hostLabel:$port/api/v1/prices"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun setStrictTorOnly(enabled: Boolean) {
+        privacyPrefs.edit().putBoolean(KEY_STRICT_TOR_ONLY, enabled).apply()
+        meshEngine.setStrictTorOnly(enabled)
+        _uiState.update {
+            it.copy(
+                strictTorOnly = enabled,
+                statusMessage = if (enabled) {
+                    "Strict Tor-Only Kill Switch enabled (direct clearnet/LAN sockets & mDNS blocked)."
+                } else {
+                    "Strict Tor-Only Kill Switch disabled (hybrid Tor/LAN mesh active)."
+                }
+            )
+        }
+    }
+
+    fun setSuppressMdnsDiscovery(enabled: Boolean) {
+        privacyPrefs.edit().putBoolean(KEY_SUPPRESS_MDNS, enabled).apply()
+        meshEngine.setSuppressMdns(enabled)
+        _uiState.update {
+            it.copy(
+                suppressMdnsDiscovery = enabled,
+                statusMessage = if (enabled) {
+                    "LAN mDNS discovery suppressed."
+                } else {
+                    "LAN mDNS discovery re-enabled."
+                }
+            )
+        }
+    }
+
+    fun setCoverTrafficEnabled(enabled: Boolean) {
+        privacyPrefs.edit().putBoolean(KEY_COVER_TRAFFIC, enabled).apply()
+        meshEngine.setCoverTrafficEnabled(enabled)
+        _uiState.update { it.copy(coverTrafficEnabled = enabled) }
+    }
+
+    fun bootstrapRingPool(batchCount: Int = 25) {
+        val state = _uiState.value
+        val signer = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+            ?: state.validators.firstOrNull { it.isOnline } ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            repository.bootstrapPrivacyPoolOutputs(
+                batchCount = batchCount,
+                signerNodeId = signer.id,
+                peerRingKeys = peerRingMembersFromState(state)
+            ).onSuccess { count ->
+                triggerDandelionBroadcast()
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Sealed +$count canonical ML-LSAG + SHA3-256 outputs into the live anonymity pool."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = err.message ?: "Could not bootstrap anonymity pool outputs."
+                    )
+                }
+            }
+        }
+    }
+
+    fun configurePrivacyLock(
+        primaryPin: String,
+        duressPin: String?,
+        biometricEnabled: Boolean
+    ): Result<Unit> {
+        val res = privacyLockManager.configureLock(primaryPin, duressPin, biometricEnabled)
+        res.onSuccess { lock ->
+            _uiState.update {
+                it.copy(
+                    hasPrivacyPinConfigured = lock.hasPrimaryPin,
+                    hasDuressPinConfigured = lock.hasDuressPin,
+                    isBiometricLockEnabled = lock.biometricEnabled,
+                    statusMessage = "App Privacy Lock saved${if (lock.hasDuressPin) " with Duress Wipe PIN" else ""}."
+                )
+            }
+        }
+        return res.map { }
+    }
+
+    fun disablePrivacyLock() {
+        val lock = privacyLockManager.disableLock()
+        _uiState.update {
+            it.copy(
+                hasPrivacyPinConfigured = lock.hasPrimaryPin,
+                hasDuressPinConfigured = lock.hasDuressPin,
+                isBiometricLockEnabled = lock.biometricEnabled,
+                isAppLocked = false,
+                statusMessage = "App Privacy Lock removed."
+            )
+        }
+    }
+
+    fun unlockWithPin(candidatePin: String): PinVerificationOutcome {
+        val outcome = privacyLockManager.verifyPin(candidatePin)
+        when (outcome) {
+            PinVerificationOutcome.UNLOCK,
+            PinVerificationOutcome.UNCONFIGURED -> {
+                _uiState.update { it.copy(isAppLocked = false) }
+            }
+            PinVerificationOutcome.DURESS -> {
+                wipeAllEphemeralMessagesNow(silent = true)
+                localTamperedRecords.value = emptySet()
+                priceOracleApiServer.stop()
+                privacyPrefs.edit()
+                    .putBoolean(KEY_STRICT_TOR_ONLY, true)
+                    .putBoolean(KEY_SUPPRESS_MDNS, true)
+                    .apply()
+                meshEngine.setStrictTorOnly(true)
+                meshEngine.setSuppressMdns(true)
+                _uiState.update {
+                    it.copy(
+                        isAppLocked = false,
+                        isDuressDecoyMode = true,
+                        strictTorOnly = true,
+                        suppressMdnsDiscovery = true,
+                        isPriceApiRunning = false,
+                        chatStatusMessage = null,
+                        marketFeedbackMessage = null,
+                        walletSendMessage = null,
+                        statusMessage = null
+                    )
+                }
+            }
+            PinVerificationOutcome.INVALID -> Unit
+        }
+        return outcome
+    }
+
+    fun unlockWithBiometric() {
+        _uiState.update { it.copy(isAppLocked = false) }
+    }
+
+    fun lockAppNow() {
+        if (privacyLockManager.status().hasPrimaryPin) {
+            _uiState.update { it.copy(isAppLocked = true) }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        if (privacyLockManager.status().hasPrimaryPin) {
+            _uiState.update { it.copy(isAppLocked = true) }
+        }
+    }
+
+    fun openWebsiteInBrowser() {
+        viewModelScope.launch(Dispatchers.IO) {
+            priceOracleApiServer.updateOracleState(_uiState.value.priceOracle)
+            val allowLan = _uiState.value.allowPriceApiLanExposure
+            val bindAddr = if (allowLan) null else InetAddress.getLoopbackAddress()
+            val result = priceOracleApiServer.start(
+                port = PriceOracleApiServer.DEFAULT_PORT,
+                bindAddress = bindAddr
+            )
+            result.onSuccess { port ->
+                val hostLabel = if (allowLan) {
+                    meshEngine.meshStatus.value.localIpAddress.ifBlank { "127.0.0.1" }
+                } else {
+                    "127.0.0.1"
+                }
+                val siteUrl = "http://127.0.0.1:$port/site"
+                _uiState.update {
+                    it.copy(
+                        isPriceApiRunning = true,
+                        priceApiPort = port,
+                        priceApiStatusMessage = "Live at http://$hostLabel:$port/api/v1/prices (Site: /site)"
+                    )
+                }
+                withContext(Dispatchers.Main) {
+                    val app = getApplication<Application>()
+                    val opened = runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        app.startActivity(intent)
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) {
+                        _uiState.update {
+                            it.copy(statusMessage = "Website ready at $siteUrl — open in any browser.")
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        statusMessage = "Could not open website preview: ${err.message ?: "local HTTP port busy"}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadPersistedOracleState(): DtraPriceOracleState? {
+        val dtraUpdatedAt = oracleCadencePrefs.getLong("dtra_updated_at_ms", 0L)
+        if (dtraUpdatedAt <= 0L) return null
+        val safethUsd = oracleCadencePrefs.getString("safeth_usd", "0.10")?.toDoubleOrNull()
+            ?: DtraPriceOracle.SAFETH_CASH_PEG_USD
+        val sftUsd = oracleCadencePrefs.getString("sft_usd", "1.00")?.toDoubleOrNull()
+            ?: DtraPriceOracle.SAFETH_TOKEN_PEG_USD
+        val dtraUsd = oracleCadencePrefs.getString("dtra_usd", "10.00")?.toDoubleOrNull()
+            ?: DtraPriceOracle.DTRA_BASE_USD
+        val dtraDelta = ((dtraUsd - DtraPriceOracle.DTRA_BASE_USD) / DtraPriceOracle.DTRA_BASE_USD) * 100.0
+        val dtraCirc = oracleCadencePrefs.getString("dtra_circ", "0")
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: BigInteger.ZERO
+        val dtraTotal = oracleCadencePrefs.getString("dtra_total", DtraTokenRegistry.DTRA_TOKEN.genesisSupply.toString())
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: DtraTokenRegistry.DTRA_TOKEN.genesisSupply
+        val cashTotal = oracleCadencePrefs.getString("safeth_total", DtraTokenRegistry.SAFETH_CASH.genesisSupply.toString())
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: DtraTokenRegistry.SAFETH_CASH.genesisSupply
+        val cashCirc = oracleCadencePrefs.getString("safeth_circ", "0")
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: BigInteger.ZERO
+        val sftTotal = oracleCadencePrefs.getString("sft_total", DtraTokenRegistry.SAFETH_TOKEN.genesisSupply.toString())
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: DtraTokenRegistry.SAFETH_TOKEN.genesisSupply
+        val sftCirc = oracleCadencePrefs.getString("sft_circ", "0")
+            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: BigInteger.ZERO
+        val demandOps = oracleCadencePrefs.getInt("dtra_demand_ops", 0)
+        val regime = runCatching {
+            DtraDemandRegime.valueOf(oracleCadencePrefs.getString("demand_regime", DtraDemandRegime.BALANCED.name) ?: DtraDemandRegime.BALANCED.name)
+        }.getOrDefault(DtraDemandRegime.BALANCED)
+        val safethUpdatedAt = oracleCadencePrefs.getLong("safeth_updated_at_ms", dtraUpdatedAt)
+        val sftUpdatedAt = oracleCadencePrefs.getLong("sft_updated_at_ms", dtraUpdatedAt)
+
+        val quotes = listOf(
+            TokenOracleQuote(
+                symbol = DtraTokenRegistry.SAFETH_CASH.symbol,
+                displayName = DtraTokenRegistry.SAFETH_CASH.displayName,
+                usdPrice = safethUsd,
+                baseUsdPrice = DtraPriceOracle.SAFETH_CASH_PEG_USD,
+                isDynamic = false,
+                statusNote = "10¢ Pegged Utility Currency",
+                circulatingSupply = cashCirc,
+                totalSupply = cashTotal,
+                deltaPercent = 0.0
+            ),
+            TokenOracleQuote(
+                symbol = DtraTokenRegistry.SAFETH_TOKEN.symbol,
+                displayName = DtraTokenRegistry.SAFETH_TOKEN.displayName,
+                usdPrice = sftUsd,
+                baseUsdPrice = DtraPriceOracle.SAFETH_TOKEN_PEG_USD,
+                isDynamic = false,
+                statusNote = "Fixed $1.00 • 21M Hard Cap",
+                circulatingSupply = sftCirc,
+                totalSupply = sftTotal,
+                deltaPercent = 0.0
+            ),
+            TokenOracleQuote(
+                symbol = DtraTokenRegistry.DTRA_TOKEN.symbol,
+                displayName = DtraTokenRegistry.DTRA_TOKEN.displayName,
+                usdPrice = dtraUsd,
+                baseUsdPrice = DtraPriceOracle.DTRA_BASE_USD,
+                isDynamic = true,
+                statusNote = "${regime.label} • Base $10.00",
+                circulatingSupply = dtraCirc,
+                totalSupply = dtraTotal,
+                deltaPercent = dtraDelta
+            )
+        )
+
+        return DtraPriceOracleState(
+            safethCashUsd = safethUsd,
+            safethTokenUsd = sftUsd,
+            dtraTokenUsd = dtraUsd,
+            dtraBaseUsd = DtraPriceOracle.DTRA_BASE_USD,
+            dtraDeltaPercent = dtraDelta,
+            dtraCirculatingSupply = dtraCirc,
+            dtraTotalSupply = dtraTotal,
+            dtraTreasuryRemaining = dtraTotal.subtract(dtraCirc).max(BigInteger.ZERO),
+            activeUserMarketDemandCount = demandOps,
+            demandRegime = regime,
+            quotes = quotes,
+            safethUpdatedAtMs = safethUpdatedAt,
+            safethNextUpdateAtMs = safethUpdatedAt + DtraPriceOracle.SAFETH_CASH_UPDATE_INTERVAL_MS,
+            sftUpdatedAtMs = sftUpdatedAt,
+            sftNextUpdateAtMs = sftUpdatedAt + DtraPriceOracle.SAFETH_TOKEN_UPDATE_INTERVAL_MS,
+            dtraUpdatedAtMs = dtraUpdatedAt,
+            dtraNextUpdateAtMs = dtraUpdatedAt + DtraPriceOracle.DTRA_TOKEN_UPDATE_INTERVAL_MS
+        )
+    }
+
+    private fun persistOracleState(state: DtraPriceOracleState) {
+        val cashQ = state.quoteForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
+        val sftQ = state.quoteForSymbol(DtraTokenRegistry.SAFETH_TOKEN.symbol)
+        oracleCadencePrefs.edit()
+            .putString("safeth_usd", state.safethCashUsd.toString())
+            .putString("sft_usd", state.safethTokenUsd.toString())
+            .putString("dtra_usd", state.dtraTokenUsd.toString())
+            .putString("dtra_circ", state.dtraCirculatingSupply.toString())
+            .putString("dtra_total", state.dtraTotalSupply.toString())
+            .putString("safeth_total", (cashQ?.totalSupply ?: DtraTokenRegistry.SAFETH_CASH.genesisSupply).toString())
+            .putString("safeth_circ", (cashQ?.circulatingSupply ?: BigInteger.ZERO).toString())
+            .putString("sft_total", (sftQ?.totalSupply ?: DtraTokenRegistry.SAFETH_TOKEN.genesisSupply).toString())
+            .putString("sft_circ", (sftQ?.circulatingSupply ?: BigInteger.ZERO).toString())
+            .putInt("dtra_demand_ops", state.activeUserMarketDemandCount)
+            .putString("demand_regime", state.demandRegime.name)
+            .putLong("safeth_updated_at_ms", state.safethUpdatedAtMs)
+            .putLong("sft_updated_at_ms", state.sftUpdatedAtMs)
+            .putLong("dtra_updated_at_ms", state.dtraUpdatedAtMs)
+            .apply()
     }
 
     // ==================== Privacy Default-ON Control ====================
@@ -458,10 +914,37 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportIdentityBackupJson(): String = identityManager.exportIdentityBackupJson()
 
+    fun pinActiveIdentityAsTreasuryAdmin() {
+        val pinned = identityManager.pinActiveIdentityAsTreasuryAdmin()
+        if (pinned != null) {
+            val fp = DtraTokenRegistry.computePublicKeySha3(pinned.pgpPublicKeyBase64)
+            _uiState.update {
+                it.copy(
+                    isPinnedTreasuryAdmin = true,
+                    adminPubKeyBase64 = pinned.pgpPublicKeyBase64,
+                    hasAnyAdminPin = true
+                )
+            }
+            activateIdentity(pinned, "Pinned genesis admin key locally: ${fp.take(16)}...")
+        } else {
+            val msg = if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) {
+                "Treasury admin key is already locked by the compiled PINNED_ADMIN_PUBKEY_SHA3 config."
+            } else {
+                "A genesis admin key is already pinned on this device."
+            }
+            _uiState.update { it.copy(statusMessage = msg) }
+        }
+    }
+
     private fun activateIdentity(identity: SovereignP2pIdentity, statusText: String) {
         loadAddressPrefsForIdentity(identity)
         availableProfilesFlow.value = identityManager.listProfiles()
         activeIdentityFlow.value = identity
+        meshEngine.updateLocalSigningIdentity(
+            peerId = identity.peerId,
+            sigPublicKeyBase64 = identity.pgpPublicKeyBase64,
+            sigPrivateKeyBase64 = identity.pgpPrivateKeyBase64
+        )
         meshEngine.updateLocalPeerInfo(toPeerSummary(identity))
         viewModelScope.launch {
             repository.ensureSharedNetworkInitialized(
@@ -503,7 +986,66 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshLanPeerDiscovery() {
         meshEngine.refreshLanDiscovery()
-        _uiState.update { it.copy(statusMessage = "Scanning local network via NSD (_dtra-pqc._tcp.) for peer devices…") }
+        viewModelScope.launch(Dispatchers.IO) {
+            meshEngine.probeAndBindLocalOnionProxy()
+        }
+        _uiState.update { it.copy(statusMessage = "Scanning LAN (NSD) & re-checking Orbot/I2P SOCKS5 proxy…") }
+    }
+
+    /**
+     * Probes local Orbot/Tor (:9050 / [::1]:9050 / :9150) and I2P (:4447) via a real RFC 1928
+     * SOCKS5 handshake. When [launchOrbotIfNeeded] is true and Orbot is installed, sends Orbot's
+     * START broadcast and polls until Tor finishes binding.
+     */
+    fun probeOrbotProxy(launchOrbotIfNeeded: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bound = meshEngine.probeAndBindLocalOnionProxy()
+            if (bound != null) {
+                if (launchOrbotIfNeeded) {
+                    _uiState.update { it.copy(statusMessage = "Connected via ${bound.label}") }
+                }
+                return@launch
+            }
+            if (!launchOrbotIfNeeded) return@launch
+
+            val app = getApplication<Application>()
+            val orbotInstalled = OrbotHelper.isOrbotInstalled(app)
+            if (!orbotInstalled) {
+                val openedPlayStore = withContext(Dispatchers.Main) {
+                    OrbotHelper.openOrbotPlayStore(app)
+                }
+                _uiState.update {
+                    it.copy(
+                        statusMessage = if (openedPlayStore) {
+                            "Orbot not installed — opening Google Play Store to download Orbot."
+                        } else {
+                            "Orbot (org.torproject.android) not installed. Install Orbot from Google Play to enable Tor :9050 overlay routing."
+                        }
+                    )
+                }
+                return@launch
+            }
+
+            OrbotHelper.requestStartOrbot(app)
+            _uiState.update { it.copy(statusMessage = "Starting Orbot Tor proxy… waiting for :9050") }
+
+            var connected = false
+            for (attempt in 1..12) {
+                delay(1_500L)
+                val cfg = meshEngine.probeAndBindLocalOnionProxy()
+                if (cfg != null) {
+                    _uiState.update { it.copy(statusMessage = "Orbot connected: ${cfg.label}") }
+                    connected = true
+                    break
+                }
+            }
+            if (!connected) {
+                OrbotHelper.openOrbotApp(app)
+                _uiState.update {
+                    it.copy(statusMessage = "Opened Orbot — tap Connect inside Orbot, then return to DTRA Quantum.")
+                }
+            }
+        }
     }
 
     private fun triggerDandelionBroadcast() {
@@ -529,7 +1071,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     msg.copy(
                         isRead = true,
                         expiresAtMillis = nextExpiry,
-                        remainingSeconds = ((nextExpiry - now) / 1000L).coerceAtLeast(1L)
+                        remainingSeconds = ((nextExpiry - now + 999L) / 1000L).coerceAtLeast(1L)
                     )
                 } else msg
             }
@@ -538,11 +1080,15 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setChatTtl(ttlMillis: Long) {
-        _uiState.update { it.copy(selectedChatTtlMillis = ttlMillis) }
+        _uiState.update { it.copy(selectedChatTtlMillis = PgpMessageEngine.clampTtlMillis(ttlMillis)) }
     }
 
     fun setChatBurnAfterRead(enabled: Boolean) {
         _uiState.update { it.copy(chatBurnAfterRead = enabled) }
+    }
+
+    fun sweepExpiredMessagesNow() {
+        tickEphemeralExpiries()
     }
 
     fun sendEphemeralPgpMessage(recipientPeerOrInvite: String, messageTextChars: CharArray) {
@@ -555,7 +1101,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val state = _uiState.value
         val identity = activeIdentityFlow.value
-        val ttl = state.selectedChatTtlMillis
+        val ttl = PgpMessageEngine.clampTtlMillis(state.selectedChatTtlMillis)
         val burn = state.chatBurnAfterRead
 
         viewModelScope.launch {
@@ -603,6 +1149,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 val sendRes = meshEngine.sendEncryptedPgpMessage(targetPeer.userId, armoredEnvelope)
                 sendRes.onSuccess { deliveryNote ->
                     val now = System.currentTimeMillis()
+                    val cappedExpiry = minOf(armoredEnvelope.expiresAtMillis, now + PgpMessageEngine.MAX_TTL_MILLIS)
                     val uiMsg = EphemeralPgpMessageUi(
                         messageId = armoredEnvelope.messageId,
                         peerId = targetPeer.userId,
@@ -612,8 +1159,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         pgpSignatureVerified = true,
                         sentAtMillis = armoredEnvelope.sentAtMillis,
                         ttlMillis = armoredEnvelope.ttlMillis,
-                        expiresAtMillis = armoredEnvelope.expiresAtMillis,
-                        remainingSeconds = ((armoredEnvelope.expiresAtMillis - now) / 1000L).coerceAtLeast(1L),
+                        expiresAtMillis = cappedExpiry,
+                        remainingSeconds = ((cappedExpiry - now + 999L) / 1000L).coerceAtLeast(1L),
                         burnAfterRead = burn,
                         isRead = true,
                         buffer = EphemeralPlaintextBuffer(outgoingCopy)
@@ -1384,10 +1931,13 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val localPeerId = activeIdentityFlow.value.peerId
         val liveRemotePeers = meshEngine.discoveredPeers.value
             .filter { it.isOnline && it.isDirectTcpConnected }
+        val channelAuthenticatedIds = meshEngine.getAuthenticatedPeerIds()
         val authenticatedLivePeerIds = buildSet {
             if (localPeerId.isNotBlank()) add(localPeerId)
             add("local-device")
-            liveRemotePeers.forEach { if (it.userId.isNotBlank()) add(it.userId) }
+            liveRemotePeers.forEach {
+                if (it.userId.isNotBlank() && it.userId in channelAuthenticatedIds) add(it.userId)
+            }
         }
         val peerEndpointsByPeerId = buildMap {
             if (localPeerId.isNotBlank()) put(localPeerId, "local-device")
@@ -1585,25 +2135,76 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun launchAllTokensAndContracts() {
         val state = _uiState.value
-        if (!state.isTokenAdmin) {
+        val allTokensLive = state.nativeTokenStates.all { it.isLaunched }
+        val allContractsLive = state.areAllContractsLiveOnDag
+        val existingPins = identityManager.pinnedAdminKeySha3s()
+
+        // Hard 1x-use guard: once genesis tokens AND all 5 contracts are live with a pinned key, refuse re-launch.
+        if (allTokensLive && allContractsLive && existingPins.isNotEmpty()) {
+            val doneMsg = "Mainnet genesis launch already completed — this one-time launch button is permanently locked."
             _uiState.update {
                 it.copy(
-                    statusMessage = "Unlock Safeth Ministries Treasury alias in Identity Vault to launch tokens & contracts.",
-                    contractDeployMessage = "Admin alias required (${DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL}) to launch genesis tokens & contracts.",
-                    contractDeployIsError = true
+                    contractDeployMessage = doneMsg,
+                    contractDeployIsError = false,
+                    statusMessage = doneMsg
                 )
             }
             return
         }
+
+        // Resolve or perform one-time atomic genesis admin key pin strictly when NO pin exists yet.
+        val activeIdentity = if (!state.isTokenAdmin) {
+            if (existingPins.isEmpty() && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
+                val newlyPinned = identityManager.pinActiveIdentityAsTreasuryAdmin()
+                if (newlyPinned == null) {
+                    val errMsg = "Unable to pin genesis admin key — another pin may already exist."
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = errMsg,
+                            contractDeployMessage = errMsg,
+                            contractDeployIsError = true
+                        )
+                    }
+                    return
+                }
+                availableProfilesFlow.value = identityManager.listProfiles()
+                activeIdentityFlow.value = newlyPinned
+                meshEngine.updateLocalSigningIdentity(
+                    peerId = newlyPinned.peerId,
+                    sigPublicKeyBase64 = newlyPinned.pgpPublicKeyBase64,
+                    sigPrivateKeyBase64 = newlyPinned.pgpPrivateKeyBase64
+                )
+                newlyPinned
+            } else {
+                val errMsg = "Locked: genesis admin key is already pinned to a different ML-DSA-65 key."
+                _uiState.update {
+                    it.copy(
+                        statusMessage = errMsg,
+                        contractDeployMessage = errMsg,
+                        contractDeployIsError = true
+                    )
+                }
+                return
+            }
+        } else {
+            activeIdentityFlow.value
+        }
+
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
         val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
         val unlaunchedTokens = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
+        val pinnedKeys = identityManager.pinnedAdminKeySha3s()
+        val pinnedKeysArg = pinnedKeys.joinToString(",")
+        val genesisFp = DtraTokenRegistry.computePublicKeySha3(activeIdentity.pgpPublicKeyBase64)
 
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isBusy = true,
-                    contractDeployMessage = "Launching 3 tokens & 5 PQC smart contracts onto Sovereign P2P DAG…",
+                    isPinnedTreasuryAdmin = activeIdentity.isTreasuryAdmin,
+                    adminPubKeyBase64 = activeIdentity.pgpPublicKeyBase64,
+                    hasAnyAdminPin = pinnedKeys.isNotEmpty(),
+                    contractDeployMessage = "Executing one-time mainnet launch: pinning genesis key, 3 tokens & 5 PQC contracts…",
                     contractDeployIsError = false
                 )
             }
@@ -1613,7 +2214,11 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         ContractCallInput(
                             callerNode = caller,
                             method = "launchAllTokensGenesis",
-                            arguments = mapOf("callerEmail" to state.userEmail),
+                            arguments = mapOf(
+                                "callerEmail" to state.userEmail,
+                                "callerSigPublicKeyBase64" to activeIdentity.pgpPublicKeyBase64,
+                                "pinnedAdminKeySha3s" to pinnedKeysArg
+                            ),
                             isEncrypted = true
                         )
                     )
@@ -1636,14 +2241,13 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
                 }
                 triggerDandelionBroadcast()
-                val okMsg = if (unlaunchedTokens.isNotEmpty()) {
-                    "One-Click Launch Complete (Round #${round.consensusRound}): All 3 Tokens (SFT 21M, DTRA 10M, SAFETH 3.14B) & 5/5 PQC Smart Contracts live on P2P DAG!"
-                } else {
-                    "One-Click Sync Complete (Round #${round.consensusRound}): 3/3 Tokens active & 5/5 PQC Smart Contracts re-deployed on P2P DAG!"
-                }
+                val okMsg = "Mainnet Genesis Launch Complete (1x • Round #${round.consensusRound}): Genesis key pinned (${genesisFp.take(12)}…), all 3 tokens (SFT 21M, DTRA 10M, SAFETH 3.14B) & 5/5 PQC contracts live!"
                 _uiState.update {
                     it.copy(
                         isBusy = false,
+                        isPinnedTreasuryAdmin = activeIdentity.isTreasuryAdmin,
+                        adminPubKeyBase64 = activeIdentity.pgpPublicKeyBase64,
+                        hasAnyAdminPin = true,
                         contractState = updated,
                         contractDeployMessage = okMsg,
                         contractDeployIsError = false,
@@ -1651,7 +2255,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }.onFailure { err ->
-                val msg = err.message ?: "One-click launch failed"
+                val msg = err.message ?: "One-time genesis launch failed"
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -1666,7 +2270,15 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun mintAdditionalSafethCash(rawAmountText: String, memo: String) {
         val state = _uiState.value
-        val validation = DtraTokenRegistry.validateMintRequest(DtraTokenRegistry.SAFETH_CASH.symbol, rawAmountText, state.nativeTokenStates, state.userEmail)
+        val identity = activeIdentityFlow.value
+        val validation = DtraTokenRegistry.validateMintRequest(
+            symbol = DtraTokenRegistry.SAFETH_CASH.symbol,
+            rawAmountText = rawAmountText,
+            currentStates = state.nativeTokenStates,
+            callerEmail = state.userEmail,
+            callerSigPublicKeyBase64 = identity.pgpPublicKeyBase64,
+            pinnedAdminKeySha3s = identityManager.pinnedAdminKeySha3s()
+        )
         if (validation is MintValidationResult.Rejected) {
             _uiState.update { it.copy(statusMessage = validation.reason) }
             return
@@ -1703,7 +2315,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val identity = activeIdentityFlow.value
         val adminAddrs = collectAdminWalletAddresses(state.validators, state.blocks, state.peerWallets, identity, state.activeRandomDtraAddress, state.knownWalletAddresses)
-        val validation = DtraTokenRegistry.validateTreasurySendRequest(symbol, rawAmountText, recipientAddress, state.nativeTokenStates, state.userEmail, adminAddrs)
+        val validation = DtraTokenRegistry.validateTreasurySendRequest(
+            symbol = symbol,
+            rawAmountText = rawAmountText,
+            recipientAddress = recipientAddress,
+            currentStates = state.nativeTokenStates,
+            callerEmail = state.userEmail,
+            adminWalletAddresses = adminAddrs,
+            callerSigPublicKeyBase64 = identity.pgpPublicKeyBase64,
+            pinnedAdminKeySha3s = identityManager.pinnedAdminKeySha3s()
+        )
         if (validation is TreasurySendValidationResult.Rejected) {
             _uiState.update { it.copy(statusMessage = validation.reason, walletSendMessage = validation.reason, walletSendIsError = true) }
             return
@@ -2052,7 +2673,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         knownWalletAddresses: Set<String>
     ): Set<String> {
         val adminUids = buildSet {
-            if (DtraTokenRegistry.isAuthorizedMinter(identity.emailAlias)) add(identity.peerId)
+            if (identity.isTreasuryAdmin) add(identity.peerId)
             val signerToOwner = validators.associate { it.id to it.ownerUid }
             for (blk in blocks) {
                 for (rec in blk.records) {
@@ -2064,7 +2685,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         return buildSet {
             peerWallets.filter { it.userId in adminUids && it.walletAddress.isNotBlank() }.forEach { add(it.walletAddress.trim()) }
-            if (DtraTokenRegistry.isAuthorizedMinter(identity.emailAlias)) {
+            if (identity.isTreasuryAdmin) {
                 add(identity.mainWalletAddress)
                 if (activeRandomAddr.isNotBlank()) add(activeRandomAddr.trim())
                 addAll(knownWalletAddresses)
@@ -2134,6 +2755,10 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_ACTIVE_RANDOM_ADDRESS = "active_random_address"
         private const val KEY_KNOWN_RANDOM_ADDRESSES = "known_random_addresses"
         private const val KEY_PRIVACY_DEFAULT_ON = "privacy_default_on"
+        private const val KEY_ALLOW_PRICE_API_LAN = "allow_price_api_lan"
+        private const val KEY_STRICT_TOR_ONLY = "strict_tor_only"
+        private const val KEY_SUPPRESS_MDNS = "suppress_mdns"
+        private const val KEY_COVER_TRAFFIC = "cover_traffic"
 
         fun factory(application: Application): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

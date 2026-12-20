@@ -17,6 +17,7 @@ import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraContractModule
 import com.example.dlt.DtraDataNft
 import com.example.dlt.DtraNativeTokenSpec
+import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
@@ -560,7 +561,7 @@ class DltRepository(
         val arbitrator = nodes.firstOrNull { it.id.endsWith("gamma") } ?: nodes.last()
         val (preimage, hashLock) = PgpEscrowEngine.generateHtlcSecretPair()
         val escrowId = "esc_${UUID.randomUUID().toString().take(8)}"
-        val now = System.currentTimeMillis()
+        val now = DltConsensusEngine.quantizePublicTimestamp()
 
         var lockRecord = DltConsensusEngine.createEscrowLockRecord(
             escrowId = escrowId,
@@ -639,7 +640,7 @@ class DltRepository(
         signerNodeId: String
     ): Boolean = withContext(Dispatchers.IO) {
         val entity = dao.getEscrowById(escrowId) ?: return@withContext false
-        val now = System.currentTimeMillis()
+        val now = DltConsensusEngine.quantizePublicTimestamp()
         val updated = entity.copy(
             status = if (isDelivered) EscrowStatus.DELIVERED_AWAITING_PGP.name else EscrowStatus.FUNDED_LOCKED.name,
             trackingCarrier = carrier.trim(),
@@ -702,7 +703,7 @@ class DltRepository(
         val escrow = entity.toDomain()
         val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
         val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-        val now = System.currentTimeMillis()
+        val now = DltConsensusEngine.quantizePublicTimestamp()
         val ratingStr = if (isPositive) "POSITIVE" else "NEGATIVE"
 
         val feedbackRecord = DltConsensusEngine.createEscrowFeedbackRecord(
@@ -1005,14 +1006,14 @@ class DltRepository(
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
             val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-            val now = System.currentTimeMillis()
+            val now = DltConsensusEngine.quantizePublicTimestamp()
             val records = DtraContractModule.entries.mapIndexed { idx, mod ->
                 DltConsensusEngine.createContractLaunchRecord(
                     contractName = mod.contractName,
                     contractAddress = mod.contractAddress,
                     purpose = mod.summary,
                     signerNode = signer,
-                    timestampMillis = now + idx
+                    timestampMillis = now
                 )
             }
             settleInstantRecords(records, signer, nodes)
@@ -1047,12 +1048,12 @@ class DltRepository(
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
             val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-            val now = System.currentTimeMillis()
-            val records = tokensToLaunch.mapIndexed { idx, spec ->
+            val now = DltConsensusEngine.quantizePublicTimestamp()
+            val records = tokensToLaunch.map { spec ->
                 DltConsensusEngine.createTokenLaunchRecord(
                     token = spec,
                     signerNode = signer,
-                    timestampMillis = now + idx
+                    timestampMillis = now
                 )
             }
             settleInstantRecords(records, signer, nodes)
@@ -1067,21 +1068,21 @@ class DltRepository(
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
             val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
-            val now = System.currentTimeMillis()
-            val tokenRecords = tokensToLaunch.mapIndexed { idx, spec ->
+            val now = DltConsensusEngine.quantizePublicTimestamp()
+            val tokenRecords = tokensToLaunch.map { spec ->
                 DltConsensusEngine.createTokenLaunchRecord(
                     token = spec,
                     signerNode = signer,
-                    timestampMillis = now + idx
+                    timestampMillis = now
                 )
             }
-            val contractRecords = DtraContractModule.entries.mapIndexed { idx, mod ->
+            val contractRecords = DtraContractModule.entries.map { mod ->
                 DltConsensusEngine.createContractLaunchRecord(
                     contractName = mod.contractName,
                     contractAddress = mod.contractAddress,
                     purpose = mod.summary,
                     signerNode = signer,
-                    timestampMillis = now + tokenRecords.size + idx
+                    timestampMillis = now
                 )
             }
             val combined = tokenRecords + contractRecords
@@ -1188,7 +1189,7 @@ class DltRepository(
             val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
             val blocks = loadCurrentBlocksAsc()
             val lastBlock = blocks.lastOrNull()
-            val now = System.currentTimeMillis()
+            val now = DltConsensusEngine.quantizePublicTimestamp()
             val member = ringKeyPair?.let {
                 DagRingSignatureEngine.DagRingMember(
                     memberId = activeOwnerUid.ifBlank { signer.id },
@@ -1206,7 +1207,7 @@ class DltRepository(
                     recipientAddress = recipientAddress,
                     memo = memo,
                     signerNode = signer,
-                    timestampMillis = now + idx,
+                    timestampMillis = now,
                     txAddress = txAddress
                 )
                 if (executeZkPrivacy && ringKeyPair != null && member != null) {
@@ -1232,6 +1233,72 @@ class DltRepository(
             }
             settleInstantRecords(records, signer, nodes)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to send tokens.")
+        }
+    }
+
+    /**
+     * Mints a batch of canonical ML-LSAG + SHA3-256 ring-proved outputs onto the live DAG so validators
+     * can legitimately grow real anonymity pool depth & Gamma calibration sample size without spoofing metrics.
+     */
+    suspend fun bootstrapPrivacyPoolOutputs(
+        batchCount: Int = 25,
+        signerNodeId: String,
+        peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList()
+    ): Result<Int> = withContext(Dispatchers.Default) {
+        runCatching {
+            val safeCount = batchCount.coerceIn(1, 50)
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val quantizedNow = DltConsensusEngine.quantizePublicTimestamp()
+            val baseRound = (lastBlock?.consensusRound ?: 0L) + 1L
+            val spec = DtraTokenRegistry.SAFETH_CASH
+
+            val records = (0 until safeCount).map { idx ->
+                val oneTimeKp = DagRingSignatureEngine.generateRingKeyPair(label = "pool_${quantizedNow}_$idx")
+                val oneTimeMember = DagRingSignatureEngine.DagRingMember(
+                    memberId = oneTimeKp.keyId,
+                    publicKeyBase64 = oneTimeKp.publicKeyBase64,
+                    sourceRound = lastBlock?.consensusRound ?: 1L,
+                    dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                    isLivePeerKey = false,
+                    assetId = spec.symbol,
+                    denominationBucket = 10L,
+                    isLedgerOutput = true
+                )
+                val txAddr = DtraTransactionPolicy.generateRandomDtraAddress()
+                val rawRec = DltConsensusEngine.createTokenTransferRecord(
+                    token = spec,
+                    amount = BigInteger.TEN,
+                    fromAddress = DtraTransactionPolicy.generateRandomDtraAddress(),
+                    recipientAddress = txAddr,
+                    memo = "Anonymity Pool Output #$idx",
+                    signerNode = signer,
+                    timestampMillis = quantizedNow,
+                    txAddress = txAddr
+                )
+                DltConsensusEngine.attachDagRingProof(
+                    record = rawRec,
+                    signerKeyPair = oneTimeKp,
+                    signerMember = oneTimeMember,
+                    blocks = blocks,
+                    validators = nodes,
+                    peerRingKeys = peerRingKeys,
+                    dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                    dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                    consensusRound = baseRound,
+                    amountDisplay = "10 ${spec.symbol}",
+                    symbol = spec.symbol,
+                    memo = "Pool output #$idx",
+                    spendNonce = "pool_${rawRec.id}_$idx",
+                    ringType = com.example.crypto.RingType.SPEND,
+                    denominationBucket = 10L
+                )
+            }
+            val block = settleInstantRecords(records, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to seal pool outputs.")
+            block.records.size
         }
     }
 
@@ -1430,7 +1497,8 @@ class DltRepository(
             otherParentHash = otherParentHash,
             pendingRecords = dedupedBatch,
             proposer = proposer,
-            allNodes = nodes
+            allNodes = nodes,
+            quantizeTimestamps = true
         ).getOrNull() ?: run {
             dao.insertRecords(dedupedBatch.map { it.toEntity() })
             return@withLock null
@@ -1464,7 +1532,8 @@ class DltRepository(
                 otherParentHash = otherParentHash,
                 pendingRecords = pending,
                 proposer = proposer,
-                allNodes = nodes
+                allNodes = nodes,
+                quantizeTimestamps = true
             )
             sealedResult.onSuccess { blk ->
                 dao.insertBlock(blk.toEntity())

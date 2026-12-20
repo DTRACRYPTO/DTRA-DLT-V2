@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DTRA Quantum — Sovereign Post-Quantum P2P Ledger, Dark-Web Mesh &amp; Zero-Trace Commerce</title>
+  <meta name="description" content="Download, install, and explore DTRA Quantum (v35.0): NIST post-quantum cryptography, primary SHA3 hash-ring + LaBRADOR range proofs, Orbot/Tor SOCKS5 routing, and 14-day max RAM-only FLAG_SECURE chat." />
+  <meta name="theme-color" content="#05070b" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="matrix-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="assets/logo.png" alt="DTRA Quantum Emblem" />
+        <div class="brand-meta">
+          <span class="brand-name">DTRA QUANTUM</span>
+          <span class="brand-sub">dtra-pqc-p2p-mainnet-v1 • v35.0</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#download">Download</a>
+        <a href="#install">Install Guide</a>
+        <a href="#learn">Architecture</a>
+        <a href="#prices">Price API</a>
+        <a href="#docs">Whitepaper &amp; Audit</a>
+      </nav>
+
+      <div style="display:flex;gap:10px;align-items:center;">
+        <a class="btn btn-primary btn-sm" href="#download">Get APK v35.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="pill pill-onion">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            ONION RENDEZVOUS • ORBOT :9050 • PQ-ENCRYPTED P2P
+          </span>
+          <h1>
+            Sovereign <span class="accent">Post-Quantum</span> P2P Ledger &amp; Zero-Trace Dark-Web Commerce
+          </h1>
+          <p class="hero-lead">
+            <strong>DTRA Quantum</strong> runs a full 4-validator DAG node directly on Android with
+            <strong>NIST ML-DSA-65 / ML-KEM-768 / SHA3-256</strong>, LaBRADOR 64-bit lattice range proofs,
+            hardened Dandelion++ over Tor/I2P, and RAM-only <code>FLAG_SECURE</code> PGP messaging that
+            self-destructs within <strong>14 days max</strong>.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#download" data-link-apk>
+              Download Signed APK (v35.0)
+            </a>
+            <a class="btn btn-onion" href="docs/WHITEPAPER.pdf" target="_blank" rel="noopener">
+              Read Whitepaper v18.0 (PDF)
+            </a>
+            <a class="btn btn-outline" href="#install">
+              Install Instructions
+            </a>
+          </div>
+
+          <div class="telemetry-strip">
+            <span class="pill pill-teal">82/82 Unit Tests Passing</span>
+            <span class="pill pill-teal">0 Android Lint Errors</span>
+            <span class="pill">Contracts v2.1.0 (5/5 Live)</span>
+            <span class="pill pill-amber">In-House Audit Done</span>
+          </div>
+        </div>
+
+        <aside class="hero-card" aria-label="Mainnet node specification summary">
+          <img class="hero-art" src="assets/hero.jpg" alt="Post-quantum lattice and DAG mesh visualization" />
+          <div class="hero-terminal">
+            <div class="term-line">
+              <span class="term-key">ANDROID PACKAGE</span>
+              <span class="term-val">com.aistudio.dtraquantum.vqxkzm</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">SUPPORTED OS</span>
+              <span class="term-val">Android 7.0+ (API 24–37)</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">PQ RING &amp; RANGE</span>
+              <span class="term-val">SHA3 Primary + ML-LSAG v2 (16–128) + LaBRADOR</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">OVERLAY TRANSPORT</span>
+              <span class="term-val">DTRA-P2P-PQCHAN-V1 • Tor :9050 / I2P :4447</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">EPHEMERAL CHAT</span>
+              <span class="term-val">RAM CharArray • 14d Max TTL • FLAG_SECURE</span>
+            </div>
+            <div class="term-line">
+              <span class="term-key">TOKEN PEGS (USD)</span>
+              <span class="term-val">SAFETH $0.10 • SFT $1.00 • DTRA $10.00+</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD HUB -->
+    <section id="download">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 01. BINARY RELEASE MIRROR</span>
+          <h2 class="section-title">Download DTRA Quantum v35.0 (Build 35)</h2>
+          <p class="section-desc">
+            Currently ships natively for <strong>Android 7.0 or newer</strong> (<code>minSdk 24</code>, <code>targetSdk 37</code>).
+            Native iOS, Windows, macOS, and Linux desktop installers are not yet available—the repo build scripts compile the Android APK from your desktop.
+          </p>
+        </div>
+
+        <div class="repo-bar">
+          <div>
+            <strong style="display:block;font-size:0.9rem;">GitHub Release Mirror Configuration</strong>
+            <span id="repoStatusNote" class="mono" style="font-size:0.78rem;color:var(--text-muted);">
+              Enter your GitHub owner/repo to bind direct release downloads.
+            </span>
+          </div>
+          <form id="githubRepoForm" class="repo-form">
+            <label for="githubRepoInput" class="mono" style="font-size:0.78rem;color:var(--cyan);">repo:</label>
+            <input
+              id="githubRepoInput"
+              class="repo-input"
+              type="text"
+              placeholder="owner/dtra-quantum"
+              aria-label="GitHub repository owner/repo"
+            />
+            <button class="btn btn-outline btn-sm" type="submit">Bind Mirror</button>
+          </form>
+        </div>
+
+        <div class="grid-3">
+          <article class="card card-glow">
+            <span class="pill pill-teal">RECOMMENDED • ANDROID</span>
+            <h3 style="margin:12px 0 8px;">Signed Release APK</h3>
+            <p style="color:var(--text-muted);font-size:0.92rem;margin-bottom:18px;">
+              R8-minified, hardware Keystore ready production build (<code>DTRA-Quantum-v35.0-release.apk</code>) for direct Android installation.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-primary btn-sm" href="#install" data-link-apk>Download APK</a>
+              <a class="btn btn-outline btn-sm" href="#install" data-link-releases>All Releases</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="pill pill-onion">INTEGRITY VERIFICATION</span>
+            <h3 style="margin:12px 0 8px;">SHA-256 Checksums</h3>
+            <p style="color:var(--text-muted);font-size:0.92rem;margin-bottom:18px;">
+              Verify every byte of your APK or Play Bundle before sideloading with <code>SHA256SUMS.txt</code> from the GitHub release pipeline.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-onion btn-sm" href="#install" data-link-sha>Get SHA256SUMS.txt</a>
+              <a class="btn btn-outline btn-sm" href="#install" data-link-aab>Download .AAB</a>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="pill">OFFLINE &amp; SOURCE BUILD</span>
+            <h3 style="margin:12px 0 8px;">Build From Source</h3>
+            <p style="color:var(--text-muted);font-size:0.92rem;margin-bottom:18px;">
+              Audit every line of Kotlin, BouncyCastle PQC, and smart contracts yourself and compile locally on Linux, macOS, or Windows.
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-outline btn-sm" href="docs/INSTALL.md" target="_blank" rel="noopener">Open INSTALL.md</a>
+              <a class="btn btn-outline btn-sm" href="#install">View Build Commands</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALL GUIDE -->
+    <section id="install">
+      <div class="container" data-tab-group>
+        <div class="section-header">
+          <span class="section-kicker">// 02. DEPLOYMENT &amp; VERIFICATION</span>
+          <h2 class="section-title">How to Install &amp; Harden Your Node</h2>
+          <p class="section-desc">
+            Choose your installation method below. Always verify checksums before installing and export an encrypted Identity Vault backup right after first launch.
+          </p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Install methods">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab-target="apk">1. Direct Android APK</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="adb">2. ADB USB Install</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="source">3. Compile From Source</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="orbot">4. Connect Orbot / Tor</button>
+        </div>
+
+        <div class="card tab-panel active" data-tab-panel="apk">
+          <ol class="step-list">
+            <li><strong>Download Release Artifacts:</strong> Grab <code>DTRA-Quantum-v35.0-release.apk</code> and <code>SHA256SUMS.txt</code> from GitHub Releases.</li>
+            <li><strong>Verify SHA-256 Checksum:</strong> Ensure your download matches the signed CI checksum before transferring to your phone:</li>
+          </ol>
+          <div class="copy-row" style="margin-top:14px;">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Linux / macOS Terminal</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdVerifyUnix">Copy</button>
+          </div>
+          <pre id="cmdVerifyUnix" class="code-block">sha256sum -c SHA256SUMS.txt</pre>
+
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--cyan);">Windows PowerShell</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdVerifyWin">Copy</button>
+          </div>
+          <pre id="cmdVerifyWin" class="code-block">Get-FileHash .\DTRA-Quantum-v35.0-release.apk -Algorithm SHA256</pre>
+
+          <ol class="step-list" start="3" style="margin-top:10px;">
+            <li><strong>Sideload on Android:</strong> Open the <code>.apk</code> in your phone's <em>Files</em> or <em>Downloads</em> app. If prompted, enable <em>Install unknown apps</em> for your browser/file manager.</li>
+            <li><strong>Back Up Identity Vault:</strong> Open <em>Identity Vault</em> in the top bar and export a <code>PBKDF2WithHmacSHA256 + AES-256-GCM</code> backup file offline.</li>
+            <li><strong>Conflict Note:</strong> If upgrading from a debug build to a signed release APK, export your Identity Vault backup first, uninstall the debug APK, then install the signed release APK.</li>
+          </ol>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="adb">
+          <p style="color:var(--text-muted);margin-top:0;">
+            With Android Platform Tools installed and USB Debugging enabled on your Android 7.0+ handset:
+          </p>
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Install or upgrade via ADB</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdAdbInstall">Copy</button>
+          </div>
+          <pre id="cmdAdbInstall" class="code-block">adb install -r DTRA-Quantum-v35.0-release.apk</pre>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="source">
+          <p style="color:var(--text-muted);margin-top:0;">
+            Requires <strong>JDK 21</strong> and <strong>Android SDK (API 37)</strong>. Run unit tests &amp; build signed release artifacts locally:
+          </p>
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--teal);">Linux / macOS — Clone, Test &amp; Build Signed Release</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdSourceUnix">Copy</button>
+          </div>
+          <pre id="cmdSourceUnix" class="code-block" data-git-clone>git clone https://github.com/YOUR_GITHUB_USER/dtra-quantum.git
+cd dtra-quantum
+./gradlew :app:testDebugUnitTest --no-daemon
+export KEYSTORE_PATH=/path/to/my-upload-key.jks
+export STORE_PASSWORD="your-store-password"
+export KEY_PASSWORD="your-key-password"
+./build-android.sh release</pre>
+
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.78rem;color:var(--cyan);">Windows Command Prompt</span>
+            <button class="btn btn-outline btn-sm" type="button" data-copy-target="cmdSourceWin">Copy</button>
+          </div>
+          <pre id="cmdSourceWin" class="code-block">set KEYSTORE_PATH=C:\path\to\my-upload-key.jks
+set STORE_PASSWORD=your-store-password
+set KEY_PASSWORD=your-key-password
+build-windows.bat release</pre>
+        </div>
+
+        <div class="card tab-panel" data-tab-panel="orbot">
+          <ol class="step-list">
+            <li><strong>Install Orbot:</strong> Install official <code>org.torproject.android</code> (Orbot) or I2P (<code>net.i2p.android.router</code>) on your Android device.</li>
+            <li><strong>Connect on Mainnet:</strong> Open DTRA Quantum &rarr; <em>Audit</em> or <em>Nodes</em> and tap <strong>Connect Orbot</strong>. DTRA broadcasts Orbot's start intent and verifies an RFC 1928 SOCKS5 handshake on <code>127.0.0.1:9050</code> (<code>[::1]:9050</code>, <code>:9150</code>, or I2P <code>:4447</code>).</li>
+            <li><strong>DNS-Leak Guard + LAN Bypass:</strong> <code>.onion</code>, <code>.b32.i2p</code>, and public clear-net peers dial through SOCKS5 with unresolved hostnames (<code>createUnresolved</code>), while RFC1918 local Wi-Fi LAN peers stay on direct PQ-encrypted TCP so local mesh sync keeps working.</li>
+            <li><strong>Honest Fallback:</strong> If neither Tor nor I2P is running, the node displays <code>PENDING_TRANSPORT</code> cleanly while LAN/clear-net TCP continues syncing.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEARN ARCHITECTURE -->
+    <section id="learn">
+      <div class="container" data-tab-group>
+        <div class="section-header">
+          <span class="section-kicker">// 03. ARCHITECTURE &amp; PRIVACY STACK</span>
+          <h2 class="section-title">Learn How DTRA Quantum Protects Every Layer</h2>
+          <p class="section-desc">
+            Where legacy privacy coins remain tied to elliptic curves, fixed 16-member rings, and external escrow chats, DTRA Quantum defends cryptography, P2P routing, commerce, and ephemeral messaging in one stack.
+          </p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Architecture modules">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab-target="pqc">Post-Quantum &amp; Rings</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="mesh">Dark-Web Mesh &amp; Dandelion++</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="chat">14d Ephemeral Chat &amp; Escrow</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="contracts">5 Smart Contracts (v2.1.0)</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab-target="audit">Monero Diff &amp; 10-Pt Gate</button>
+        </div>
+
+        <div class="tab-panel active" data-tab-panel="pqc">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-teal">DUAL-LAYER ANONYMITY</span>
+              <h3 style="margin:12px 0 8px;">Primary SHA3 Hash-Ring + ML-LSAG v2</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                Base spend anonymity never depends solely on an unreviewed custom lattice trapdoor. Every ring carries an unconditionally verifiable <strong>NIST FIPS 202 SHA3-256</strong> Merkle binding (<code>DTRA-HASH-RING-PRIMARY-SHA3-V1</code>) paired with cyclotomic polynomial ring <code>ML-LSAG v2</code> (<code>q = 8,380,417</code>, <code>M=2, K=3</code>) and canonical per-coin nullifiers that block double-spends deterministically.
+              </p>
+              <ul class="step-list" style="margin-top:12px;">
+                <li><strong>NIST PQC Primitives:</strong> ML-DSA-65/87 (FIPS 204), SLH-DSA-128f (FIPS 205), ML-KEM-768 (FIPS 203).</li>
+                <li><strong>Dynamic Ring Scaling:</strong> Scales automatically <strong>16 &rarr; 32 &rarr; 48 &rarr; 64 &rarr; 96 &rarr; 128</strong> as eligible pool depth grows.</li>
+                <li><strong>Separated Ring Types:</strong> Strict separation between <code>SPEND</code> coin rings and <code>ATTESTATION</code> identity rings.</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <span class="pill pill-onion">UNIFIED SINGLE POOL</span>
+              <h3 style="margin:12px 0 8px;">LaBRADOR 64-Bit Range Proofs</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                Instead of splitting user coins into discrete denomination buckets (which shrinks anonymity sets), DTRA Quantum ships zero-knowledge <strong>LaBRADOR / SIS bit-range &amp; balance proofs</strong> (<code>DTRA-PQ-BITRANGE-SIS-V1</code>) verifying <code>0 &le; v &lt; 2^64</code> and exact value conservation over Module-LWE commitments.
+              </p>
+              <ul class="step-list" style="margin-top:12px;">
+                <li><strong>Unified Asset Pool:</strong> All unspent outputs of each token share one pool without bucket leakage.</li>
+                <li><strong>Default-ON Privacy:</strong> Stealth addresses, ML-LSAG rings, and Keystore/StrongBox <code>AES-256-GCM</code> vaulting ship enabled out of the box with view-keys strictly <strong>OFF</strong>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="mesh">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-onion">ORIGIN-FREE PROPAGATION</span>
+              <h3 style="margin:12px 0 8px;">Hardened Dandelion++ &amp; Derived Bounds</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                <code>DandelionStemRelay</code> strips <code>originPeerId</code> completely, rotates per-hop <code>rendezvousTag</code> identifiers, randomizes stem paths (<code>2..4</code> hops) and delays (<code>120..650 ms</code>), and pads packets into fixed <code>1–256 KB</code> buckets.
+              </p>
+              <div class="code-block" style="margin-top:12px;">STEM-CAPTURE UPPER_BOUND &le; 1 - (1 - k/N)^h
+(Stem-hop capture union bound; timing, fluff-phase &amp; non-uniform topology excluded honestly on AuditScreen)</div>
+            </div>
+
+            <div class="card">
+              <span class="pill pill-teal">FORWARD-SECRET TCP</span>
+              <h3 style="margin:12px 0 8px;">DTRA-P2P-PQCHAN-V1 &amp; .onion Invites</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                Every P2P socket performs an ephemeral <strong>ML-KEM-768</strong> handshake with mutual <strong>ML-DSA</strong> transcript signatures binding <code>peerId</code> to signing keys, followed by directional <strong>AES-256-GCM</strong> framing with monotonic 64-bit nonces.
+              </p>
+              <ul class="step-list" style="margin-top:12px;">
+                <li><strong>Zero Raw IP Invites:</strong> Emits <code>dtra-peer://&lt;v3onion&gt;.onion:&lt;port&gt;?rdv=...</code></li>
+                <li><strong>Eclipse Defense:</strong> Enforces <code>/24</code> subnet diversity and ASN buckets (<code>AS-TOR-ONION</code>, <code>AS-I2P-MIX</code>).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="chat">
+          <div class="grid-2">
+            <div class="card">
+              <span class="pill pill-teal">14D MAX SELF-DESTRUCT • NO SCREENSHOTS</span>
+              <h3 style="margin:12px 0 8px;">RAM-Only PGP Chat (<code>FLAG_SECURE</code>)</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                Zero SQLite message tables, zero logs, and zero disk writes. Messages are signed with <code>ML-DSA-65</code>, sealed with <code>ML-KEM-768 + AES-256-GCM</code>, and held strictly in volatile RAM <code>CharArray</code> buffers overwritten with <code>\u0000</code>.
+              </p>
+              <ul class="step-list" style="margin-top:12px;">
+                <li><strong>Strict 14-Day Ceiling:</strong> Defaults to <code>14d</code> (presets down to <code>10s</code>) and caps even manipulated remote envelopes to <code>&le; 14 days</code>.</li>
+                <li><strong>Anti-Screenshot Lock:</strong> Enforces <code>WindowManager.LayoutParams.FLAG_SECURE</code> on chat screens &amp; modal dialogs plus Android 13+ <code>setRecentsScreenshotEnabled(false)</code>.</li>
+                <li><strong>Burn on View &amp; Panic Wipe:</strong> Drops unread TTL to <code>5s</code> on open and relays remote <code>ChatWipeSignal</code> frames over PQ TCP.</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <span class="pill pill-onion">ZERO-TRACE COMMERCE</span>
+              <h3 style="margin:12px 0 8px;">Anonymous Listings &amp; Auto-Delete Escrow</h3>
+              <p style="color:var(--text-muted);font-size:0.92rem;">
+                Marketplace listings default to anonymous mode with fresh <strong>per-trade ephemeral listing keys</strong> and blurred <code>FLAG_SECURE</code> Product Image NFTs.
+              </p>
+              <ul class="step-list" style="margin-top:12px;">
+                <li><strong>2-of-3 SHA3-256 HTLC Escrow:</strong> Tracking updates commit salted <code>SHA3-256</code> hashes with <code>ML-KEM-768</code> sealed preimages—zero plaintext tracking on chain.</li>
+                <li><strong>Auto-Delete on Positive Feedback:</strong> Releasing escrow (`&ge; 4&#9733;`) automatically purges tracking commitments across Room, contract caches, and P2P DTOs.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="contracts">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Contract (v2.1.0)</th>
+                    <th>Address</th>
+                    <th>Role &amp; Guarantees</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>DtraProductMarketV1</strong></td>
+                    <td class="mono">0.0.1464649-MKT</td>
+                    <td>Default-ON anonymous listings, per-trade ephemeral keys, custom categories, <code>FLAG_SECURE</code> Image NFTs, ML-LSAG v2 attestation.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>DtraEscrowTrackFeedbackV1</strong></td>
+                    <td class="mono">0.0.1464649-ESC</td>
+                    <td>2-of-3 HTLC lock, salted SHA3-256 tracking commitments, automatic tracking purge on positive feedback, RAM chat wipe trigger.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>DtraCsvSafethSwapV1</strong></td>
+                    <td class="mono">0.0.1464649-CSV</td>
+                    <td>Real user CSV ingestion only (Amazon, eBay, Temu, Facebook), SHA3-256 PII redaction, anti-replay digest guard, SAFETH Cash minting.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>DtraWalletVaultV1</strong></td>
+                    <td class="mono">0.0.1464649-WLT</td>
+                    <td>Multi-token treasury (`SAFETH`, `SFT`, `DTRA`), pinned ML-DSA-65 admin controls, atomic 1x genesis launch, USD oracle anchors.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>DtraConfidentialPrivacyV1</strong></td>
+                    <td class="mono">0.0.1464649-ZKP</td>
+                    <td>Canonical nullifiers, Primary SHA3 + ML-LSAG v2 verification, LaBRADOR range proofs, <code>verifyEphemeralPgpSession</code> (14d max + <code>FLAG_SECURE</code>).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p style="color:var(--text-muted);font-size:0.88rem;margin:14px 0 0;">
+              <strong>Mainnet Governance (`DTRA-THRESHOLD-RESET-V2`):</strong> Redeploying or resetting runtime caches on mainnet requires <strong>3-of-4 distinct live P2P device peer PQC signatures</strong> deduplicated by <code>devicePeerId</code> and endpoint (4 local validators on one phone = 1 vote).
+            </p>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="audit">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Gate / Surface</th>
+                    <th>DTRA Quantum Design</th>
+                    <th>Honest Live Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Cryptographic Hardness</strong></td>
+                    <td>NIST ML-DSA-65/87, SLH-DSA-128f, ML-KEM-768, Primary SHA3-256 Hash-Ring</td>
+                    <td><span class="pill pill-teal">VERIFIED</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Ring Size &amp; Pool Unification</strong></td>
+                    <td>Dynamic <code>16 &rarr; 128</code> scaling + LaBRADOR unified single asset pool</td>
+                    <td><span class="pill pill-amber">PENDING_POOL (&lt; 2,000 outputs)</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gamma Decoy Calibration</strong></td>
+                    <td>Deterministic <code>GAMMA-AGE-V1</code> bound into primary digest</td>
+                    <td><span class="pill pill-amber">INHERITED_MONERO_PRIOR (needs 500 spends)</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Tor / I2P Overlay Routing</strong></td>
+                    <td>RFC 1928 SOCKS5 probing (<code>:9050</code>/<code>:4447</code>), DNS-leak guard, LAN bypass</td>
+                    <td><span class="pill pill-onion">ACTIVE WHEN ORBOT BOUND</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Security &amp; Peer Audits</strong></td>
+                    <td>82/82 unit tests, 0 lint errors, R8 enabled (`IN_HOUSE_AUDIT_REPORT.md`)</td>
+                    <td><span class="pill pill-teal">IN-HOUSE DONE</span> • <span class="pill pill-amber">EXTERNAL IACR/NIST OPEN</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE TOKEN ORACLE API -->
+    <section id="prices">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 04. EXCHANGE PRICE ORACLE API</span>
+          <h2 class="section-title">Live Token Prices &amp; Public Exchange Feed</h2>
+          <p class="section-desc">
+            Read-only JSON oracle endpoints for exchanges and aggregators (<code>dtra-price-oracle-v1</code>). Enforces strict oracle update cadence: <strong>Safeth Cash</strong> &amp; <strong>Safeth Token</strong> update at most <strong>1x / 24 hours</strong>, while <strong>DTRA Token</strong> updates every <strong>2 hours</strong>.
+          </p>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:20px;">
+          <article class="card">
+            <span class="pill pill-teal">FIXED PEG • 1x / 24h</span>
+            <h3 style="margin:10px 0 2px;">Safeth Cash (<code>SAFETH</code>)</h3>
+            <div id="priceSafeth" class="price-value">$0.10</div>
+            <p class="mono" style="font-size:0.78rem;color:var(--text-muted);margin:0;">0.0.1464649-CASH • SAFETH/USD • 86400s</p>
+          </article>
+
+          <article class="card">
+            <span class="pill pill-teal">FIXED PEG • 1x / 24h</span>
+            <h3 style="margin:10px 0 2px;">Safeth Token (<code>SFT</code>)</h3>
+            <div id="priceSft" class="price-value">$1.00</div>
+            <p class="mono" style="font-size:0.78rem;color:var(--text-muted);margin:0;">0.0.1464649-SFT • SFT/USD • 86400s</p>
+          </article>
+
+          <article class="card card-glow">
+            <span class="pill pill-onion">DYNAMIC • EVERY 2h</span>
+            <h3 style="margin:10px 0 2px;">DTRA Token (<code>DTRA</code>)</h3>
+            <div id="priceDtra" class="price-value">$10.00</div>
+            <p class="mono" style="font-size:0.78rem;color:var(--text-muted);margin:0;">0.0.1464649-DTRA-T • DTRA/USD • 7200s</p>
+          </article>
+        </div>
+
+        <div class="card">
+          <div class="copy-row">
+            <span class="mono" style="font-size:0.82rem;color:var(--teal);">
+              Public HTTPS Exchange Endpoint: <span id="netlifyOracleEndpoint">/api/v1/prices</span>
+            </span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="copyOracleUrlBtn" class="btn btn-outline btn-sm" type="button" data-copy-text="/api/v1/prices">Copy URL</button>
+              <a class="btn btn-outline btn-sm" href="api/v1/prices.json" target="_blank" rel="noopener">Open Raw JSON</a>
+              <a class="btn btn-outline btn-sm" href="preview.html" target="_blank" rel="noopener">Standalone HTML</a>
+            </div>
+          </div>
+          <pre id="oracleJsonPreview" class="code-block" style="max-height:280px;">Loading /api/v1/prices.json…</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOCS & NETLIFY INFO -->
+    <section id="docs">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">// 05. WHITEPAPER, REPORTS &amp; SPECS</span>
+          <h2 class="section-title">Primary Documentation &amp; Verification Vault</h2>
+        </div>
+
+        <div class="grid-3">
+          <a class="card" href="docs/WHITEPAPER.pdf" target="_blank" rel="noopener">
+            <span class="pill pill-teal">PDF • 14 PAGES</span>
+            <h3 style="margin:10px 0 6px;">Whitepaper v18.0</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin:0;">
+              Full cryptographic architecture, ML-LSAG v2, LaBRADOR proofs, Dandelion++ upper bound, Orbot probing, and 14d ephemeral chat spec.
+            </p>
+          </a>
+
+          <a class="card" href="docs/DTRA_QUANTUM_ARTICLE.pdf" target="_blank" rel="noopener">
+            <span class="pill pill-onion">PDF • 3 PAGES</span>
+            <h3 style="margin:10px 0 6px;">Mainnet Release Article</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin:0;">
+              Executive protocol overview covering token pegs, P2P privacy protections, Exchange Price Oracle API, and Orbot mainnet connectivity.
+            </p>
+          </a>
+
+          <a class="card" href="docs/IN_HOUSE_AUDIT_REPORT.md" target="_blank" rel="noopener">
+            <span class="pill pill-teal">AUDIT REPORT</span>
+            <h3 style="margin:10px 0 6px;">In-House Audit &amp; IACR Packet</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin:0;">
+              Inspect remediated findings (IH-01 through IH-08), unit/Robolectric test matrix, and open external IACR/NIST review packet.
+            </p>
+          </a>
+        </div>
+
+        <div class="notice-box" style="margin-top:20px;">
+          <strong>Deploy This Site on Netlify:</strong> Connect your GitHub repository in Netlify (auto-configured by <code>netlify.toml</code> with <code>publish = "netlify-site"</code>) or drag-and-drop the <code>netlify-site/</code> folder directly onto Netlify Drop. Your live HTTPS <code>/api/v1/prices</code> oracle endpoint and downloadable whitepaper/install docs deploy immediately.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>DTRA Quantum</strong> &copy; 2026 Safeth Ministries. All Rights Reserved.
+        Authored by Rev. Joseph W. Lathus (<a href="mailto:JoeTattooski@gmail.com">JoeTattooski@gmail.com</a>).
+      </div>
+      <div class="mono" style="font-size:0.78rem;color:var(--text-muted);">
+        App v35.0 • Contracts v2.1.0 • Whitepaper v18.0
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

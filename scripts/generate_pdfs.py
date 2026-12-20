@@ -234,7 +234,7 @@ def main():
         with open("WHITEPAPER.md", "r", encoding="utf-8") as f:
             wp_text = f.read()
         wp_elements = layout_markdown(wp_text)
-        wp_streams = paginate(wp_elements, "DTRA Quantum Technical White Paper v17.0 (Protocol v3 | Contracts v2.1.0 | App v34.0)")
+        wp_streams = paginate(wp_elements, "DTRA Quantum Technical White Paper v18.0 (Protocol v3 | Contracts v2.1.0 | App v35.0)")
         build_pdf(wp_streams, "WHITEPAPER.pdf")
         
     # 2. Generate DTRA_QUANTUM_ARTICLE.pdf
@@ -242,8 +242,16 @@ def main():
         with open("DTRA_QUANTUM_ARTICLE.md", "r", encoding="utf-8") as f:
             art_text = f.read()
         art_elements = layout_markdown(art_text)
-        art_streams = paginate(art_elements, "DTRA Quantum Technical Overview (Contracts v2.1.0 | App v34.0)")
+        art_streams = paginate(art_elements, "DTRA Quantum Technical Overview (Contracts v2.1.0 | App v35.0)")
         build_pdf(art_streams, "DTRA_QUANTUM_ARTICLE.pdf")
+
+    # 3. Generate USER_GUIDE.pdf
+    if os.path.exists("USER_GUIDE.md"):
+        with open("USER_GUIDE.md", "r", encoding="utf-8") as f:
+            ug_text = f.read()
+        ug_elements = layout_markdown(ug_text)
+        ug_streams = paginate(ug_elements, "DTRA Quantum User Guide (Contracts v2.1.0 | App v35.0)")
+        build_pdf(ug_streams, "USER_GUIDE.pdf")
 
 if __name__ == "__main__":
     main()

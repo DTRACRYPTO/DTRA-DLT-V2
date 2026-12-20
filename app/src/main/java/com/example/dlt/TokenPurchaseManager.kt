@@ -16,10 +16,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -149,6 +151,12 @@ sealed interface OnChainVerificationResult {
 object TokenPurchaseManager {
 
     const val DEFAULT_SAFETH_CASHAPP_TAG = "\$Safeth"
+
+    @Volatile
+    var activeSocksProxyProvider: () -> Proxy? = { null }
+
+    @Volatile
+    var strictTorOnlyProvider: () -> Boolean = { false }
 
     private const val MAX_HTTP_RESPONSE_BYTES = 1_048_576
     private const val CONNECT_TIMEOUT_MS = 10_000
@@ -699,9 +707,18 @@ object TokenPurchaseManager {
 
     private class HttpNotFoundException : Exception("HTTP 404")
 
+    private fun openExternalHttpsConnection(urlString: String): HttpURLConnection {
+        val proxy = activeSocksProxyProvider()
+        if (strictTorOnlyProvider() && proxy == null) {
+            throw IOException("Strict Tor-Only Kill Switch blocked external HTTPS request (start Orbot Tor :9050).")
+        }
+        val url = URL(urlString)
+        return (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as HttpURLConnection
+    }
+
     private fun httpGetHttps(urlString: String): String {
         require(isValidHttpsUrl(urlString)) { "Only HTTPS endpoints are permitted." }
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+        val conn = openExternalHttpsConnection(urlString).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -721,7 +738,7 @@ object TokenPurchaseManager {
 
     private fun httpPostJsonHttps(urlString: String, payload: String): String {
         require(isValidHttpsUrl(urlString)) { "Only HTTPS endpoints are permitted." }
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+        val conn = openExternalHttpsConnection(urlString).apply {
             requestMethod = "POST"
             doOutput = true
             instanceFollowRedirects = false

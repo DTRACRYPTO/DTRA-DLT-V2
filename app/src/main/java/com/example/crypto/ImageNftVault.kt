@@ -27,6 +27,15 @@ object ImageNftVault {
     private const val CAPTURE_DIR = "camera_captures"
     private const val VAULT_DIR = "nft_images"
 
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        DeviceAtRestVault.init(app)
+    }
+
     fun createCameraCaptureUri(context: Context): Pair<Uri, File> {
         val dir = File(context.cacheDir, CAPTURE_DIR).apply { mkdirs() }
         val file = File(dir, "item_capture_${UUID.randomUUID().toString().take(8)}.jpg")
@@ -39,6 +48,7 @@ object ImageNftVault {
     }
 
     fun sealCapturedImageToVault(context: Context, sourceFile: File, nftIdHint: String): Result<SealedNftImage> {
+        init(context)
         return runCatching {
             require(sourceFile.exists() && sourceFile.length() > 0L) {
                 "Captured camera image is empty or missing."
@@ -55,6 +65,7 @@ object ImageNftVault {
     }
 
     fun sealImageUriToVault(context: Context, imageUri: Uri, nftIdHint: String): Result<SealedNftImage> {
+        init(context)
         return runCatching {
             val rawBitmap = context.contentResolver.openInputStream(imageUri)?.use { input ->
                 BitmapFactory.decodeStream(input)
@@ -74,14 +85,22 @@ object ImageNftVault {
         subtitle: String,
         accentHex: Int
     ): SealedNftImage {
+        init(context)
         val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
         val target = File(dir, "$fileKey.png")
         if (target.exists() && target.length() > 0L) {
-            val bytes = target.readBytes()
+            val stored = target.readBytes()
+            val plainBytes = runCatching { DeviceAtRestVault.decryptBytes(appContext, stored) }.getOrDefault(stored)
+            if (!DeviceAtRestVault.isEncryptedBlob(stored)) {
+                runCatching {
+                    val encrypted = DeviceAtRestVault.encryptBytes(appContext, plainBytes)
+                    FileOutputStream(target).use { it.write(encrypted) }
+                }
+            }
             return SealedNftImage(
                 internalPath = target.absolutePath,
-                sha3Digest = QuantumCryptoEngine.sha3_256Hex(bytes),
-                byteSize = bytes.size.toLong()
+                sha3Digest = QuantumCryptoEngine.sha3_256Hex(plainBytes),
+                byteSize = plainBytes.size.toLong()
             )
         }
 
@@ -155,7 +174,11 @@ object ImageNftVault {
         if (path.isNullOrBlank()) return null
         val file = File(path)
         if (!file.exists()) return null
-        return BitmapFactory.decodeFile(file.absolutePath)
+        return runCatching {
+            val stored = file.readBytes()
+            val plain = DeviceAtRestVault.decryptBytes(appContext, stored)
+            BitmapFactory.decodeByteArray(plain, 0, plain.size)
+        }.getOrNull()
     }
 
     fun loadShieldedPreviewBitmap(path: String?): Bitmap? {
@@ -193,6 +216,7 @@ object ImageNftVault {
     }
 
     fun cacheRemoteBase64ToVault(context: Context, keyHint: String, base64: String): String? {
+        init(context)
         if (base64.isBlank()) return null
         return runCatching {
             val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
@@ -202,23 +226,26 @@ object ImageNftVault {
                 return@runCatching target.absolutePath
             }
             val rawBytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-            FileOutputStream(target).use { it.write(rawBytes) }
+            val encrypted = DeviceAtRestVault.encryptBytes(appContext, rawBytes)
+            FileOutputStream(target).use { it.write(encrypted) }
             target.absolutePath
         }.getOrNull()
     }
 
     private fun writeBitmapToVault(context: Context, bitmap: Bitmap, fileKey: String): SealedNftImage {
+        init(context)
         val dir = File(context.filesDir, VAULT_DIR).apply { mkdirs() }
         val safeKey = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")
         val outFile = File(dir, "$safeKey.png")
         val baos = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 95, baos)
-        val bytes = baos.toByteArray()
-        FileOutputStream(outFile).use { it.write(bytes) }
+        val plainBytes = baos.toByteArray()
+        val encryptedBytes = DeviceAtRestVault.encryptBytes(appContext, plainBytes)
+        FileOutputStream(outFile).use { it.write(encryptedBytes) }
         return SealedNftImage(
             internalPath = outFile.absolutePath,
-            sha3Digest = QuantumCryptoEngine.sha3_256Hex(bytes),
-            byteSize = bytes.size.toLong()
+            sha3Digest = QuantumCryptoEngine.sha3_256Hex(plainBytes),
+            byteSize = plainBytes.size.toLong()
         )
     }
 

@@ -1,0 +1,177 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R 11 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Length 5417 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum Technical Overview \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 1 of 3  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F2 13.5 Tf 46.0 738.0 Td (DTRA Quantum v35.0: Exchange Price Oracle API, Orbot Tor) Tj ET
+BT /F2 13.5 Tf 46.0 715.0 Td (Connectivity, Post-Quantum Range Proofs, and Production) Tj ET
+BT /F2 13.5 Tf 46.0 692.0 Td (Release Readiness) Tj ET
+BT /F1 8.2 Tf 46.0 669.0 Td (By Rev. Joseph W. Lathus -- Safeth Ministries) Tj ET
+BT /F1 8.2 Tf 46.0 658.0 Td (Protocol Overview & Mainnet Release Report -- DTRA Sovereign P2P Mainnet) Tj ET
+BT /F1 8.2 Tf 46.0 647.0 Td (\(dtra-pqc-p2p-mainnet-v1  0.0.1464649\)*) Tj ET
+BT /F1 8.2 Tf 46.0 636.0 Td (December 20, 2026  Android Build v35.0 \(versionCode = 35, com.aistudio.dtraquantum.vqxkzm\)) Tj ET
+BT /F1 8.2 Tf 46.0 625.0 Td ( Contracts v2.1.0  Whitepaper v18.0  \(c\) 2026 Safeth Ministries) Tj ET
+BT /F3 7.0 Tf 46.0 604.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 580.0 Td (Introduction: Shipping a Sovereign, Exchange-Ready Mainnet Build) Tj ET
+BT /F1 8.2 Tf 46.0 559.5 Td (Good privacy and ledger engineering doesn't stop at cryptography--every guarantee must) Tj ET
+BT /F1 8.2 Tf 46.0 548.5 Td (hold up in live tests, on real devices behind Orbot/Tor, and when external exchanges query) Tj ET
+BT /F1 8.2 Tf 46.0 537.5 Td (token prices.) Tj ET
+BT /F1 8.2 Tf 46.0 520.5 Td (DTRA Quantum v35.0--built by Safeth Ministries for Android 7.0+ \(minSdk = 24, targetSdk =) Tj ET
+BT /F1 8.2 Tf 46.0 509.5 Td (37\) with reproducible Android \(./build-android.sh\) and Windows \(build-windows.bat\) builds) Tj ET
+BT /F1 8.2 Tf 46.0 498.5 Td (and automated GitHub Releases APK/AAB + SHA256SUMS.txt publishing--eliminates centralized) Tj ET
+BT /F1 8.2 Tf 46.0 487.5 Td (cloud backends completely \(no Firebase, no Firestore, no Google Sign-In\). Every device) Tj ET
+BT /F1 8.2 Tf 46.0 476.5 Td (runs four post-quantum validator nodes \(ML-DSA-65, ML-DSA-65, ML-DSA-87, and SLH-DSA-128f,) Tj ET
+BT /F1 8.2 Tf 46.0 465.5 Td (each paired with ML-KEM-768\) over a PQ-encrypted TCP + LAN NSD + hardened Dandelion++) Tj ET
+BT /F1 8.2 Tf 46.0 454.5 Td (mesh.) Tj ET
+BT /F1 8.2 Tf 46.0 437.5 Td (This mainnet release adds and verifies:) Tj ET
+BT /F1 8.2 Tf 46.0 426.5 Td (1. Exchange-Readable Price Oracle HTTP API \(PriceOracleApiServer +) Tj ET
+BT /F1 8.2 Tf 46.0 415.5 Td (docs/api/v1/prices.json\),) Tj ET
+BT /F1 8.2 Tf 46.0 404.5 Td (2. Reliable Orbot / Tor & I2P RFC 1928 SOCKS5 Connectivity + Private LAN Bypass) Tj ET
+BT /F1 8.2 Tf 46.0 393.5 Td (\(OrbotHelper + DtraP2pMeshEngine\),) Tj ET
+BT /F1 8.2 Tf 46.0 382.5 Td (3. Zero-Knowledge SIS Range Proofs \(DTRA-PQ-BITRANGE-SIS-V1\) & Mutually Authenticated PQ) Tj ET
+BT /F1 8.2 Tf 46.0 371.5 Td (P2P Sockets \(DTRA-P2P-PQCHAN-V1\),) Tj ET
+BT /F1 8.2 Tf 46.0 360.5 Td (4. Pinned PQC Treasury Keys, Atomic 1x-Use Genesis Launch, Permanent Address Expandable QR) Tj ET
+BT /F1 8.2 Tf 46.0 349.5 Td (+ CameraX Scanner, & Non-Destructive Room Upgrades \(v1..v6\), and) Tj ET
+BT /F1 8.2 Tf 46.0 338.5 Td (5. Completed In-House Audits \(docs/IN_HOUSE_AUDIT_REPORT.md, Parity Gate Item #9 IN-HOUSE) Tj ET
+BT /F1 8.2 Tf 46.0 327.5 Td (DONE\) alongside R8-minified production APK/AAB releases.) Tj ET
+BT /F3 7.0 Tf 46.0 306.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 282.5 Td (1. Exchange-Readable Price Oracle API \(dtra-price-oracle-v1\)) Tj ET
+BT /F1 8.2 Tf 46.0 262.0 Td (To let exchanges, aggregators, and external dashboards read live DTRA-DLT USD quotes) Tj ET
+BT /F1 8.2 Tf 46.0 251.0 Td (directly without custom SDK code, DTRA Quantum v35.0 embeds a lightweight, read-only) Tj ET
+BT /F1 8.2 Tf 46.0 240.0 Td (HTTP/1.1 JSON server \(PriceOracleApiServer.kt\) on port 8787, controlled directly from) Tj ET
+BT /F1 8.2 Tf 46.0 229.0 Td (Market -> Live Token Price Oracle -> Exchange Price API \(Start API / Stop API + one-tap) Tj ET
+BT /F1 8.2 Tf 46.0 218.0 Td (Copy URL\):) Tj ET
+BT /F3 6.8 Tf 46.0 201.0 Td (| Symbol | Token Name | USD Rate | Model | Contract Address |) Tj ET
+BT /F3 6.8 Tf 46.0 192.2 Td (|---|---|---|---|---|) Tj ET
+BT /F3 6.8 Tf 46.0 183.4 Td (| SAFETH | Safeth Cash | 0.10 | Fixed USD peg \(FIXED_USD_PEG\) | 0.0.1464649-CASH |) Tj ET
+BT /F3 6.8 Tf 46.0 174.6 Td (| SFT | Safeth Token | 1.00 | Fixed USD peg \(FIXED_USD_PEG\) | 0.0.1464649-SFT |) Tj ET
+BT /F3 6.8 Tf 46.0 165.8 Td (| DTRA | DTRA Token | 10.00 base | Dynamic DAG supply/demand \(1.00-100.00\) | 0.0.1464649-DTRA-T |) Tj ET
+BT /F2 9.2 Tf 46.0 145.0 Td (Endpoints & Distribution) Tj ET
+BT /F1 8.2 Tf 46.0 132.5 Td (- GET /api/v1/prices -- Full oracle payload with prices map, tokens supply/peg details,) Tj ET
+BT /F1 8.2 Tf 46.0 121.5 Td (and tickers.) Tj ET
+BT /F1 8.2 Tf 46.0 110.5 Td (- GET /api/v1/prices/{symbol} -- Single-token quote \(SAFETH, SFT, or DTRA,) Tj ET
+BT /F1 8.2 Tf 46.0 99.5 Td (case-insensitive; 404 otherwise\).) Tj ET
+BT /F1 8.2 Tf 46.0 88.5 Td (- GET /api/v1/ticker -- Compact symbol-to-USD ticker map) Tj ET
+BT /F1 8.2 Tf 46.0 77.5 Td (\({"SAFETH":0.1,"SFT":1.0,"DTRA":10.0}\).) Tj ET
+BT /F1 8.2 Tf 46.0 66.5 Td (- GET /api/v1/health -- Health status and route discovery; OPTIONS returns CORS 204; write) Tj ET
+BT /F1 8.2 Tf 46.0 55.5 Td (methods return 405 Method Not Allowed.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 6281 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum Technical Overview \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 2 of 3  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (- 24/7 Public HTTPS Feed for External Exchanges: Mobile devices sit behind NAT and sleep,) Tj ET
+BT /F1 8.2 Tf 46.0 733.0 Td (so the repository also ships docs/api/v1/prices.json \(servable directly over HTTPS via) Tj ET
+BT /F1 8.2 Tf 46.0 722.0 Td (GitHub Pages\) and TLS reverse-proxy setup guidance in docs/PRICE_ORACLE_API.md for) Tj ET
+BT /F1 8.2 Tf 46.0 711.0 Td (continuous dynamic DTRA quotes.) Tj ET
+BT /F3 7.0 Tf 46.0 690.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 666.0 Td (2. Orbot / Tor Connectivity That Works With Mainnet & Wi-Fi Mesh) Tj ET
+BT /F1 8.2 Tf 46.0 645.5 Td (On Android 11+, package visibility rules and local-LAN routing nuances often cause Tor) Tj ET
+BT /F1 8.2 Tf 46.0 634.5 Td (integrations to either fail silently or break local peer sync. Release v35.0 fixes both:) Tj ET
+BT /F1 8.2 Tf 46.0 617.5 Td (1. Real RFC 1928 SOCKS5 Handshake Probe: DtraP2pMeshEngine.probeAndBindLocalOnionProxy\(\)) Tj ET
+BT /F1 8.2 Tf 46.0 606.5 Td (sends an actual RFC 1928 greeting \(0x05, 0x01, 0x00 expecting 0x05, 0x00\) across) Tj ET
+BT /F1 8.2 Tf 46.0 595.5 Td (127.0.0.1:9050 \(Orbot\), [::1]:9050, :9150, and 127.0.0.1:4447 \(I2P\), rejecting non-SOCKS5) Tj ET
+BT /F1 8.2 Tf 46.0 584.5 Td (listeners rather than binding false positives.) Tj ET
+BT /F1 8.2 Tf 46.0 573.5 Td (2. Automatic Background & Resume Detection: A background loop re-probes every 15s when) Tj ET
+BT /F1 8.2 Tf 46.0 562.5 Td (unbound \(30s when bound\), and MainActivity automatically re-probes on ON_RESUME when) Tj ET
+BT /F1 8.2 Tf 46.0 551.5 Td (switching back from Orbot.) Tj ET
+BT /F1 8.2 Tf 46.0 540.5 Td (3. One-Tap Wake & Connect \(OrbotHelper.kt\): <queries> entries in AndroidManifest.xml allow) Tj ET
+BT /F1 8.2 Tf 46.0 529.5 Td (detecting org.torproject.android \(Orbot\) and net.i2p.android.router \(I2P\). Tapping Connect) Tj ET
+BT /F1 8.2 Tf 46.0 518.5 Td (Orbot / Re-check in either the Audit or Nodes screen dispatches Orbot's START broadcast,) Tj ET
+BT /F1 8.2 Tf 46.0 507.5 Td (polls for :9050, and opens Orbot directly if manual approval is needed.) Tj ET
+BT /F1 8.2 Tf 46.0 496.5 Td (4. Private LAN Bypass + DNS-Leak Prevention: .onion, .b32.i2p, and public clear-net hosts) Tj ET
+BT /F1 8.2 Tf 46.0 485.5 Td (route through SOCKS5 using InetSocketAddress.createUnresolved\(...\) \(preventing DNS leaks\),) Tj ET
+BT /F1 8.2 Tf 46.0 474.5 Td (while loopback and private RFC1918 Wi-Fi addresses \(10.x, 172.16-31.x, 192.168.x,) Tj ET
+BT /F1 8.2 Tf 46.0 463.5 Td (169.254.x, .local\) stay on direct PQ-encrypted TCP so local mesh sync continues seamlessly) Tj ET
+BT /F1 8.2 Tf 46.0 452.5 Td (even while Tor is active.) Tj ET
+BT /F3 7.0 Tf 46.0 431.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 407.5 Td (3. Mainnet Security Hardening & In-House Audit Completion) Tj ET
+BT /F1 8.2 Tf 46.0 387.0 Td (1. Real Zero-Knowledge Range & Balance Proofs \(PqRangeProofEngine\): Replaces simulated) Tj ET
+BT /F1 8.2 Tf 46.0 376.0 Td (norms with DTRA-PQ-BITRANGE-SIS-V1 -- 64-bit CDS 1-out-of-2 Fiat-Shamir OR-proofs over R_Q) Tj ET
+BT /F1 8.2 Tf 46.0 365.0 Td (= Z_Q[X]/\(X^{16}+1\) \(Q = 2^{127}-1, K=3\), exact homomorphic bit-tie, and short-norm) Tj ET
+BT /F1 8.2 Tf 46.0 354.0 Td (balance Sigma proofs \(prove=304.9 ms, verify=120.1 ms\), unifying all unspent outputs per) Tj ET
+BT /F1 8.2 Tf 46.0 343.0 Td (asset into a single anonymity pool and rejecting legacy simulated proofs unconditionally.) Tj ET
+BT /F1 8.2 Tf 46.0 332.0 Td (2. Mutually Authenticated PQ P2P Channel \(P2pSecureChannel\): Secures all P2P TCP sockets) Tj ET
+BT /F1 8.2 Tf 46.0 321.0 Td (with DTRA-P2P-PQCHAN-V1 -- ephemeral ML-KEM-768 forward secrecy, mutual ML-DSA transcript) Tj ET
+BT /F1 8.2 Tf 46.0 310.0 Td (signatures binding peerId to signing key, directional AES-256-GCM framing with 64-bit) Tj ET
+BT /F1 8.2 Tf 46.0 299.0 Td (monotonic nonces and AAD, and an 8 MiB frame cap. Mainnet 3-of-4 threshold resets accept) Tj ET
+BT /F1 8.2 Tf 46.0 288.0 Td (votes strictly from PQ-authenticated live peers.) Tj ET
+BT /F1 8.2 Tf 46.0 277.0 Td (3. Pinned PQC Treasury Admin & 1x-Use Genesis Launch: Replaces mutable email-alias admin) Tj ET
+BT /F1 8.2 Tf 46.0 266.0 Td (checks with SHA3-256 pinned ML-DSA public keys enforced across UI, smart contracts, and) Tj ET
+BT /F1 8.2 Tf 46.0 255.0 Td (consensus replay \(TOKEN_LAUNCH, TOKEN_MINT, TREASURY_SEND\). The atomic 1x-Use Mainnet) Tj ET
+BT /F1 8.2 Tf 46.0 244.0 Td (Genesis Launch button pins the genesis key, launches SAFETH, SFT, and DTRA, and deploys) Tj ET
+BT /F1 8.2 Tf 46.0 233.0 Td (all 5 contracts before permanently locking.) Tj ET
+BT /F1 8.2 Tf 46.0 222.0 Td (4. Non-Destructive Room Upgrades, QR & R8 Release Hardening: Replaces destructive Room) Tj ET
+BT /F1 8.2 Tf 46.0 211.0 Td (migration fallback with idempotent MIGRATION_1_2 .. MIGRATION_5_6, adds expandable tiny) Tj ET
+BT /F1 8.2 Tf 46.0 200.0 Td (permanent-address QR codes + CameraX scanner, enables R8 release minification, and) Tj ET
+BT /F1 8.2 Tf 46.0 189.0 Td (documents completed in-house verification in docs/IN_HOUSE_AUDIT_REPORT.md \(Parity Gate) Tj ET
+BT /F1 8.2 Tf 46.0 178.0 Td (Item #9: IN-HOUSE DONE -- transparently noting independent external IACR ePrint / NIST PQC) Tj ET
+BT /F1 8.2 Tf 46.0 167.0 Td (Forum review remains open\).) Tj ET
+BT /F3 7.0 Tf 46.0 146.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 122.0 Td (4. Production Releases, Smart Contracts v2.1.0 & Verified Checks) Tj ET
+BT /F1 8.2 Tf 46.0 101.5 Td (All five contracts remain synchronized at v2.1.0 \(DtraProductMarketV1,) Tj ET
+BT /F1 8.2 Tf 46.0 90.5 Td (DtraEscrowTrackFeedbackV1, DtraCsvSafethSwapV1, DtraWalletVaultV1,) Tj ET
+BT /F1 8.2 Tf 46.0 79.5 Td (DtraConfidentialPrivacyV1\) and run natively on-device in compiled Kotlin via) Tj ET
+BT /F1 8.2 Tf 46.0 68.5 Td (DtraSmartContractEngine without requiring bytecode redeployment on app upgrades.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 974 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum Technical Overview \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 3 of 3  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (- Production GitHub Releases \(.github/workflows/build.yml + INSTALL.md\): Pushing a v* tag) Tj ET
+BT /F1 8.2 Tf 46.0 733.0 Td (triggers unit tests, lintDebug, R8 release compilation of signed APK \(8.7 MB\) + AAB \(13) Tj ET
+BT /F1 8.2 Tf 46.0 722.0 Td (MB\), SHA256SUMS.txt generation, and automatic publishing to GitHub Releases.) Tj ET
+BT /F1 8.2 Tf 46.0 711.0 Td (- Verified Automated Suite \(December 20, 2026\): 80 / 80 unit & Robolectric tests passing) Tj ET
+BT /F1 8.2 Tf 46.0 700.0 Td (\(0 failures, 0 errors, 0 skipped across 17 suites\), 0 Android Lint errors \(API 24+) Tj ET
+BT /F1 8.2 Tf 46.0 689.0 Td (verified\), and clean R8 APK & AAB builds.) Tj ET
+BT /F1 8.2 Tf 46.0 672.0 Td (\(c\) 2026 Safeth Ministries. All Rights Reserved.) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000198 00000 n 
+0000000273 00000 n 
+0000000341 00000 n 
+0000005809 00000 n 
+0000005955 00000 n 
+0000012287 00000 n 
+0000012433 00000 n 
+0000013458 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+13606
+%%EOF

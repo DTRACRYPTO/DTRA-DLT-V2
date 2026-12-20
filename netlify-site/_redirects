@@ -1,0 +1,2 @@
+/api/v1/prices  /api/v1/prices.json  200!
+/api/v1/ticker  /api/v1/prices.json  200!

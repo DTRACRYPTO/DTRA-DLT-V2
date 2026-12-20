@@ -352,13 +352,28 @@ class SmartContractV2AndOneClickLaunchTest {
         )
         assertFalse(chatInsecure.success)
 
+        val chatTooLongTtl = privacy.execute(
+            ContractCallInput(
+                callerNode = caller,
+                method = "verifyEphemeralPgpSession",
+                arguments = mapOf(
+                    "messageId" to "msg_ram_toolong",
+                    "ttlMillis" to (15L * 24L * 60L * 60L * 1000L).toString(),
+                    "flagSecureEnabled" to "true"
+                ),
+                isEncrypted = true
+            )
+        )
+        assertFalse(chatTooLongTtl.success)
+        assertTrue(chatTooLongTtl.returnData.contains("Max self-destruct TTL is 14 days"))
+
         val chatSecure = privacy.execute(
             ContractCallInput(
                 callerNode = caller,
                 method = "verifyEphemeralPgpSession",
                 arguments = mapOf(
                     "messageId" to "msg_ram_01",
-                    "ttlMillis" to "30000",
+                    "ttlMillis" to com.example.crypto.PgpMessageEngine.MAX_TTL_MILLIS.toString(),
                     "burnAfterRead" to "true",
                     "flagSecureEnabled" to "true"
                 ),
@@ -367,6 +382,7 @@ class SmartContractV2AndOneClickLaunchTest {
         )
         assertTrue(chatSecure.success)
         assertTrue(chatSecure.returnData.contains("FLAG_SECURE=true"))
+        assertTrue(chatSecure.returnData.contains("max14d=true"))
     }
 
     @Test

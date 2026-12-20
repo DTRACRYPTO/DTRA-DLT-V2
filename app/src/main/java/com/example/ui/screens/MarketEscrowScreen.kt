@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
@@ -85,12 +89,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.SealedNftImage
@@ -138,11 +148,15 @@ fun MarketEscrowScreen(
     onRefundEscrow: (String) -> Unit,
     onRegeneratePgpKey: () -> Unit,
     onInspectNft: (String) -> Unit,
+    onTogglePriceApi: (Boolean) -> Unit = {},
+    onTogglePriceApiLanExposure: (Boolean) -> Unit = {},
+    onOpenWebsiteBrowser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeTab by remember { mutableStateOf(MarketSubTab.BROWSE) }
     var selectedCategoryFilter by remember { mutableStateOf("All") }
     var showPgpKeyDialog by remember { mutableStateOf(false) }
+    var showSitePreviewDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.marketListingCreatedCount) {
         if (uiState.marketListingCreatedCount > 0) {
@@ -173,6 +187,17 @@ fun MarketEscrowScreen(
             keyPair = uiState.userPgpKey,
             onRegenerate = onRegeneratePgpKey,
             onDismiss = { showPgpKeyDialog = false }
+        )
+    }
+
+    if (showSitePreviewDialog) {
+        DtraSitePreviewDialog(
+            oracle = uiState.priceOracle,
+            onOpenInBrowser = {
+                showSitePreviewDialog = false
+                onOpenWebsiteBrowser()
+            },
+            onDismiss = { showSitePreviewDialog = false }
         )
     }
 
@@ -220,7 +245,18 @@ fun MarketEscrowScreen(
             }
 
             item {
-                MarketPriceOracleCard(oracle = uiState.priceOracle)
+                MarketPriceOracleCard(
+                    oracle = uiState.priceOracle,
+                    isPriceApiRunning = uiState.isPriceApiRunning,
+                    priceApiPort = uiState.priceApiPort,
+                    localIpAddress = uiState.p2pMeshStatus.localIpAddress,
+                    allowPriceApiLanExposure = uiState.allowPriceApiLanExposure,
+                    priceApiStatusMessage = uiState.priceApiStatusMessage,
+                    onTogglePriceApi = onTogglePriceApi,
+                    onTogglePriceApiLanExposure = onTogglePriceApiLanExposure,
+                    onOpenWebsiteBrowser = onOpenWebsiteBrowser,
+                    onPreviewWebsiteInApp = { showSitePreviewDialog = true }
+                )
             }
 
             item {
@@ -446,8 +482,21 @@ fun MarketEscrowScreen(
 
 @Composable
 private fun MarketPriceOracleCard(
-    oracle: DtraPriceOracleState
+    oracle: DtraPriceOracleState,
+    isPriceApiRunning: Boolean = false,
+    priceApiPort: Int = 8787,
+    localIpAddress: String = "127.0.0.1",
+    allowPriceApiLanExposure: Boolean = false,
+    priceApiStatusMessage: String? = null,
+    onTogglePriceApi: (Boolean) -> Unit = {},
+    onTogglePriceApiLanExposure: (Boolean) -> Unit = {},
+    onOpenWebsiteBrowser: () -> Unit = {},
+    onPreviewWebsiteInApp: () -> Unit = {}
 ) {
+    val clipboard = LocalClipboardManager.current
+    val host = if (allowPriceApiLanExposure) localIpAddress.ifBlank { "127.0.0.1" } else "127.0.0.1"
+    val apiUrl = "http://$host:$priceApiPort/api/v1/prices"
+    var copiedNotice by remember { mutableStateOf(false) }
     val regimeColors = when (oracle.demandRegime) {
         DtraDemandRegime.HIGH_DEMAND, DtraDemandRegime.ACCUMULATION -> EmeraldContainer to EmeraldVerified
         DtraDemandRegime.BALANCED -> LatticeCyanContainer to LatticeCyan
@@ -515,6 +564,291 @@ private fun MarketPriceOracleCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isPriceApiRunning) EmeraldVerified.copy(alpha = 0.6f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Exchange Price API & Site",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                StatusPill(
+                                    text = if (isPriceApiRunning) "API LIVE" else "API OFF",
+                                    containerColor = if (isPriceApiRunning) EmeraldContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface,
+                                    contentColor = if (isPriceApiRunning) EmeraldVerified else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "API Cadence: SAFETH & SFT 1x/24h • DTRA every 2h",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onTogglePriceApi(!isPriceApiRunning) },
+                            modifier = Modifier.testTag("price_api_toggle_button")
+                        ) {
+                            Text(if (isPriceApiRunning) "Stop API" else "Start API")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPreviewWebsiteInApp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("preview_website_in_app_button")
+                        ) {
+                            Text("Preview Site")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenWebsiteBrowser,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_website_browser_button")
+                        ) {
+                            Text("Open in Browser")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Expose Price API to LAN",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (allowPriceApiLanExposure) {
+                                    "Bound to LAN ($host) — visible on Wi-Fi"
+                                } else {
+                                    "Private loopback (127.0.0.1) only — zero Wi-Fi exposure"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = allowPriceApiLanExposure,
+                            onCheckedChange = onTogglePriceApiLanExposure,
+                            modifier = Modifier.testTag("price_api_lan_exposure_switch")
+                        )
+                    }
+
+                    if (isPriceApiRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = apiUrl,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = QuantumTeal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(apiUrl))
+                                    copiedNotice = true
+                                },
+                                modifier = Modifier.testTag("copy_price_api_url_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = "Copy Price API URL",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (copiedNotice) "Copied" else "Copy")
+                            }
+                        }
+                    } else if (!priceApiStatusMessage.isNullOrBlank()) {
+                        Text(
+                            text = priceApiStatusMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Text(
+                        text = "Read-only JSON (/api/v1/prices, /ticker, /health) + HTML site (/site). Safeth Cash & Safeth Token update 1x/day; DTRA Token updates every 2h.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DtraSitePreviewDialog(
+    oracle: DtraPriceOracleState,
+    onOpenInBrowser: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val htmlWithLiveOracle = remember(
+        oracle.safethCashUsd,
+        oracle.safethTokenUsd,
+        oracle.dtraTokenUsd,
+        oracle.demandRegime,
+        oracle.activeUserMarketDemandCount
+    ) {
+        val rawHtml = runCatching {
+            context.assets.open("dtra_quantum_site.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrElse {
+            "<!DOCTYPE html><html><body style='background:#05070b;color:#e6edf5;font-family:sans-serif;padding:24px'><h2>DTRA Quantum</h2><p>Website bundle asset missing.</p></body></html>"
+        }
+        val liveHook = """
+            <script>
+            window.__DTRA_LIVE_ORACLE = {
+              schema: "dtra-price-oracle-v1",
+              network: "dtra-pqc-p2p-mainnet-v1",
+              baseCurrency: "USD",
+              oracleSource: "DTRA_DAG_CONSENSUS_STATE",
+              demandRegime: "${oracle.demandRegime.name}",
+              dtraDemandOps: ${oracle.activeUserMarketDemandCount},
+              updateCadenceSeconds: { SAFETH: 86400, SFT: 86400, DTRA: 7200 },
+              prices: {
+                SAFETH: ${String.format(Locale.US, "%.2f", oracle.safethCashUsd)},
+                SFT: ${String.format(Locale.US, "%.2f", oracle.safethTokenUsd)},
+                DTRA: ${String.format(Locale.US, "%.2f", oracle.dtraTokenUsd)}
+              }
+            };
+            </script>
+        """.trimIndent()
+        if (rawHtml.contains("</body>", ignoreCase = true)) {
+            rawHtml.replace("</body>", "$liveHook</body>", ignoreCase = true)
+        } else {
+            rawHtml + liveHook
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = ObsidianBg,
+            border = BorderStroke(1.dp, QuantumTeal.copy(alpha = 0.55f))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DTRA Quantum Web Preview",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = QuantumTeal
+                        )
+                        Text(
+                            text = "Offline HTML Bundle • Live In-App Oracle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = onOpenInBrowser,
+                            modifier = Modifier.testTag("site_preview_browser_button")
+                        ) {
+                            Text("Browser")
+                        }
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("site_preview_close_button")
+                        ) {
+                            Text("Close")
+                        }
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val url = request?.url?.toString().orEmpty()
+                                    if (url.startsWith("https://dtra-quantum.local/")) {
+                                        return false
+                                    }
+                                    return true
+                                }
+                            }
+                            loadDataWithBaseURL(
+                                "https://dtra-quantum.local/",
+                                htmlWithLiveOracle,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        }
+                    },
+                    update = { webView ->
+                        webView.loadDataWithBaseURL(
+                            "https://dtra-quantum.local/",
+                            htmlWithLiveOracle,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
+                    }
+                )
+            }
         }
     }
 }

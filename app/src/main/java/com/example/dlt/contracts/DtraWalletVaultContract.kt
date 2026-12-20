@@ -74,14 +74,17 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "launchAllTokensGenesis" -> {
                 val callerEmail = args["callerEmail"]
-                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                val callerPubKey = args["callerSigPublicKeyBase64"]
+                val pinnedKeys = args["pinnedAdminKeySha3s"]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+                    ?: DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3
+                if (!DtraTokenRegistry.isAuthorizedAdminCaller(callerEmail, callerPubKey, pinnedKeys)) {
                     return ContractCallOutput(
                         success = false,
-                        returnData = "UNAUTHORIZED_BATCH_LAUNCH: admin only",
+                        returnData = "UNAUTHORIZED_BATCH_LAUNCH: pinned admin PQC key required",
                         gasUsed = 9_500L,
                         newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_BATCH_LAUNCH|$now"),
                         proofDigest = "ADMIN_ONLY",
-                        logMessage = "DtraWalletVaultV1 blocked one-click genesis launch: only the treasury admin is authorized."
+                        logMessage = "DtraWalletVaultV1 blocked one-click genesis launch: caller lacks pinned treasury PQC key."
                     )
                 }
                 val specs = DtraTokenRegistry.allSpecs
@@ -102,14 +105,17 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "launchTokenGenesis" -> {
                 val callerEmail = args["callerEmail"]
-                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                val callerPubKey = args["callerSigPublicKeyBase64"]
+                val pinnedKeys = args["pinnedAdminKeySha3s"]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+                    ?: DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3
+                if (!DtraTokenRegistry.isAuthorizedAdminCaller(callerEmail, callerPubKey, pinnedKeys)) {
                     return ContractCallOutput(
                         success = false,
-                        returnData = "UNAUTHORIZED_LAUNCH: admin only",
+                        returnData = "UNAUTHORIZED_LAUNCH: pinned admin PQC key required",
                         gasUsed = 9_500L,
                         newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_LAUNCH|$now"),
                         proofDigest = "ADMIN_ONLY",
-                        logMessage = "DtraWalletVaultV1 blocked token genesis launch: only the treasury admin is authorized."
+                        logMessage = "DtraWalletVaultV1 blocked token genesis launch: caller lacks pinned treasury PQC key."
                     )
                 }
                 val symbol = args["symbol"]?.uppercase().orEmpty()
@@ -138,14 +144,17 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "mintTokenSupply" -> {
                 val callerEmail = args["callerEmail"]
-                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                val callerPubKey = args["callerSigPublicKeyBase64"]
+                val pinnedKeys = args["pinnedAdminKeySha3s"]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+                    ?: DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3
+                if (!DtraTokenRegistry.isAuthorizedAdminCaller(callerEmail, callerPubKey, pinnedKeys)) {
                     return ContractCallOutput(
                         success = false,
-                        returnData = "UNAUTHORIZED_MINT: admin only",
+                        returnData = "UNAUTHORIZED_MINT: pinned admin PQC key required",
                         gasUsed = 9_500L,
                         newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_MINT|$now"),
                         proofDigest = "ADMIN_ONLY",
-                        logMessage = "DtraWalletVaultV1 blocked Safeth Cash mint: only the treasury admin is authorized."
+                        logMessage = "DtraWalletVaultV1 blocked Safeth Cash mint: caller lacks pinned treasury PQC key."
                     )
                 }
                 val symbol = args["symbol"]?.uppercase().orEmpty()
@@ -186,14 +195,17 @@ class DtraWalletVaultContract : DtraSmartContract {
             }
             "treasurySend" -> {
                 val callerEmail = args["callerEmail"]
-                if (!DtraTokenRegistry.isAuthorizedMinter(callerEmail)) {
+                val callerPubKey = args["callerSigPublicKeyBase64"]
+                val pinnedKeys = args["pinnedAdminKeySha3s"]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+                    ?: DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3
+                if (!DtraTokenRegistry.isAuthorizedAdminCaller(callerEmail, callerPubKey, pinnedKeys)) {
                     return ContractCallOutput(
                         success = false,
-                        returnData = "UNAUTHORIZED_TREASURY_SEND: admin only",
+                        returnData = "UNAUTHORIZED_TREASURY_SEND: pinned admin PQC key required",
                         gasUsed = 9_500L,
                         newEncryptedStateRoot = QuantumCryptoEngine.sha3_256Hex("$contractAddress|ERR_AUTH_TSEND|$now"),
                         proofDigest = "ADMIN_ONLY",
-                        logMessage = "DtraWalletVaultV1 blocked treasury send: only the treasury admin is authorized."
+                        logMessage = "DtraWalletVaultV1 blocked treasury send: caller lacks pinned treasury PQC key."
                     )
                 }
                 val symbol = args["symbol"]?.uppercase().orEmpty()

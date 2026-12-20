@@ -582,6 +582,14 @@ sealed class P2pWireEnvelope {
     data class ChatWipe(
         val signal: ChatWipeSignal
     ) : P2pWireEnvelope()
+
+    @Serializable
+    @SerialName("decoy_cover")
+    data class DecoyCover(
+        val packetId: String,
+        val epochBucket: Long,
+        val padding: String
+    ) : P2pWireEnvelope()
 }
 
 data class ParsedPeerInvite(

@@ -1,0 +1,394 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R] /Count 6 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Length 4992 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 1 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F2 13.5 Tf 46.0 738.0 Td (DTRA Quantum User Guide: Simple & Detailed Operating) Tj ET
+BT /F2 13.5 Tf 46.0 715.0 Td (Instructions) Tj ET
+BT /F1 8.2 Tf 46.0 698.0 Td (Application Version: 35.0  Protocol: v3  Contracts: v2.1.0) Tj ET
+BT /F1 8.2 Tf 46.0 687.0 Td (Copyright: \(c\) 2026 Safeth Ministries * DTRA Quantum DLT) Tj ET
+BT /F3 7.0 Tf 46.0 666.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 642.0 Td (Table of Contents) Tj ET
+BT /F1 8.2 Tf 46.0 627.5 Td (1. Overview & Screen Navigation) Tj ET
+BT /F1 8.2 Tf 46.0 616.5 Td (2. Identity Vault, Sovereign Keys & App Lock Setup) Tj ET
+BT /F1 8.2 Tf 46.0 605.5 Td (3. P2P Mesh, Tor \(Orbot\) & Mainnet Privacy Controls) Tj ET
+BT /F1 8.2 Tf 46.0 594.5 Td (4. Wallet Operations & Direct Token Purchases) Tj ET
+BT /F1 8.2 Tf 46.0 583.5 Td (5. Marketplace, Escrow Protection & Product Image NFTs) Tj ET
+BT /F1 8.2 Tf 46.0 572.5 Td (6. Live Price Oracle, Public Website & JSON API) Tj ET
+BT /F1 8.2 Tf 46.0 561.5 Td (7. Ephemeral Private Chat \(RAM-Only PGP Messaging\)) Tj ET
+BT /F1 8.2 Tf 46.0 550.5 Td (8. Upload Tab: Earning Contribution Credits) Tj ET
+BT /F1 8.2 Tf 46.0 539.5 Td (9. Ledger Tab: Blocks, Merkle Proofs & Dataset Packaging) Tj ET
+BT /F1 8.2 Tf 46.0 528.5 Td (10. Audit Tab: Chain Verification, Ring Pool Bootstrapping & Benchmarks) Tj ET
+BT /F1 8.2 Tf 46.0 517.5 Td (11. Pre-Mainnet Checklist & Troubleshooting) Tj ET
+BT /F3 7.0 Tf 46.0 496.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 472.5 Td (1. Overview & Screen Navigation) Tj ET
+BT /F1 8.2 Tf 46.0 452.0 Td (DTRA Quantum is a sovereign, post-quantum distributed ledger and peer-to-peer) Tj ET
+BT /F1 8.2 Tf 46.0 441.0 Td (communication app. It runs a local 4-node Byzantine Fault Tolerant \(BFT\) cluster directly) Tj ET
+BT /F1 8.2 Tf 46.0 430.0 Td (on your Android device without relying on centralized servers, accounts, or third-party) Tj ET
+BT /F1 8.2 Tf 46.0 419.0 Td (clouds.) Tj ET
+BT /F2 9.2 Tf 46.0 396.0 Td (Screen Layout) Tj ET
+BT /F1 8.2 Tf 46.0 383.5 Td (- Top Status Bar \(Visible on every tab\):) Tj ET
+BT /F1 8.2 Tf 46.0 372.5 Td (- Left Header: Displays your active peer display alias, the number of connected peers, and) Tj ET
+BT /F1 8.2 Tf 46.0 361.5 Td (online validator nodes \(4/4 Nodes\).) Tj ET
+BT /F1 8.2 Tf 46.0 350.5 Td (- Chat Bubble Icon: Opens Ephemeral PGP Private Chat \(end-to-end encrypted messaging) Tj ET
+BT /F1 8.2 Tf 46.0 339.5 Td (stored strictly in volatile RAM\).) Tj ET
+BT /F1 8.2 Tf 46.0 328.5 Td (- Account Gear Icon: Opens the Sovereign Identity Vault where you manage your) Tj ET
+BT /F1 8.2 Tf 46.0 317.5 Td (cryptographic keys, backups, and identity profiles.) Tj ET
+BT /F1 8.2 Tf 46.0 306.5 Td (- Main Navigation Tabs \(Bottom Bar on phones, Left Navigation Rail on tablets\):) Tj ET
+BT /F1 8.2 Tf 46.0 295.5 Td (1. Upload: Anonymize and contribute CSV data files to earn SAFETH contribution credits.) Tj ET
+BT /F1 8.2 Tf 46.0 284.5 Td (2. Market: Browse physical/digital goods, buy via Bitcoin-style HTLC escrow, inspect) Tj ET
+BT /F1 8.2 Tf 46.0 273.5 Td (screenshot-protected Product NFTs, and view live token prices.) Tj ET
+BT /F1 8.2 Tf 46.0 262.5 Td (3. Ledger: Explore confirmed DAG consensus rounds, verify mathematical SHA3-256 Merkle) Tj ET
+BT /F1 8.2 Tf 46.0 251.5 Td (proofs, mint NFTs, and package encrypted datasets for buyers.) Tj ET
+BT /F1 8.2 Tf 46.0 240.5 Td (4. Wallet: Inspect token balances \(SAFETH Cash, SAFETH Token, DTRA Token\), manage rotating) Tj ET
+BT /F1 8.2 Tf 46.0 229.5 Td (privacy addresses, send funds, and buy tokens directly.) Tj ET
+BT /F1 8.2 Tf 46.0 218.5 Td (5. Audit: Audit all chain hashes, inspect the 10-point privacy checklist, bootstrap the) Tj ET
+BT /F1 8.2 Tf 46.0 207.5 Td (anonymity pool, test tamper detection, and manage P2P validator nodes.) Tj ET
+BT /F3 7.0 Tf 46.0 186.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 162.5 Td (2. Identity Vault, Sovereign Keys & App Lock Setup) Tj ET
+BT /F1 8.2 Tf 46.0 142.0 Td (Your cryptographic identity is generated entirely on your device using NIST post-quantum) Tj ET
+BT /F1 8.2 Tf 46.0 131.0 Td (algorithms \(ML-DSA-65 signatures, ML-KEM-768 key encapsulation\) and OpenPGP.) Tj ET
+BT /F2 9.2 Tf 46.0 108.0 Td (Step 2.1: Save Your Offline Identity Backup) Tj ET
+BT /F1 8.2 Tf 46.0 95.5 Td (1. Tap the Account Gear Icon in the top bar to open the Sovereign Identity Vault.) Tj ET
+BT /F1 8.2 Tf 46.0 84.5 Td (2. Tap Copy Sovereign Identity Backup JSON.) Tj ET
+BT /F1 8.2 Tf 46.0 73.5 Td (3. Paste and store this JSON string in a secure, offline password manager or encrypted) Tj ET
+BT /F1 8.2 Tf 46.0 62.5 Td (drive.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 5288 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 2 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.0 Tf 46.0 744.0 Td (> Critical: Your private keys never leave your phone. If your device is lost or wiped) Tj ET
+BT /F1 8.0 Tf 46.0 733.5 Td (> without this backup, your funds and validator identity cannot be recovered by anyone.) Tj ET
+BT /F1 8.2 Tf 46.0 723.0 Td (4. Set a friendly Display Alias \(e.g., Alice-Node\) and tap Save Alias.) Tj ET
+BT /F1 8.2 Tf 46.0 712.0 Td (5. \(Genesis Creator Only\): If you are initializing the genesis block for your organization) Tj ET
+BT /F1 8.2 Tf 46.0 701.0 Td (or community, tap Pin as Genesis Admin Key \(One-Time\) to bind treasury control to your) Tj ET
+BT /F1 8.2 Tf 46.0 690.0 Td (hardware key.) Tj ET
+BT /F2 9.2 Tf 46.0 667.0 Td (Step 2.2: Configure App Lock, Biometrics & Duress Wipe PIN) Tj ET
+BT /F1 8.2 Tf 46.0 654.5 Td (1. Open the Audit tab from the bottom bar.) Tj ET
+BT /F1 8.2 Tf 46.0 643.5 Td (2. Tap the Validators filter chip at the top of the screen.) Tj ET
+BT /F1 8.2 Tf 46.0 632.5 Td (3. Scroll down to the Mainnet Privacy & Vault Hardening card.) Tj ET
+BT /F1 8.2 Tf 46.0 621.5 Td (4. Tap Set PIN & Duress.) Tj ET
+BT /F1 8.2 Tf 46.0 610.5 Td (5. Fill in the fields:) Tj ET
+BT /F1 8.2 Tf 46.0 599.5 Td (- Primary Unlock PIN: Enter a 4 to 12 digit PIN used for daily unlocks.) Tj ET
+BT /F1 8.2 Tf 46.0 588.5 Td (- Optional Duress Wipe PIN: Enter a separate 4 to 12 digit PIN \(must be different from) Tj ET
+BT /F1 8.2 Tf 46.0 577.5 Td (your primary PIN\).) Tj ET
+BT /F1 8.2 Tf 46.0 566.5 Td (- Allow Biometric Unlock: Toggle ON if you wish to unlock with fingerprint or face) Tj ET
+BT /F1 8.2 Tf 46.0 555.5 Td (recognition.) Tj ET
+BT /F1 8.2 Tf 46.0 544.5 Td (6. Tap Save Lock.) Tj ET
+BT /F1 8.2 Tf 46.0 527.5 Td (#### How the Duress Wipe PIN Works) Tj ET
+BT /F1 8.2 Tf 46.0 516.5 Td (If you are under physical duress or forced to unlock your device:) Tj ET
+BT /F1 8.2 Tf 46.0 505.5 Td (- Entering your Duress PIN immediately unlocks into a normal-looking, functional app state) Tj ET
+BT /F1 8.2 Tf 46.0 494.5 Td (without triggering any suspicious alarms.) Tj ET
+BT /F1 8.2 Tf 46.0 483.5 Td (- Behind the scenes, the app instantly:) Tj ET
+BT /F1 8.2 Tf 46.0 472.5 Td (1. Zeroizes and wipes all ephemeral RAM chat messages.) Tj ET
+BT /F1 8.2 Tf 46.0 461.5 Td (2. Clears local simulation buffers.) Tj ET
+BT /F1 8.2 Tf 46.0 450.5 Td (3. Halts the local Price Oracle API server.) Tj ET
+BT /F1 8.2 Tf 46.0 439.5 Td (4. Forces Strict Tor-Only Mode and suppresses local LAN discovery broadcasts.) Tj ET
+BT /F3 7.0 Tf 46.0 418.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 394.5 Td (3. P2P Mesh, Tor \(Orbot\) & Mainnet Privacy Controls) Tj ET
+BT /F1 8.2 Tf 46.0 374.0 Td (DTRA Quantum forms direct peer-to-peer TCP connections over local Wi-Fi or the Tor onion) Tj ET
+BT /F1 8.2 Tf 46.0 363.0 Td (network.) Tj ET
+BT /F2 9.2 Tf 46.0 340.0 Td (Step 3.1: Connect to Tor \(Orbot\)) Tj ET
+BT /F1 8.2 Tf 46.0 327.5 Td (1. Go to Audit -> Validators.) Tj ET
+BT /F1 8.2 Tf 46.0 316.5 Td (2. Find the Tor / Orbot & I2P Proxy card.) Tj ET
+BT /F1 8.2 Tf 46.0 305.5 Td (3. Tap Connect Orbot \(or Re-check\):) Tj ET
+BT /F1 8.2 Tf 46.0 294.5 Td (- If Orbot is running on your phone with SOCKS5 on port 9050 \(or 9150\), the status changes) Tj ET
+BT /F1 8.2 Tf 46.0 283.5 Td (to green BOUND.) Tj ET
+BT /F1 8.2 Tf 46.0 272.5 Td (- If Orbot is not installed, the app will automatically open the Google Play Store page) Tj ET
+BT /F1 8.2 Tf 46.0 261.5 Td (for Orbot so you can install it, start Tor, and return.) Tj ET
+BT /F2 9.2 Tf 46.0 238.5 Td (Step 3.2: Privacy Switches \(in Audit -> Validators\)) Tj ET
+BT /F1 8.2 Tf 46.0 226.0 Td (- Strict Tor-Only Kill Switch \(Default: OFF\):) Tj ET
+BT /F1 8.2 Tf 46.0 215.0 Td (- When ON: All direct clearnet and local LAN TCP connections are completely blocked.) Tj ET
+BT /F1 8.2 Tf 46.0 204.0 Td (External HTTPS requests \(spot-quotes and blockchain verifications\) are forced through Tor) Tj ET
+BT /F1 8.2 Tf 46.0 193.0 Td (SOCKS5 and will fail closed if Orbot is offline.) Tj ET
+BT /F1 8.2 Tf 46.0 182.0 Td (- When OFF: The app operates in hybrid mode--Tor .onion peers route via Tor, while local) Tj ET
+BT /F1 8.2 Tf 46.0 171.0 Td (Wi-Fi peers sync directly over high-speed local TCP.) Tj ET
+BT /F1 8.2 Tf 46.0 160.0 Td (- Suppress LAN mDNS Broadcasts:) Tj ET
+BT /F1 8.2 Tf 46.0 149.0 Td (- Turn ON when connected to untrusted public Wi-Fi networks \(cafes, airports\) to prevent) Tj ET
+BT /F1 8.2 Tf 46.0 138.0 Td (your device from advertising _dtra-pqc._tcp. services.) Tj ET
+BT /F1 8.2 Tf 46.0 127.0 Td (- Dandelion++ Cover Traffic \(Default: ON\):) Tj ET
+BT /F1 8.2 Tf 46.0 116.0 Td (- Automatically emits jittered, fixed-size decoy envelopes over the P2P mesh to prevent) Tj ET
+BT /F1 8.2 Tf 46.0 105.0 Td (traffic analysis and metadata sniffing.) Tj ET
+BT /F2 9.2 Tf 46.0 82.0 Td (Step 3.3: Pairing with Another Device) Tj ET
+BT /F1 8.2 Tf 46.0 69.5 Td (1. On Phone A: Go to Audit -> Validators. Tap the tiny QR code under My P2P Invite QR to) Tj ET
+BT /F1 8.2 Tf 46.0 58.5 Td (enlarge it, or tap Copy My dtra-peer:// Invite.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Length 5184 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 3 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (2. On Phone B: Go to Audit -> Validators:) Tj ET
+BT /F1 8.2 Tf 46.0 733.0 Td (- Tap the QR Scanner Icon next to Connect Peer, scan Phone A's screen, and tap Connect) Tj ET
+BT /F1 8.2 Tf 46.0 722.0 Td (Peer; OR) Tj ET
+BT /F1 8.2 Tf 46.0 711.0 Td (- Paste Phone A's dtra-peer://... link into the input box and tap Connect Peer.) Tj ET
+BT /F1 8.2 Tf 46.0 700.0 Td (3. Once connected, the top bar will update your peer count and begin syncing blocks) Tj ET
+BT /F1 8.2 Tf 46.0 689.0 Td (automatically.) Tj ET
+BT /F3 7.0 Tf 46.0 668.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 644.0 Td (4. Wallet Operations & Direct Token Purchases) Tj ET
+BT /F1 8.2 Tf 46.0 623.5 Td (Open the Wallet tab from the bottom bar.) Tj ET
+BT /F2 9.2 Tf 46.0 600.5 Td (Step 4.1: Understanding Your Balances & Addresses) Tj ET
+BT /F1 8.2 Tf 46.0 588.0 Td (- SAFETH Cash: Micro-payment currency pegged at 0.10 USD.) Tj ET
+BT /F1 8.2 Tf 46.0 577.0 Td (- SAFETH Token \(SFT\): Utility token pegged at 1.00 USD.) Tj ET
+BT /F1 8.2 Tf 46.0 566.0 Td (- DTRA Token: Governance and network token starting at 10.00+ USD.) Tj ET
+BT /F1 8.2 Tf 46.0 555.0 Td (- Permanent Address: Your long-term dtra-pq1... address, ideal for known contacts.) Tj ET
+BT /F1 8.2 Tf 46.0 544.0 Td (- Rotating Privacy Address: A fresh one-time receiving address. Tap Rotate anytime to) Tj ET
+BT /F1 8.2 Tf 46.0 533.0 Td (generate a new address. Funds sent to old rotating addresses remain credited to your) Tj ET
+BT /F1 8.2 Tf 46.0 522.0 Td (balance.) Tj ET
+BT /F2 9.2 Tf 46.0 499.0 Td (Step 4.2: Sending Tokens Privately) Tj ET
+BT /F1 8.2 Tf 46.0 486.5 Td (1. Keep the Privacy Default-ON \(DAG Ring + ML-KEM-768\) switch enabled \(default\). This uses) Tj ET
+BT /F1 8.2 Tf 46.0 475.5 Td (ML-LSAG ring signatures with decoy ledger outputs and encrypted memos.) Tj ET
+BT /F1 8.2 Tf 46.0 464.5 Td (2. Select your token \(SAFETH, SFT, or DTRA\).) Tj ET
+BT /F1 8.2 Tf 46.0 453.5 Td (3. Paste the recipient's dtra-pq1... address, tap a connected peer chip, or tap the QR) Tj ET
+BT /F1 8.2 Tf 46.0 442.5 Td (scanner icon.) Tj ET
+BT /F1 8.2 Tf 46.0 431.5 Td (4. Enter the amount and an optional memo.) Tj ET
+BT /F1 8.2 Tf 46.0 420.5 Td (5. Tap Send. A standard 0.0001 network reserve fee is deducted automatically.) Tj ET
+BT /F2 9.2 Tf 46.0 397.5 Td (Step 4.3: Buying Tokens Directly) Tj ET
+BT /F1 8.2 Tf 46.0 385.0 Td (1. Scroll to the Buy Tokens Directly card in the Wallet tab.) Tj ET
+BT /F1 8.2 Tf 46.0 374.0 Td (2. Step 1: Select the token you wish to purchase \(SAFETH Cash, SAFETH Token, or DTRA) Tj ET
+BT /F1 8.2 Tf 46.0 363.0 Td (Token\).) Tj ET
+BT /F1 8.2 Tf 46.0 352.0 Td (3. Step 2: Select your preferred payment rail:) Tj ET
+BT /F1 8.2 Tf 46.0 341.0 Td (- Cash App \(Safeth\): Enter your USD amount. Tap Pay via Cash App to open Cash App) Tj ET
+BT /F1 8.2 Tf 46.0 330.0 Td (pre-filled. You must copy the Order Memo \(DTRA-...\) and paste it into the Cash App note so) Tj ET
+BT /F1 8.2 Tf 46.0 319.0 Td (the payment matches your order.) Tj ET
+BT /F1 8.2 Tf 46.0 308.0 Td (- Bitcoin \(BTC\): Copy the treasury BTC address and the exact Order Memo. Send the required) Tj ET
+BT /F1 8.2 Tf 46.0 297.0 Td (BTC from your wallet, then paste your 64-character transaction hash into the verification) Tj ET
+BT /F1 8.2 Tf 46.0 286.0 Td (field to settle on-chain.) Tj ET
+BT /F1 8.2 Tf 46.0 275.0 Td (- Hedera \(HBAR\): Copy the Hedera Account ID and Order Memo, transfer via your Hedera) Tj ET
+BT /F1 8.2 Tf 46.0 264.0 Td (wallet, and submit your transaction ID \(0.0.x@seconds.nanos\).) Tj ET
+BT /F1 8.2 Tf 46.0 253.0 Td (- Ethereum \(ETH\): Copy the ETH treasury address and Order Memo, transfer from your Web3) Tj ET
+BT /F1 8.2 Tf 46.0 242.0 Td (wallet, and paste the transaction hash.) Tj ET
+BT /F1 8.2 Tf 46.0 231.0 Td (- Debit/Credit Card: Tap the card option to launch the secure checkout flow.) Tj ET
+BT /F3 7.0 Tf 46.0 210.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 186.0 Td (5. Marketplace, Escrow Protection & Product Image NFTs) Tj ET
+BT /F1 8.2 Tf 46.0 165.5 Td (Open the Market tab from the bottom bar.) Tj ET
+BT /F2 9.2 Tf 46.0 142.5 Td (Step 5.1: Buying an Item with Escrow) Tj ET
+BT /F1 8.2 Tf 46.0 130.0 Td (1. Under the Browse sub-tab, locate the listing you want.) Tj ET
+BT /F1 8.2 Tf 46.0 119.0 Td (2. Tap Buy with Escrow.) Tj ET
+BT /F1 8.2 Tf 46.0 108.0 Td (3. Your payment is locked in a cryptographic Hash Time-Locked Contract \(HTLC\) held by the) Tj ET
+BT /F1 8.2 Tf 46.0 97.0 Td (validator consensus--the seller does not receive your funds yet.) Tj ET
+BT /F1 8.2 Tf 46.0 86.0 Td (4. Switch to the Escrows sub-tab:) Tj ET
+BT /F1 8.2 Tf 46.0 75.0 Td (- You can track the status: FUNDED_LOCKED -> IN_TRANSIT -> DELIVERED_AWAITING_PGP.) Tj ET
+BT /F1 8.2 Tf 46.0 64.0 Td (- Privacy: Shipping tracking numbers are salted with SHA3-256 and encrypted for the buyer) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
+endobj
+12 0 obj
+<< /Length 4884 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 4 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (only.) Tj ET
+BT /F1 8.2 Tf 46.0 733.0 Td (5. Once your package arrives:) Tj ET
+BT /F1 8.2 Tf 46.0 722.0 Td (- Tap Positive Feedback \(rate 1-5 stars and leave an optional review\).) Tj ET
+BT /F1 8.2 Tf 46.0 711.0 Td (- This automatically settles payment to the seller, transfers ownership of the item's) Tj ET
+BT /F1 8.2 Tf 46.0 700.0 Td (Product Image NFT to your wallet, and permanently purges all shipping tracking data from) Tj ET
+BT /F1 8.2 Tf 46.0 689.0 Td (the ledger.) Tj ET
+BT /F1 8.2 Tf 46.0 678.0 Td (- If there is a problem, submit negative feedback or request a Refund during dispute) Tj ET
+BT /F1 8.2 Tf 46.0 667.0 Td (review.) Tj ET
+BT /F2 9.2 Tf 46.0 644.0 Td (Step 5.2: Selling an Item) Tj ET
+BT /F1 8.2 Tf 46.0 631.5 Td (1. Open the Sell sub-tab inside Market.) Tj ET
+BT /F1 8.2 Tf 46.0 620.5 Td (2. Add product imagery using:) Tj ET
+BT /F1 8.2 Tf 46.0 609.5 Td (- Take Photo: Captures via camera directly into encrypted vault storage.) Tj ET
+BT /F1 8.2 Tf 46.0 598.5 Td (- Upload Photo: Selects an existing photo via Android Photo Picker.) Tj ET
+BT /F1 8.2 Tf 46.0 587.5 Td (- Generate Product Card: Creates an official watermarked cryptographic card.) Tj ET
+BT /F1 8.2 Tf 46.0 576.5 Td (3. Enter the Title, Category, Description, and Price in SAFETH.) Tj ET
+BT /F1 8.2 Tf 46.0 565.5 Td (4. \(Recommended\): Check Anonymous Listing to discard long-term node IDs and use a fresh) Tj ET
+BT /F1 8.2 Tf 46.0 554.5 Td (one-time ephemeral identity for the listing.) Tj ET
+BT /F1 8.2 Tf 46.0 543.5 Td (5. Tap Create Listing. The item is minted as an anti-screenshot Product NFT and broadcast) Tj ET
+BT /F1 8.2 Tf 46.0 532.5 Td (to all connected peers.) Tj ET
+BT /F3 7.0 Tf 46.0 511.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 487.5 Td (6. Live Price Oracle, Public Website & JSON API) Tj ET
+BT /F1 8.2 Tf 46.0 467.0 Td (At the top of the Market tab, you will find the Live Token Price Oracle card.) Tj ET
+BT /F2 9.2 Tf 46.0 444.0 Td (Step 6.1: Viewing the Website & HTML Preview) Tj ET
+BT /F1 8.2 Tf 46.0 431.5 Td (- Preview Site: Opens the DTRA Quantum storefront interface directly inside the app.) Tj ET
+BT /F1 8.2 Tf 46.0 420.5 Td (- Open in Browser: Launches the local HTTP server and opens http://127.0.0.1:8787/site in) Tj ET
+BT /F1 8.2 Tf 46.0 409.5 Td (your default web browser.) Tj ET
+BT /F2 9.2 Tf 46.0 386.5 Td (Step 6.2: Using the Price API) Tj ET
+BT /F1 8.2 Tf 46.0 374.0 Td (- Tap Start API to start the local REST endpoint on port 8787.) Tj ET
+BT /F1 8.2 Tf 46.0 363.0 Td (- Available endpoints:) Tj ET
+BT /F1 8.2 Tf 46.0 352.0 Td (- GET /api/v1/prices -- Full pricing JSON payload with supply, demand regime, and peg) Tj ET
+BT /F1 8.2 Tf 46.0 341.0 Td (status.) Tj ET
+BT /F1 8.2 Tf 46.0 330.0 Td (- GET /ticker -- Compact plaintext price summary.) Tj ET
+BT /F1 8.2 Tf 46.0 319.0 Td (- GET /health -- Node uptime and consensus round status.) Tj ET
+BT /F1 8.2 Tf 46.0 308.0 Td (- GET /site -- Complete standalone HTML site.) Tj ET
+BT /F1 8.2 Tf 46.0 297.0 Td (- Price Update Schedule:) Tj ET
+BT /F1 8.2 Tf 46.0 286.0 Td (- SAFETH Cash and SAFETH Token update once every 24 hours.) Tj ET
+BT /F1 8.2 Tf 46.0 275.0 Td (- DTRA Token updates every 2 hours based on live DAG supply and demand volume.) Tj ET
+BT /F1 8.2 Tf 46.0 264.0 Td (- LAN Exposure Switch:) Tj ET
+BT /F1 8.2 Tf 46.0 253.0 Td (- By default, the API binds strictly to 127.0.0.1 \(loopback only\) so no other devices on) Tj ET
+BT /F1 8.2 Tf 46.0 242.0 Td (your local Wi-Fi can connect.) Tj ET
+BT /F1 8.2 Tf 46.0 231.0 Td (- Toggle Expose Price API to LAN ON only if you want other computers on your local Wi-Fi) Tj ET
+BT /F1 8.2 Tf 46.0 220.0 Td (network to query your node's API.) Tj ET
+BT /F3 7.0 Tf 46.0 199.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 175.0 Td (7. Ephemeral Private Chat \(RAM-Only PGP Messaging\)) Tj ET
+BT /F1 8.2 Tf 46.0 154.5 Td (Access chat anytime by tapping the Chat Bubble Icon in the top bar.) Tj ET
+BT /F2 9.2 Tf 46.0 131.5 Td (Step 7.1: Sending Self-Destructing Messages) Tj ET
+BT /F1 8.2 Tf 46.0 119.0 Td (1. Select an existing peer from the list, or tap Add Peer URI to enter a peer link.) Tj ET
+BT /F1 8.2 Tf 46.0 108.0 Td (2. Choose your Self-Destruct Timer \(TTL\) \(e.g., 30 seconds, 5 minutes, 1 hour, or 24) Tj ET
+BT /F1 8.2 Tf 46.0 97.0 Td (hours\).) Tj ET
+BT /F1 8.2 Tf 46.0 86.0 Td (3. \(Optional\): Toggle Burn After Read ON so the message self-destructs immediately once) Tj ET
+BT /F1 8.2 Tf 46.0 75.0 Td (opened.) Tj ET
+BT /F1 8.2 Tf 46.0 64.0 Td (4. Type your message and tap Send.) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<< /Length 4665 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 5 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (- Your keyboard is automatically locked into Incognito Mode) Tj ET
+BT /F1 8.2 Tf 46.0 733.0 Td (\(IME_FLAG_NO_PERSONALIZED_LEARNING\) so your keystrokes are never saved by your keyboard) Tj ET
+BT /F1 8.2 Tf 46.0 722.0 Td (app.) Tj ET
+BT /F1 8.2 Tf 46.0 711.0 Td (- All messages exist strictly in volatile device RAM. They are never written to SQLite,) Tj ET
+BT /F1 8.2 Tf 46.0 700.0 Td (shared preferences, or device storage.) Tj ET
+BT /F1 8.2 Tf 46.0 689.0 Td (- Screen recording and screenshot capture are blocked by the OS \(FLAG_SECURE\).) Tj ET
+BT /F2 9.2 Tf 46.0 666.0 Td (Step 7.2: Wiping Conversations) Tj ET
+BT /F1 8.2 Tf 46.0 653.5 Td (- Tap Wipe Thread to send a cryptographic erasure signal to the peer and wipe the) Tj ET
+BT /F1 8.2 Tf 46.0 642.5 Td (conversation locally.) Tj ET
+BT /F1 8.2 Tf 46.0 631.5 Td (- Tap Panic Wipe at the top right to instantly overwrite every chat buffer in RAM with) Tj ET
+BT /F1 8.2 Tf 46.0 620.5 Td (zeros.) Tj ET
+BT /F3 7.0 Tf 46.0 599.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 575.5 Td (8. Upload Tab: Earning Contribution Credits) Tj ET
+BT /F1 8.2 Tf 46.0 555.0 Td (Open the Upload tab from the bottom bar.) Tj ET
+BT /F1 8.2 Tf 46.0 538.0 Td (1. Select your platform preset \(Amazon, Uber, Spotify, Netflix, YouTube, etc.\).) Tj ET
+BT /F1 8.2 Tf 46.0 527.0 Td (2. Tap Pick Real CSV File to import an exported data file, or tap Load Sample CSV.) Tj ET
+BT /F1 8.2 Tf 46.0 516.0 Td (3. The parser sanitizes and strips all personally identifiable columns \(names, phone) Tj ET
+BT /F1 8.2 Tf 46.0 505.0 Td (numbers, credit cards, emails\) locally before hashing.) Tj ET
+BT /F1 8.2 Tf 46.0 494.0 Td (4. Review the sanitized summary, row count, and estimated SAFETH contribution credits.) Tj ET
+BT /F1 8.2 Tf 46.0 483.0 Td (5. Select a validator node from the dropdown.) Tj ET
+BT /F1 8.2 Tf 46.0 472.0 Td (6. Tap Sign \(PQC\) & Settle Instantly \(or tap submit to mempool and Seal DAG Consensus) Tj ET
+BT /F1 8.2 Tf 46.0 461.0 Td (Round\) to record the contribution on the ledger and receive SAFETH credits.) Tj ET
+BT /F3 7.0 Tf 46.0 440.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 416.0 Td (9. Ledger Tab: Blocks, Merkle Proofs & Dataset Packaging) Tj ET
+BT /F1 8.2 Tf 46.0 395.5 Td (Open the Ledger tab from the bottom bar.) Tj ET
+BT /F2 9.2 Tf 46.0 372.5 Td (Step 9.1: DAG Consensus Rounds) Tj ET
+BT /F1 8.2 Tf 46.0 360.0 Td (- Browse confirmed rounds and blocks sealed by the BFT validator quorum.) Tj ET
+BT /F1 8.2 Tf 46.0 349.0 Td (- Tap Verify SHA3-256 Merkle Proof on any record to view its complete Merkle branch and) Tj ET
+BT /F1 8.2 Tf 46.0 338.0 Td (verify mathematically that the record has not been altered since block creation.) Tj ET
+BT /F1 8.2 Tf 46.0 327.0 Td (- Tap Send Instant SAFETH Micropayment for quick, one-click peer payments.) Tj ET
+BT /F2 9.2 Tf 46.0 304.0 Td (Step 9.2: Dataset Packaging & Buyer Bundles) Tj ET
+BT /F1 8.2 Tf 46.0 291.5 Td (- Under the dataset section, tap Sell & Encrypt for Buyer \(ML-KEM-768\) to encrypt) Tj ET
+BT /F1 8.2 Tf 46.0 280.5 Td (anonymized data contributions for a specific buyer's public key.) Tj ET
+BT /F2 9.2 Tf 46.0 257.5 Td (Step 9.3: PQC NFTs Sub-Tab) Tj ET
+BT /F1 8.2 Tf 46.0 245.0 Td (- View screenshot-protected Product NFTs.) Tj ET
+BT /F1 8.2 Tf 46.0 234.0 Td (- Tap View Protected Image NFT \(FLAG_SECURE\) to display the decrypted image with a dynamic) Tj ET
+BT /F1 8.2 Tf 46.0 223.0 Td (ownership watermark under hardware screenshot protection.) Tj ET
+BT /F1 8.2 Tf 46.0 212.0 Td (- Tap Transfer NFT to transfer ownership of an item to another dtra-pq1... address.) Tj ET
+BT /F3 7.0 Tf 46.0 191.0 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 167.0 Td (10. Audit Tab: Chain Verification, Ring Pool Bootstrapping &) Tj ET
+BT /F2 11.0 Tf 46.0 144.5 Td (Benchmarks) Tj ET
+BT /F1 8.2 Tf 46.0 124.0 Td (Open the Audit tab from the bottom bar.) Tj ET
+BT /F2 9.2 Tf 46.0 101.0 Td (Step 10.1: Cryptographic Chain Audit) Tj ET
+BT /F1 8.2 Tf 46.0 88.5 Td (- Tap Run Full Audit to verify:) Tj ET
+BT /F1 8.2 Tf 46.0 77.5 Td (1. Block hash integrity across all rounds.) Tj ET
+BT /F1 8.2 Tf 46.0 66.5 Td (2. Merkle roots for all transactions.) Tj ET
+BT /F1 8.2 Tf 46.0 55.5 Td (3. ML-DSA-65 post-quantum quorum signatures.) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 14 0 R >>
+endobj
+16 0 obj
+<< /Length 3847 >>
+stream
+BT /F1 7.2 Tf 46 764 Td (DTRA Quantum User Guide \(Contracts v2.1.0 | App v35.0\)) Tj ET
+BT /F1 7.2 Tf 46 26 Td (Page 6 of 6  |  \(c\) 2026 Safeth Ministries  |  DTRA Quantum) Tj ET
+BT /F1 8.2 Tf 46.0 744.0 Td (4. Global DAG Ring key-image uniqueness \(double-spend protection\).) Tj ET
+BT /F2 9.2 Tf 46.0 721.0 Td (Step 10.2: Bootstrapping the Anonymity Pool) Tj ET
+BT /F1 8.2 Tf 46.0 708.5 Td (- Under the DAG Ring Anonymity & Parity Gate card, observe your Eligible Spend Pool) Tj ET
+BT /F1 8.2 Tf 46.0 697.5 Td (Outputs.) Tj ET
+BT /F1 8.2 Tf 46.0 686.5 Td (- If your node is fresh and shows PENDING_POOL \(under 2,000 outputs\):) Tj ET
+BT /F1 8.2 Tf 46.0 675.5 Td (- Tap Bootstrap Ring Pool \(+25 Canonical Outputs\).) Tj ET
+BT /F1 8.2 Tf 46.0 664.5 Td (- This seals real, canonical ML-LSAG + SHA3-256 ring-proved transfer records into the) Tj ET
+BT /F1 8.2 Tf 46.0 653.5 Td (ledger to legitimately increase pool depth and advance Gamma calibration without) Tj ET
+BT /F1 8.2 Tf 46.0 642.5 Td (fabricating metrics.) Tj ET
+BT /F2 9.2 Tf 46.0 619.5 Td (Step 10.3: Tamper Detection Lab) Tj ET
+BT /F1 8.2 Tf 46.0 607.0 Td (- The card displays sample sealed ledger records.) Tj ET
+BT /F1 8.2 Tf 46.0 596.0 Td (- Tap Tamper on a record to simulate byte corruption in the local SQLite database.) Tj ET
+BT /F1 8.2 Tf 46.0 585.0 Td (- Tap Run Full Audit to watch the auditor immediately detect and flag the tamper.) Tj ET
+BT /F1 8.2 Tf 46.0 574.0 Td (- Tap Restore to repair the record.) Tj ET
+BT /F2 9.2 Tf 46.0 551.0 Td (Step 10.4: On-Device PQC Benchmarks) Tj ET
+BT /F1 8.2 Tf 46.0 538.5 Td (- Tap Run On-Device PQC Benchmarks to measure exact execution times \(in milliseconds\) for) Tj ET
+BT /F1 8.2 Tf 46.0 527.5 Td (NIST ML-KEM-768 key encapsulation/decapsulation and ML-DSA-65 signing/verification on your) Tj ET
+BT /F1 8.2 Tf 46.0 516.5 Td (device hardware.) Tj ET
+BT /F3 7.0 Tf 46.0 495.5 Td (-------------------------------------------------------------------------------------) Tj ET
+BT /F2 11.0 Tf 46.0 471.5 Td (11. Pre-Mainnet Checklist & Troubleshooting) Tj ET
+BT /F2 9.2 Tf 46.0 445.0 Td (Pre-Mainnet Security Checklist) Tj ET
+BT /F1 8.2 Tf 46.0 432.5 Td (- [ ] Export and securely store your Identity Backup JSON from the Identity Vault.) Tj ET
+BT /F1 8.2 Tf 46.0 421.5 Td (- [ ] Set your Primary PIN and Duress Wipe PIN in Audit -> Validators.) Tj ET
+BT /F1 8.2 Tf 46.0 410.5 Td (- [ ] Install Orbot, connect proxy \(BOUND\), and turn ON Strict Tor-Only Mode if operating) Tj ET
+BT /F1 8.2 Tf 46.0 399.5 Td (on untrusted networks.) Tj ET
+BT /F1 8.2 Tf 46.0 388.5 Td (- [ ] Verify that Expose Price API to LAN remains OFF unless intentionally broadcasting to) Tj ET
+BT /F1 8.2 Tf 46.0 377.5 Td (local Wi-Fi devices.) Tj ET
+BT /F1 8.2 Tf 46.0 366.5 Td (- [ ] Confirm that View-Key Delegation remains OFF in your Identity Vault unless a) Tj ET
+BT /F1 8.2 Tf 46.0 355.5 Td (read-only auditor is explicitly required.) Tj ET
+BT /F2 9.2 Tf 46.0 332.5 Td (Frequently Asked Questions & Troubleshooting) Tj ET
+BT /F3 6.8 Tf 46.0 314.0 Td (| Issue | Cause | Solution |) Tj ET
+BT /F3 6.8 Tf 46.0 305.2 Td (| :--- | :--- | :--- |) Tj ET
+BT /F3 6.8 Tf 46.0 296.4 Td (| Orbot shows "NO PROXY" or "UNBOUND" | Orbot is not running or SOCKS5 port is not 9050. | Open Orbot, ta) Tj ET
+BT /F3 6.8 Tf 46.0 287.6 Td (| External quotes or HTTPS requests fail | Strict Tor-Only Kill Switch is ON while Tor is unbound. | Eith) Tj ET
+BT /F3 6.8 Tf 46.0 278.8 Td (| Cannot connect to peer on same Wi-Fi | Local mDNS broadcasts are suppressed or phones are on different ) Tj ET
+BT /F3 6.8 Tf 46.0 270.0 Td (| Forgot Primary Unlock PIN | App Lock prevents unauthorized entry. | If biometrics are enabled, authenti) Tj ET
+BT /F3 6.8 Tf 46.0 261.2 Td (| Price API URL unreachable from another device | Server is bound to loopback 127.0.0.1 by default. | In ) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 16 0 R >>
+endobj
+xref
+0 18
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000149 00000 n 
+0000000219 00000 n 
+0000000294 00000 n 
+0000000362 00000 n 
+0000005405 00000 n 
+0000005551 00000 n 
+0000010890 00000 n 
+0000011036 00000 n 
+0000016272 00000 n 
+0000016420 00000 n 
+0000021356 00000 n 
+0000021504 00000 n 
+0000026221 00000 n 
+0000026369 00000 n 
+0000030268 00000 n 
+trailer
+<< /Size 18 /Root 1 0 R >>
+startxref
+30416
+%%EOF

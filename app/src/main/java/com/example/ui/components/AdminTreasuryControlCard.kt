@@ -136,7 +136,7 @@ fun AdminTreasuryControlCard(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "Locked to $adminEmail • Fulfill buyer orders",
+                            text = "Pinned ML-DSA-65 Key • Fulfill buyer orders",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -255,25 +255,27 @@ fun AdminTreasuryControlCard(
 
             Button(
                 onClick = onLaunchAllTokensAndContracts,
-                enabled = !isBusy,
+                enabled = !isBusy && !allLive,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (allLive) MaterialTheme.colorScheme.secondary else QuantumTeal
+                    containerColor = if (allLive) EmeraldContainer else QuantumTeal,
+                    disabledContainerColor = EmeraldContainer,
+                    disabledContentColor = EmeraldVerified
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("admin_one_click_launch_all_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.RocketLaunch,
+                    imageVector = if (allLive) Icons.Filled.CheckCircle else Icons.Filled.RocketLaunch,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     if (!allLive) {
-                        "One-Click Launch All ${tokenStates.size} Tokens & $totalContractCount Smart Contracts"
+                        "One-Time Launch: Key + ${tokenStates.size} Tokens + $totalContractCount Contracts"
                     } else {
-                        "All Tokens & Contracts Live • Re-Deploy (1-Click)"
+                        "Genesis Launch Complete (1x Used • Locked)"
                     }
                 )
             }

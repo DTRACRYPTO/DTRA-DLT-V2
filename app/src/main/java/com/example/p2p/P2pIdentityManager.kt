@@ -45,7 +45,9 @@ data class SovereignP2pIdentity(
     val kemFingerprintSha3: String,
     val createdAtMillis: Long,
     // P3-11: Opt-in view-key delegation defaults strictly OFF so incoming transfers stay private
-    val viewKeyDelegationEnabled: Boolean = false
+    val viewKeyDelegationEnabled: Boolean = false,
+    // Mainnet hardening: treasury admin authority is bound to a pinned PQC public key, never a mutable email alias
+    val isPinnedTreasuryAdmin: Boolean = false
 ) {
     fun toPgpStyleKeyPair(): PgpStyleKeyPair = PgpStyleKeyPair(
         keyId = pgpKeyId,
@@ -70,13 +72,18 @@ data class SovereignP2pIdentity(
     )
 
     val isTreasuryAdmin: Boolean
-        get() = DtraTokenRegistry.isAuthorizedMinter(emailAlias)
+        get() = if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) {
+            DtraTokenRegistry.isAuthorizedAdminKey(pgpPublicKeyBase64)
+        } else {
+            isPinnedTreasuryAdmin
+        }
 }
 
 @Serializable
 private data class P2pIdentityStoreState(
     val activePeerId: String = "",
-    val profiles: List<SovereignP2pIdentity> = emptyList()
+    val profiles: List<SovereignP2pIdentity> = emptyList(),
+    val pinnedAdminPubKeySha3: String = ""
 )
 
 class P2pIdentityManager(context: Context) {
@@ -135,6 +142,15 @@ class P2pIdentityManager(context: Context) {
     }
 
     @Synchronized
+    fun pinnedAdminKeySha3s(): Set<String> {
+        val statePin = loadStoreState().pinnedAdminPubKeySha3.trim().lowercase()
+        return buildSet {
+            addAll(DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.map { it.trim().lowercase() }.filter { it.isNotEmpty() })
+            if (statePin.isNotEmpty()) add(statePin)
+        }
+    }
+
+    @Synchronized
     fun createNewProfile(
         displayAlias: String,
         emailAlias: String = ""
@@ -142,8 +158,11 @@ class P2pIdentityManager(context: Context) {
         val cleanAlias = displayAlias.trim().ifBlank {
             "Peer-${UUID.randomUUID().toString().take(4).uppercase()}"
         }
-        val identity = generateFreshIdentity(cleanAlias, emailAlias.trim())
         val state = loadStoreState()
+        // Never allow new profiles to claim admin authority simply by entering the admin email alias.
+        val identity = generateFreshIdentity(cleanAlias, emailAlias.trim()).copy(
+            isPinnedTreasuryAdmin = false
+        )
         saveStoreState(
             state.copy(
                 activePeerId = identity.peerId,
@@ -158,21 +177,62 @@ class P2pIdentityManager(context: Context) {
         newDisplayAlias: String,
         newEmailAlias: String? = null
     ): SovereignP2pIdentity {
+        val state = loadStoreState()
         val current = getOrCreateActiveIdentity()
+        // Preserve existing pinned admin binding; editing emailAlias NEVER grants admin rights.
         val updated = current.copy(
             displayAlias = newDisplayAlias.trim().ifBlank { current.displayAlias },
-            emailAlias = newEmailAlias?.trim() ?: current.emailAlias
+            emailAlias = newEmailAlias?.trim() ?: current.emailAlias,
+            isPinnedTreasuryAdmin = if (state.pinnedAdminPubKeySha3.isNotBlank()) {
+                DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64) == state.pinnedAdminPubKeySha3.lowercase()
+            } else {
+                current.isPinnedTreasuryAdmin
+            }
         )
         replaceIdentity(updated)
         return updated
     }
 
+    /**
+     * Explicit one-time genesis bootstrap pinning: binds the active identity's ML-DSA-65 public key
+     * SHA3-256 fingerprint as the local treasury admin pin ONLY if no compile-time or stored pin exists.
+     * Editing email aliases or creating new profiles can NEVER grant admin authority.
+     */
+    @Synchronized
+    fun pinActiveIdentityAsTreasuryAdmin(): SovereignP2pIdentity? {
+        if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) return null
+        val state = loadStoreState()
+        if (state.pinnedAdminPubKeySha3.isNotBlank()) return null
+        val current = getOrCreateActiveIdentity()
+        val fp = DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64)
+        if (fp.isEmpty()) return null
+        val updated = current.copy(isPinnedTreasuryAdmin = true)
+        val nextProfiles = state.profiles.map {
+            if (it.peerId == updated.peerId) updated else it.copy(isPinnedTreasuryAdmin = false)
+        }.ifEmpty { listOf(updated) }
+        saveStoreState(
+            state.copy(
+                activePeerId = updated.peerId,
+                profiles = nextProfiles,
+                pinnedAdminPubKeySha3 = fp
+            )
+        )
+        return updated
+    }
+
     @Synchronized
     fun rotateActiveCryptographicKeys(): SovereignP2pIdentity {
+        val state = loadStoreState()
         val current = getOrCreateActiveIdentity()
         val pgp = PgpEscrowEngine.generatePgpStyleKeyPair(current.displayAlias)
         val ringKp = DagRingSignatureEngine.generateRingKeyPair()
         val kemKp = QuantumCryptoEngine.generateKemKeyPair()
+        val newFp = DtraTokenRegistry.computePublicKeySha3(pgp.publicKeyBase64)
+        val stillPinnedAdmin = if (state.pinnedAdminPubKeySha3.isNotBlank()) {
+            newFp.isNotEmpty() && newFp == state.pinnedAdminPubKeySha3.lowercase()
+        } else {
+            false
+        }
         val updated = current.copy(
             pgpKeyId = pgp.keyId,
             pgpUserLabel = pgp.userLabel,
@@ -185,7 +245,8 @@ class P2pIdentityManager(context: Context) {
             ringFingerprintSha3 = ringKp.fingerprintSha3,
             kemPublicKeyBase64 = kemKp.publicKeyBase64,
             kemPrivateKeyBase64 = kemKp.privateKeyBase64,
-            kemFingerprintSha3 = kemKp.fingerprintSha3
+            kemFingerprintSha3 = kemKp.fingerprintSha3,
+            isPinnedTreasuryAdmin = stillPinnedAdmin
         )
         replaceIdentity(updated)
         return updated

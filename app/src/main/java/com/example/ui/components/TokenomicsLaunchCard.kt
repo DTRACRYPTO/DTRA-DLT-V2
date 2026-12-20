@@ -269,7 +269,7 @@ fun TokenomicsLaunchCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Minting & token deployment require the Safeth Ministries treasury admin email alias in Identity Vault.",
+                            text = "Minting & token deployment require the pinned genesis ML-DSA-65 admin key in Identity Vault.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -287,7 +287,7 @@ fun TokenomicsLaunchCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open Identity Vault to Unlock Admin Deploy")
+                    Text("Open Identity Vault to View Genesis Key")
                 }
             }
         }

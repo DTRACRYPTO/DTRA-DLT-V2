@@ -20,6 +20,12 @@ object DltConsensusEngine {
     }
 
     const val BFT_MIN_QUORUM = 3
+    const val TIMESTAMP_QUANTUM_MS = 300_000L
+
+    fun quantizePublicTimestamp(
+        rawMillis: Long = System.currentTimeMillis(),
+        quantumMillis: Long = TIMESTAMP_QUANTUM_MS
+    ): Long = if (quantumMillis <= 0L) rawMillis else (rawMillis / quantumMillis) * quantumMillis
 
     fun canonicalRecordMessage(
         id: String,
@@ -614,7 +620,8 @@ object DltConsensusEngine {
         pendingRecords: List<LedgerRecord>,
         proposer: ValidatorNode,
         allNodes: List<ValidatorNode>,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        quantizeTimestamps: Boolean = false
     ): Result<LedgerBlock> {
         val onlineNodes = allNodes.filter { it.isOnline }
         if (onlineNodes.size < BFT_MIN_QUORUM) {
@@ -643,11 +650,20 @@ object DltConsensusEngine {
         val merkleRoot = MerkleTree.computeRoot(leafHashes)
         val consensusRound = (nextIndex + 1).toLong()
 
+        val effectiveTimestamp = if (quantizeTimestamps) {
+            quantizePublicTimestamp(timestampMillis)
+        } else {
+            timestampMillis
+        }
         // DAG-style virtual voting median consensus timestamp from gossiping validators
-        val validatorSeenTimes = onlineNodes.mapIndexed { idx, _ ->
-            timestampMillis + (idx * 7L)
-        }.sorted()
-        val consensusTimestamp = validatorSeenTimes[validatorSeenTimes.size / 2]
+        val consensusTimestamp = if (quantizeTimestamps) {
+            effectiveTimestamp
+        } else {
+            val validatorSeenTimes = onlineNodes.mapIndexed { idx, _ ->
+                timestampMillis + (idx * 7L)
+            }.sorted()
+            validatorSeenTimes[validatorSeenTimes.size / 2]
+        }
 
         val blockHash = computeBlockHash(
             index = nextIndex,
@@ -704,7 +720,7 @@ object DltConsensusEngine {
                     envelope.encapsulationBase64,
                     android.util.Base64.NO_WRAP
                 ).size,
-                timestampMillis = timestampMillis,
+                timestampMillis = effectiveTimestamp,
                 consensusTimestampMillis = consensusTimestamp,
                 records = indexedRecords
             )

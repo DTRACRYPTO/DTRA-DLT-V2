@@ -33,8 +33,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +62,15 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.example.ui.theme.CrimsonTamper
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
@@ -73,15 +84,37 @@ fun NodesScreen(
     onRunKemHandshake: (ValidatorNode, ValidatorNode) -> Unit,
     onConnectP2pPeer: (String) -> Unit = {},
     onRefreshLanDiscovery: () -> Unit = {},
+    onConnectOrbot: (Boolean) -> Unit = {},
+    onSetStrictTorOnly: (Boolean) -> Unit = {},
+    onSetSuppressMdns: (Boolean) -> Unit = {},
+    onSetCoverTrafficEnabled: (Boolean) -> Unit = {},
+    onConfigurePrivacyLock: (primaryPin: String, duressPin: String?, biometricEnabled: Boolean) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+    onDisablePrivacyLock: () -> Unit = {},
+    onLockAppNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var peerDialInput by remember { mutableStateOf("") }
     var showPeerQrScanner by remember { mutableStateOf(false) }
+    var showPrivacyLockDialog by remember { mutableStateOf(false) }
     val onlineNodes = uiState.validators.filter { it.isOnline }
     val localOnlineCount = uiState.validators.count { it.isLocalDeviceNode && it.isOnline }
     val quorumMet = localOnlineCount >= DltConsensusEngine.BFT_MIN_QUORUM
     val mesh = uiState.p2pMeshStatus
+
+    if (showPrivacyLockDialog) {
+        PrivacyLockSetupDialog(
+            uiState = uiState,
+            onSave = { primary, duress, bio ->
+                onConfigurePrivacyLock(primary, duress, bio)
+            },
+            onDisable = {
+                onDisablePrivacyLock()
+                showPrivacyLockDialog = false
+            },
+            onDismiss = { showPrivacyLockDialog = false }
+        )
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -153,6 +186,61 @@ fun NodesScreen(
                             label = "Dandelion++ Packets Relayed",
                             value = "${mesh.totalPacketsRelayed} • NSD=${if (mesh.nsdActive) "ON" else "INIT"}"
                         )
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (mesh.isOnionProxyBound) EmeraldVerified.copy(alpha = 0.55f)
+                                else AmberWarning.copy(alpha = 0.55f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Tor / Orbot & I2P Proxy",
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                            StatusPill(
+                                                text = if (mesh.isOnionProxyBound) "BOUND" else "NO PROXY",
+                                                containerColor = if (mesh.isOnionProxyBound) EmeraldContainer else AmberContainer,
+                                                contentColor = if (mesh.isOnionProxyBound) EmeraldVerified else AmberWarning
+                                            )
+                                        }
+                                        Text(
+                                            text = mesh.onionProxyLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onConnectOrbot(true) },
+                                        modifier = Modifier.testTag("connect_orbot_button")
+                                    ) {
+                                        Text(if (mesh.isOnionProxyBound) "Re-check" else "Connect Orbot")
+                                    }
+                                }
+                                Text(
+                                    text = "Auto-probes Orbot (:9050 / [::1]:9050), :9150, and I2P (:4447) via SOCKS5 handshake. LAN Wi-Fi peers bypass the proxy automatically so local sync stays connected.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
 
                         if (uiState.localP2pInviteUri.isNotBlank()) {
                             Row(
@@ -245,6 +333,17 @@ fun NodesScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                HardenedPrivacyControlsCard(
+                    uiState = uiState,
+                    onSetStrictTorOnly = onSetStrictTorOnly,
+                    onSetSuppressMdns = onSetSuppressMdns,
+                    onSetCoverTrafficEnabled = onSetCoverTrafficEnabled,
+                    onOpenLockSetup = { showPrivacyLockDialog = true },
+                    onLockNow = onLockAppNow
+                )
             }
 
             item {
@@ -454,4 +553,244 @@ private fun KemHandshakeResultBox(res: KemHandshakeResult) {
             MonospaceFieldRow("Roundtrip Time", "${"%.2f".format(res.durationMs)} ms")
         }
     }
+}
+
+@Composable
+private fun HardenedPrivacyControlsCard(
+    uiState: DltUiState,
+    onSetStrictTorOnly: (Boolean) -> Unit,
+    onSetSuppressMdns: (Boolean) -> Unit,
+    onSetCoverTrafficEnabled: (Boolean) -> Unit,
+    onOpenLockSetup: () -> Unit,
+    onLockNow: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.5f)),
+        modifier = Modifier.testTag("hardened_privacy_controls_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.Security, contentDescription = null, tint = EmeraldVerified)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Mainnet Privacy & Vault Hardening",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "SQLCipher=${if (uiState.isSqlCipherEnabled) "ON" else "DEV_FALLBACK"} • Encrypted NFT Vault • Incognito IME ON",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Strict Tor-Only Kill Switch", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Block all direct clearnet & LAN sockets + external HTTPS if Tor :9050 is offline.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = uiState.strictTorOnly,
+                    onCheckedChange = onSetStrictTorOnly,
+                    modifier = Modifier.testTag("strict_tor_only_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Suppress LAN mDNS Broadcasts", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Stop advertising _dtra-pqc._tcp. on local Wi-Fi routers.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = uiState.suppressMdnsDiscovery || uiState.strictTorOnly,
+                    enabled = !uiState.strictTorOnly,
+                    onCheckedChange = onSetSuppressMdns,
+                    modifier = Modifier.testTag("suppress_mdns_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Dandelion++ Cover Traffic", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Fixed-bucket jittered decoy envelopes (${uiState.p2pMeshStatus.coverPacketsRelayed} relayed).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = uiState.coverTrafficEnabled,
+                    onCheckedChange = onSetCoverTrafficEnabled,
+                    modifier = Modifier.testTag("cover_traffic_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenLockSetup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("configure_privacy_lock_button")
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (uiState.hasPrivacyPinConfigured) "Update PIN / Duress" else "Set PIN & Duress")
+                }
+                if (uiState.hasPrivacyPinConfigured) {
+                    Button(
+                        onClick = onLockNow,
+                        modifier = Modifier.testTag("lock_app_now_button")
+                    ) {
+                        Text("Lock Vault")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyLockSetupDialog(
+    uiState: DltUiState,
+    onSave: (primaryPin: String, duressPin: String?, biometricEnabled: Boolean) -> Result<Unit>,
+    onDisable: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var primaryPin by remember { mutableStateOf("") }
+    var duressPin by remember { mutableStateOf("") }
+    var biometricEnabled by remember { mutableStateOf(uiState.isBiometricLockEnabled) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = QuantumTeal)
+        },
+        title = {
+            Text("App Privacy Lock & Duress PIN")
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Set a 4–12 digit Unlock PIN. Optionally set a separate Duress Wipe PIN that silently purges ephemeral RAM chats, stops the Price API, and locks down into Tor-Only mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = primaryPin,
+                    onValueChange = {
+                        primaryPin = it
+                        errorText = null
+                    },
+                    label = { Text("Primary Unlock PIN (4–12 digits)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        autoCorrectEnabled = false
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setup_primary_pin_input")
+                )
+                OutlinedTextField(
+                    value = duressPin,
+                    onValueChange = {
+                        duressPin = it
+                        errorText = null
+                    },
+                    label = { Text("Optional Duress Wipe PIN (must differ)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        autoCorrectEnabled = false
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setup_duress_pin_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Allow Biometric Unlock", style = MaterialTheme.typography.labelLarge)
+                    Switch(
+                        checked = biometricEnabled,
+                        onCheckedChange = { biometricEnabled = it },
+                        modifier = Modifier.testTag("setup_biometric_switch")
+                    )
+                }
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CrimsonTamper
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (uiState.hasPrivacyPinConfigured) {
+                    TextButton(
+                        onClick = onDisable,
+                        modifier = Modifier.testTag("disable_privacy_lock_button")
+                    ) {
+                        Text("Remove Lock", color = CrimsonTamper)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val res = onSave(primaryPin, duressPin.ifBlank { null }, biometricEnabled)
+                    res.onSuccess { onDismiss() }
+                        .onFailure { err -> errorText = err.message ?: "Invalid PIN settings" }
+                },
+                enabled = primaryPin.isNotBlank(),
+                modifier = Modifier.testTag("save_privacy_lock_button")
+            ) {
+                Text("Save Lock")
+            }
+        }
+    )
 }
