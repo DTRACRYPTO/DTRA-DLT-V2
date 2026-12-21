@@ -54,6 +54,8 @@ object DtraTransactionPolicy {
     const val TEAM_FEE_SAFETH = 0.0005
     const val TEAM_FEE_TEN_THOUSANDTHS = 5L // 10_000 = 1.0000 SAFETH
     const val TEAM_FEE_LABEL = "0.0005 SAFETH"
+    val PANIC_WIPE_FEE_SFT: BigInteger = BigInteger.ONE
+    const val PANIC_WIPE_FEE_LABEL = "1 SFT"
 
     private val secureRandom = SecureRandom()
     private val randomAddressRegex = Regex("^dtra-pq1[0-9A-Za-z]{6,64}$")

@@ -393,7 +393,11 @@ fun MarketEscrowScreen(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
                                 Text(
-                                    text = "No products listed in $selectedCategoryFilter yet. Tap 'Sell Product' to upload a photo & mint a Product NFT.",
+                                    text = if (uiState.marketplaceItems.isEmpty()) {
+                                        "Marketplace is open for user listings. Tap 'Sell Product' to upload a photo & mint a Product NFT."
+                                    } else {
+                                        "No products listed in $selectedCategoryFilter yet. Tap 'Sell Product' to upload a photo & mint a Product NFT."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(20.dp)

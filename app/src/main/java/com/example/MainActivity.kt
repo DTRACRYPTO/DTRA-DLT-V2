@@ -530,7 +530,7 @@ fun DtraQuantumApp(
                                 onSendEphemeralMessage = viewModel::sendEphemeralPgpMessage,
                                 onEraseMessageNow = viewModel::eraseEphemeralMessageNow,
                                 onWipeConversationNow = viewModel::wipeConversationNow,
-                                onPanicWipeAll = { viewModel.wipeAllEphemeralMessagesNow(silent = false) },
+                                onPanicWipeAll = viewModel::panicWipeAllMessagesWithTeamFee,
                                 onBack = { navController.popBackStack() }
                             )
                         }

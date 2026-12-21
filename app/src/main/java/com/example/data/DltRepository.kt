@@ -146,6 +146,9 @@ class DltRepository(
                 if (dao.getBlocksAscOnce().isEmpty()) {
                     seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
                 }
+                // Remove any legacy pre-seeded demo listings/NFTs that are not in escrow or user-created.
+                dao.deleteSeededMarketplaceItems()
+                dao.deleteSeededProductNfts()
                 dao.upsertP2pPeer(ownPeerSummary.toEntity())
             }
         }
@@ -307,150 +310,7 @@ class DltRepository(
         dao.insertBlockWithRecords(genesisBlock.toEntity(), genesisBlock.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round2Block.toEntity(), round2Block.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round3Block.toEntity(), round3Block.records.map { it.toEntity() })
-
-        val tvArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_prod_tv",
-            title = "4K OLED Smart TV 55\"",
-            subtitle = "DTRA-PROD-0001 • TVs • $COPYRIGHT_SAFETH_MINISTRIES",
-            accentHex = 0xFF006D77.toInt()
-        )
-        val gamesArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_prod_games",
-            title = "Retro Console & Games",
-            subtitle = "DTRA-PROD-0002 • Games • $COPYRIGHT_SAFETH_MINISTRIES",
-            accentHex = 0xFF1D4E89.toInt()
-        )
-        val bookArt = ImageNftVault.ensureSeededItemArtwork(
-            context = appContext,
-            fileKey = "seed_prod_book",
-            title = "Applied Cryptography Book",
-            subtitle = "DTRA-PROD-0003 • Books • $COPYRIGHT_SAFETH_MINISTRIES",
-            accentHex = 0xFF2B6777.toInt()
-        )
-
-        val seededNfts = listOf(
-            DtraDataNft(
-                tokenId = "DTRA-PROD-0001",
-                serialNumber = 1L,
-                dappOrigin = "dtra.market.safeth",
-                platform = DataSourcePlatform.SYSTEM,
-                title = "4K OLED Smart TV 55\"",
-                ownerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
-                merkleRootSha3 = tvArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = tvArt.byteSize,
-                pqcSignaturePrefix = "${beta.sigAlgorithm.displayName}:${tvArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 50_000L,
-                isImageNft = true,
-                imagePath = tvArt.internalPath,
-                imageSha3 = tvArt.sha3Digest,
-                screenshotProtected = true,
-                productCategory = ProductCategory.TVS.displayName,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
-            ),
-            DtraDataNft(
-                tokenId = "DTRA-PROD-0002",
-                serialNumber = 2L,
-                dappOrigin = "dtra.market.safeth",
-                platform = DataSourcePlatform.SYSTEM,
-                title = "Retro Console & Collector Games",
-                ownerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
-                merkleRootSha3 = gamesArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = gamesArt.byteSize,
-                pqcSignaturePrefix = "${gamma.sigAlgorithm.displayName}:${gamesArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 40_000L,
-                isImageNft = true,
-                imagePath = gamesArt.internalPath,
-                imageSha3 = gamesArt.sha3Digest,
-                screenshotProtected = true,
-                productCategory = ProductCategory.GAMES.displayName,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
-            ),
-            DtraDataNft(
-                tokenId = "DTRA-PROD-0003",
-                serialNumber = 3L,
-                dappOrigin = "dtra.market.safeth",
-                platform = DataSourcePlatform.SYSTEM,
-                title = "Applied Cryptography Hardcover Book",
-                ownerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
-                merkleRootSha3 = bookArt.sha3Digest,
-                rowCount = 1,
-                dataBytes = bookArt.byteSize,
-                pqcSignaturePrefix = "${nodes[3].sigAlgorithm.displayName}:${bookArt.sha3Digest.take(16)}...",
-                mintedAtMillis = now - 30_000L,
-                isImageNft = true,
-                imagePath = bookArt.internalPath,
-                imageSha3 = bookArt.sha3Digest,
-                screenshotProtected = true,
-                productCategory = ProductCategory.BOOKS.displayName,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
-            )
-        )
-        dao.insertNfts(seededNfts.map { it.toEntity() })
-
-        val seededListings = listOf(
-            MarketplaceItemEntity(
-                id = "mkt_prod_tv",
-                title = "4K OLED Smart TV 55\"",
-                description = "55-inch 4K OLED HDR Smart TV bundled with screenshot-protected Product Image NFT.",
-                category = ProductCategory.TVS.displayName,
-                priceMicroSafeth = 4_500L,
-                sellerName = "SafethStore-Beta",
-                sellerAddress = "dtra-pq1${beta.sigFingerprint.take(14)}",
-                sellerPgpKeyId = "0xB74E1192A08C33D1",
-                nftTokenId = "DTRA-PROD-0001",
-                nftImagePath = tvArt.internalPath,
-                nftImageSha3 = tvArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[0].pqcSignaturePrefix,
-                status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 40_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
-                isAnonymous = false,
-                sellerUid = "seed_seller_beta"
-            ),
-            MarketplaceItemEntity(
-                id = "mkt_prod_games",
-                title = "Retro Console & Collector Games",
-                description = "Dual-controller console + boxed games; includes screenshot-protected Product Image NFT.",
-                category = ProductCategory.GAMES.displayName,
-                priceMicroSafeth = 2_400L,
-                sellerName = "CryptoForge-Gamma",
-                sellerAddress = "dtra-pq1${gamma.sigFingerprint.take(14)}",
-                sellerPgpKeyId = "0xC91A5502E4F812B9",
-                nftTokenId = "DTRA-PROD-0002",
-                nftImagePath = gamesArt.internalPath,
-                nftImageSha3 = gamesArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[1].pqcSignaturePrefix,
-                status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 30_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
-                isAnonymous = false,
-                sellerUid = "seed_seller_gamma"
-            ),
-            MarketplaceItemEntity(
-                id = "mkt_prod_book",
-                title = "Applied Cryptography Hardcover Book",
-                description = "Hardcover cryptography reference book + screenshot-protected Product Image NFT proof.",
-                category = ProductCategory.BOOKS.displayName,
-                priceMicroSafeth = 1_200L,
-                sellerName = "EdgeRelay-Delta",
-                sellerAddress = "dtra-pq1${nodes[3].sigFingerprint.take(14)}",
-                sellerPgpKeyId = "0xD308F22177BA410E",
-                nftTokenId = "DTRA-PROD-0003",
-                nftImagePath = bookArt.internalPath,
-                nftImageSha3 = bookArt.sha3Digest,
-                nftSignaturePrefix = seededNfts[2].pqcSignaturePrefix,
-                status = ListingStatus.AVAILABLE.name,
-                createdAtMillis = now - 20_000L,
-                copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES,
-                isAnonymous = false,
-                sellerUid = "seed_seller_delta"
-            )
-        )
-        dao.insertMarketplaceItems(seededListings)
+        // Marketplace starts empty — only user-created listings and product NFTs fill it.
     }
 
     suspend fun upsertNft(nft: DtraDataNft) = withContext(Dispatchers.IO) {
@@ -1480,8 +1340,11 @@ class DltRepository(
                 }
             }
 
-            // Merge NFTs & compact images into local vault
+            // Merge NFTs & compact images into local vault (ignore legacy pre-seeded demo NFTs)
+            val legacyDemoNftIds = setOf("DTRA-PROD-0001", "DTRA-PROD-0002", "DTRA-PROD-0003")
+            val legacyDemoListingIds = setOf("mkt_prod_tv", "mkt_prod_games", "mkt_prod_book")
             for (nftDto in snapshot.nfts) {
+                if (nftDto.tokenId in legacyDemoNftIds) continue
                 val existing = dao.getNftById(nftDto.tokenId)
                 val cachedPath = existing?.imagePath?.takeIf { it.isNotBlank() }
                     ?: ImageNftVault.cacheRemoteBase64ToVault(appContext, nftDto.tokenId, nftDto.nftImageBase64)
@@ -1492,8 +1355,9 @@ class DltRepository(
                 }
             }
 
-            // Merge Marketplace Listings
+            // Merge Marketplace Listings (ignore legacy pre-seeded demo listings)
             for (itemDto in snapshot.marketplaceItems) {
+                if (itemDto.id in legacyDemoListingIds) continue
                 val existing = dao.getMarketplaceItemById(itemDto.id)
                 val cachedPath = existing?.nftImagePath?.takeIf { it.isNotBlank() }
                     ?: ImageNftVault.cacheRemoteBase64ToVault(appContext, itemDto.nftTokenId, itemDto.nftImageBase64)

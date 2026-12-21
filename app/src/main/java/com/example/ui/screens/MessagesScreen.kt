@@ -110,6 +110,7 @@ fun MessagesScreen(
 
     var messageDraft by remember { mutableStateOf("") }
     var showConnectPeerDialog by remember { mutableStateOf(false) }
+    var showPanicWipeConfirmDialog by remember { mutableStateOf(false) }
     var peerInviteInput by remember { mutableStateOf("") }
 
     val selectedPeerId = uiState.selectedChatPeerId
@@ -120,6 +121,47 @@ fun MessagesScreen(
         } else {
             uiState.ephemeralMessages.filter { it.peerId == selectedPeerId }
         }
+    }
+
+    if (showPanicWipeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showPanicWipeConfirmDialog = false },
+            icon = {
+                Icon(Icons.Filled.DeleteSweep, contentDescription = null, tint = CrimsonTamper)
+            },
+            title = { Text("Confirm Panic Wipe (1 SFT)") },
+            text = {
+                Text(
+                    text = "This immediately zeroes all RAM-only ephemeral PGP messages and sends a 1 Safeth Token (1 SFT) fee to the team reserve (dtra-pq1safeth0005team). If your balance is below 1 SFT, messages will not be wiped.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPanicWipeConfirmDialog = false },
+                    modifier = Modifier.testTag("cancel_panic_wipe_button")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPanicWipeConfirmDialog = false
+                        onPanicWipeAll()
+                    },
+                    enabled = !uiState.isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonTamper,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_panic_wipe_button")
+                ) {
+                    Text("Pay 1 SFT & Wipe")
+                }
+            }
+        )
     }
 
     if (showConnectPeerDialog) {
@@ -227,7 +269,8 @@ fun MessagesScreen(
                     }
                 }
                 Button(
-                    onClick = onPanicWipeAll,
+                    onClick = { showPanicWipeConfirmDialog = true },
+                    enabled = !uiState.isBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CrimsonTamper,
                         contentColor = MaterialTheme.colorScheme.onError
@@ -240,7 +283,7 @@ fun MessagesScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Panic Wipe")
+                    Text("Panic Wipe (1 SFT)", maxLines = 1)
                 }
             }
 

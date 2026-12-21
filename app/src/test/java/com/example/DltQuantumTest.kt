@@ -347,14 +347,11 @@ class DltQuantumTest {
             val repo = DltRepository(db.dltDao(), context)
             repo.ensureInitialized()
 
-            // Verify seeded listings each include a screenshot-protected Product Image NFT
+            // Verify marketplace starts empty so only users populate listings (no auto-created demo items)
             val initialItems = repo.marketplaceItemsFlow.first()
-            assertTrue(initialItems.isNotEmpty())
-            assertTrue(initialItems.all {
-                it.nftTokenId.startsWith("DTRA-PROD-") &&
-                    it.nftImagePath.isNotBlank() &&
-                    it.copyrightNotice == COPYRIGHT_SAFETH_MINISTRIES
-            })
+            assertTrue(initialItems.isEmpty())
+            val initialNfts = repo.nftsFlow.first()
+            assertTrue(initialNfts.none { it.tokenId in setOf("DTRA-PROD-0001", "DTRA-PROD-0002", "DTRA-PROD-0003") })
 
             // Simulate sealing an uploaded/captured product photo into private app storage
             val tempPhoto = java.io.File(context.cacheDir, "sample_capture.png")

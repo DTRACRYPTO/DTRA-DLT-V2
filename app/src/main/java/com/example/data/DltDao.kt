@@ -87,6 +87,9 @@ interface DltDao {
     @Query("DELETE FROM marketplace_items WHERE id = :id")
     suspend fun deleteMarketplaceItemById(id: String)
 
+    @Query("DELETE FROM marketplace_items WHERE id IN ('mkt_prod_tv', 'mkt_prod_games', 'mkt_prod_book') AND status = 'AVAILABLE'")
+    suspend fun deleteSeededMarketplaceItems()
+
     @Query("SELECT * FROM escrow_transactions ORDER BY updatedAtMillis DESC")
     fun observeEscrows(): Flow<List<EscrowEntity>>
 
@@ -116,6 +119,9 @@ interface DltDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNfts(nfts: List<NftEntity>)
+
+    @Query("DELETE FROM dtra_nfts WHERE tokenId IN ('DTRA-PROD-0001', 'DTRA-PROD-0002', 'DTRA-PROD-0003') AND tokenId NOT IN (SELECT nftTokenId FROM escrow_transactions) AND tokenId NOT IN (SELECT nftTokenId FROM marketplace_items)")
+    suspend fun deleteSeededProductNfts()
 
     @Query("SELECT * FROM p2p_peers ORDER BY lastSeenMillis DESC")
     fun observeP2pPeers(): Flow<List<P2pPeerEntity>>

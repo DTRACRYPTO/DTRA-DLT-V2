@@ -206,23 +206,7 @@ data class AdaptiveContractState(
     val quarantinedPatterns: List<String> = emptyList(),
     val learnedRules: List<LearnedDefenseRule> = emptyList(),
     val executionLog: List<ContractExecutionEvent> = emptyList(),
-    val mintedNfts: List<DtraDataNft> = listOf(
-        DtraDataNft(
-            tokenId = "DTRA-PROD-0001",
-            serialNumber = 1L,
-            dappOrigin = "dtra.market.safeth",
-            platform = DataSourcePlatform.SYSTEM,
-            title = "4K OLED Smart TV 55\"",
-            ownerAddress = "dtra-pq1alpha8842f19a",
-            merkleRootSha3 = QuantumCryptoEngine.sha3_256Hex("GENESIS_PRODUCT_TV_0001"),
-            rowCount = 1,
-            dataBytes = 512L,
-            pqcSignaturePrefix = "ML-DSA-65:9f84b2c1a0e3...",
-            mintedAtMillis = System.currentTimeMillis() - 50_000L,
-            productCategory = ProductCategory.TVS.displayName,
-            copyrightNotice = COPYRIGHT_SAFETH_MINISTRIES
-        )
-    )
+    val mintedNfts: List<DtraDataNft> = emptyList()
 )
 
 class DtraSmartContractEngine {
@@ -643,9 +627,7 @@ class DtraSmartContractEngine {
     }
 
     fun syncPersistedNfts(nfts: List<DtraDataNft>): AdaptiveContractState {
-        if (nfts.isNotEmpty()) {
-            state = state.copy(mintedNfts = nfts)
-        }
+        state = state.copy(mintedNfts = nfts)
         return state
     }
 

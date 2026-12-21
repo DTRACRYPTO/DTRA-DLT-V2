@@ -1313,6 +1313,132 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Explicit user-initiated Panic Wipe button action:
+     * charges a 1 Safeth Token (1 SFT) fee sent to [DtraTransactionPolicy.TEAM_RESERVE_ADDRESS]
+     * and only wipes RAM buffers after the fee transaction succeeds.
+     * Automatic lifecycle/duress wipes continue using [wipeAllEphemeralMessagesNow(silent = true)].
+     */
+    fun panicWipeAllMessagesWithTeamFee() {
+        val state = _uiState.value
+        if (state.isBusy) return
+        val identity = activeIdentityFlow.value
+        val feeSpec = DtraTokenRegistry.SAFETH_TOKEN
+        val feeAmount = DtraTransactionPolicy.PANIC_WIPE_FEE_SFT
+        val teamAddress = DtraTransactionPolicy.TEAM_RESERVE_ADDRESS
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                _uiState.update {
+                    it.copy(
+                        chatStatusMessage = "Validator nodes are still initializing — please try Panic Wipe again in a moment.",
+                        chatStatusIsError = true
+                    )
+                }
+                return
+            }
+
+        val sftTreasuryBal = if (state.isTokenAdmin) {
+            state.launchedTokenState(feeSpec.symbol)?.takeIf { it.isLaunched }?.treasuryBalance ?: BigInteger.ZERO
+        } else {
+            BigInteger.ZERO
+        }
+        val useTreasury = state.isTokenAdmin && sftTreasuryBal >= feeAmount
+
+        val transferLegs = mutableListOf<Pair<String, BigInteger>>()
+        var totalOwned = BigInteger.ZERO
+        if (!useTreasury) {
+            val candidateAddresses = buildList {
+                if (state.walletAddress.isNotBlank()) add(state.walletAddress)
+                if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
+                addAll(state.knownWalletAddresses)
+            }.distinctBy { it.lowercase(Locale.US) }
+
+            val addressBalances = candidateAddresses.map { addr ->
+                addr to (DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[feeSpec.symbol] ?: BigInteger.ZERO)
+            }.filter { it.second > BigInteger.ZERO }
+
+            totalOwned = addressBalances.fold(BigInteger.ZERO) { acc, (_, bal) -> acc.add(bal) }
+            var remaining = feeAmount
+            for ((addr, bal) in addressBalances.sortedByDescending { it.second }) {
+                if (remaining <= BigInteger.ZERO) break
+                val take = bal.min(remaining)
+                if (take > BigInteger.ZERO) {
+                    transferLegs.add(addr to take)
+                    remaining = remaining.subtract(take)
+                }
+            }
+            if (remaining > BigInteger.ZERO || transferLegs.isEmpty()) {
+                val availableLabel = DtraTokenRegistry.formatWholeUnits(
+                    if (state.isTokenAdmin) sftTreasuryBal.add(totalOwned) else totalOwned
+                )
+                _uiState.update {
+                    it.copy(
+                        chatStatusMessage = "Panic Wipe requires ${DtraTransactionPolicy.PANIC_WIPE_FEE_LABEL} (${availableLabel} SFT available) to send to team reserve.",
+                        chatStatusIsError = true
+                    )
+                }
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, chatStatusMessage = null, chatStatusIsError = false) }
+            val res = if (useTreasury) {
+                repository.sendFromTreasuryControlWallet(
+                    spec = feeSpec,
+                    amount = feeAmount,
+                    recipientAddress = teamAddress,
+                    paymentRef = "Panic Wipe Fee",
+                    memo = "Panic Wipe ${DtraTransactionPolicy.PANIC_WIPE_FEE_LABEL} fee to team reserve",
+                    signerNodeId = caller.id,
+                    txAddress = state.activeRandomDtraAddress,
+                    executeZkPrivacy = state.isPrivacyDefaultOn,
+                    ringKeyPair = identity.toDagRingKeyPair(),
+                    peerRingKeys = peerRingMembersFromState(state),
+                    recipientKemPublicKeyBase64 = findRecipientKemKey(teamAddress, state.peerWallets),
+                    adminPublicKeyBase64 = identity.pgpPublicKeyBase64,
+                    adminPrivateKeyBase64 = identity.pgpPrivateKeyBase64
+                )
+            } else {
+                repository.sendPeerTokensMultiSource(
+                    spec = feeSpec,
+                    transferLegs = transferLegs,
+                    recipientAddress = teamAddress,
+                    memo = "Panic Wipe ${DtraTransactionPolicy.PANIC_WIPE_FEE_LABEL} fee to team reserve",
+                    signerNodeId = caller.id,
+                    txAddress = state.activeRandomDtraAddress,
+                    executeZkPrivacy = state.isPrivacyDefaultOn,
+                    ringKeyPair = identity.toDagRingKeyPair(),
+                    peerRingKeys = peerRingMembersFromState(state),
+                    recipientKemPublicKeyBase64 = findRecipientKemKey(teamAddress, state.peerWallets)
+                )
+            }
+            res.onSuccess { round ->
+                wipeAllEphemeralMessagesNow(silent = true)
+                triggerDandelionBroadcast()
+                val okMsg = "Panic Wipe complete: All ephemeral PGP buffers zeroed. ${DtraTransactionPolicy.PANIC_WIPE_FEE_LABEL} fee sent to team reserve (Round #${round.consensusRound})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        chatStatusMessage = okMsg,
+                        chatStatusIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        chatStatusMessage = err.message ?: "Panic Wipe fee payment failed. Messages were not wiped.",
+                        chatStatusIsError = true
+                    )
+                }
+            }
+        }
+    }
+
     private fun tickEphemeralExpiries() {
         val current = ephemeralMessagesFlow.value
         if (current.isEmpty()) return
