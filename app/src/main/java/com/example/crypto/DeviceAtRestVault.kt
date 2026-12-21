@@ -95,7 +95,7 @@ object DeviceAtRestVault {
         }
         val ctx = context?.applicationContext ?: cachedAppContext
         val packed = storedBytes.copyOfRange(FILE_MAGIC.size, storedBytes.size)
-        return decryptWithMaster(ctx, packed)
+        return runCatching { decryptWithMaster(ctx, packed) }.getOrDefault(storedBytes)
     }
 
     private fun encryptWithMaster(context: Context?, plainBytes: ByteArray): ByteArray {
@@ -129,8 +129,15 @@ object DeviceAtRestVault {
 
         val keystoreKey = runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
-            if (existing != null) return@runCatching existing
+            runCatching {
+                if (ks.containsAlias(KEYSTORE_ALIAS)) {
+                    val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+                    if (existing != null) return@runCatching existing
+                }
+            }.onFailure {
+                // If key is invalidated or corrupted, delete alias and regenerate
+                runCatching { ks.deleteEntry(KEYSTORE_ALIAS) }
+            }
 
             val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             val strongBoxAttempt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -169,19 +176,19 @@ object DeviceAtRestVault {
             return keystoreKey
         }
 
-        // Fallback for JVM/Robolectric unit tests lacking AndroidKeyStore
+        // Fallback software key if AndroidKeyStore fails on device
         val appCtx = context?.applicationContext ?: cachedAppContext
         val prefs = appCtx?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existingRaw = prefs?.getString(KEY_FALLBACK_SW_MASTER, null)
         val keyBytes = if (!existingRaw.isNullOrBlank()) {
-            Base64.decode(existingRaw, Base64.NO_WRAP)
+            runCatching { Base64.decode(existingRaw, Base64.NO_WRAP) }.getOrNull()
         } else {
-            ByteArray(32).also { fresh ->
-                secureRandom.nextBytes(fresh)
-                prefs?.edit()
-                    ?.putString(KEY_FALLBACK_SW_MASTER, Base64.encodeToString(fresh, Base64.NO_WRAP))
-                    ?.apply()
-            }
+            null
+        } ?: ByteArray(32).also { fresh ->
+            secureRandom.nextBytes(fresh)
+            prefs?.edit()
+                ?.putString(KEY_FALLBACK_SW_MASTER, Base64.encodeToString(fresh, Base64.NO_WRAP))
+                ?.apply()
         }
         return SecretKeySpec(keyBytes, "AES").also { cachedMasterKey = it }
     }

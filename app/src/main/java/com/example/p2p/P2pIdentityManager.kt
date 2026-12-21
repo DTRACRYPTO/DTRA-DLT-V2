@@ -353,12 +353,19 @@ class P2pIdentityManager(context: Context) {
         // 1. Prefer hardware-backed Android Keystore (StrongBox -> TEE)
         val keystoreKey = runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
-            if (existing != null) {
-                hardwareBacked = true
-                backingLabel = "Android Keystore AES-256-GCM"
-                return@runCatching existing
+            runCatching {
+                if (ks.containsAlias(KEYSTORE_ALIAS)) {
+                    val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+                    if (existing != null) {
+                        hardwareBacked = true
+                        backingLabel = "Android Keystore AES-256-GCM"
+                        return@runCatching existing
+                    }
+                }
+            }.onFailure {
+                runCatching { ks.deleteEntry(KEYSTORE_ALIAS) }
             }
+
             val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             val strongBoxAttempt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching {
@@ -399,15 +406,15 @@ class P2pIdentityManager(context: Context) {
 
         if (keystoreKey != null) return keystoreKey
 
-        // 2. Fallback AES-256-GCM key for non-Keystore JVM unit-test environments
+        // 2. Fallback AES-256-GCM key for environments lacking AndroidKeyStore
         val existingRaw = prefs.getString(KEY_FALLBACK_WRAP, null)
         val keyBytes = if (!existingRaw.isNullOrBlank()) {
-            Base64.decode(existingRaw, Base64.NO_WRAP)
+            runCatching { Base64.decode(existingRaw, Base64.NO_WRAP) }.getOrNull()
         } else {
-            ByteArray(32).also {
-                secureRandom.nextBytes(it)
-                prefs.edit().putString(KEY_FALLBACK_WRAP, Base64.encodeToString(it, Base64.NO_WRAP)).apply()
-            }
+            null
+        } ?: ByteArray(32).also {
+            secureRandom.nextBytes(it)
+            prefs.edit().putString(KEY_FALLBACK_WRAP, Base64.encodeToString(it, Base64.NO_WRAP)).apply()
         }
         hardwareBacked = false
         backingLabel = "Local AES-256-GCM (software fallback)"
