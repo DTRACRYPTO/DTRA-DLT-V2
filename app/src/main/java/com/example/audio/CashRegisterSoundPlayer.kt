@@ -38,7 +38,7 @@ object CashRegisterSoundPlayer {
                 if (minBuf <= 0) return@thread
 
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
                 val format = AudioFormat.Builder()
@@ -55,9 +55,11 @@ object CashRegisterSoundPlayer {
                     .build()
 
                 if (track.state != AudioTrack.STATE_INITIALIZED) return@thread
-                track.write(samples, 0, samples.size)
+                val written = track.write(samples, 0, samples.size)
+                if (written <= 0) return@thread
+                runCatching { track.setVolume(AudioTrack.getMaxVolume()) }
                 track.play()
-                Thread.sleep((DURATION_SECONDS * 1000).toLong() + 60L)
+                Thread.sleep((DURATION_SECONDS * 1000).toLong() + 120L)
             } catch (_: Throwable) {
                 // Non-fatal on headless/Robolectric or restricted audio devices
             } finally {

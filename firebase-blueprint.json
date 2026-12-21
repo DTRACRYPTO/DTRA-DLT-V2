@@ -345,9 +345,36 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MainnetGenesisLock": {
+      "title": "MainnetGenesisLock",
+      "description": "Write-once global mainnet genesis lock preventing relaunch across reinstalls and restricting launch to verified admin joetattooski@gmail.com.",
+      "type": "object",
+      "properties": {
+        "networkId": { "type": "string" },
+        "launched": { "type": "boolean" },
+        "launchedByUid": { "type": "string" },
+        "launchedByEmail": { "type": "string" },
+        "adminPubKeySha3": { "type": "string" },
+        "launchRound": { "type": "integer" },
+        "launchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "networkId",
+        "launched",
+        "launchedByUid",
+        "launchedByEmail",
+        "adminPubKeySha3",
+        "launchRound",
+        "launchedAt"
+      ]
     }
   },
   "firestore": {
+    "/mainnet_genesis/{networkId}": {
+      "schema": { "$ref": "#/entities/MainnetGenesisLock" },
+      "description": "Write-once global mainnet genesis launch lock surviving uninstall and reinstall."
+    },
     "/user_wallets/{userId}": {
       "schema": { "$ref": "#/entities/UserWallet" },
       "description": "Private per-user wallet metadata and PGP-style approval keys."

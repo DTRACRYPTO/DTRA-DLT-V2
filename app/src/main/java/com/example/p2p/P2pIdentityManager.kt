@@ -201,6 +201,31 @@ class P2pIdentityManager(context: Context) {
     }
 
     /**
+     * Records the authoritative genesis admin key SHA3-256 fingerprint learned from a
+     * verified P2P mesh TOKEN_LAUNCH record so synced peers never allow a different key
+     * to claim admin authority or re-launch genesis.
+     */
+    @Synchronized
+    fun applyPeerGenesisAdminSha3(fingerprintSha3: String) {
+        val clean = fingerprintSha3.trim().lowercase()
+        if (clean.length != 64) return
+        val state = loadStoreState()
+        val nextProfiles = state.profiles.map { prof ->
+            val fp = DtraTokenRegistry.computePublicKeySha3(prof.pgpPublicKeyBase64)
+            prof.copy(isPinnedTreasuryAdmin = (fp.isNotEmpty() && fp == clean))
+        }
+        prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, clean).commit()
+        if (state.pinnedAdminPubKeySha3.trim().lowercase() != clean || nextProfiles != state.profiles) {
+            saveStoreState(
+                state.copy(
+                    profiles = nextProfiles,
+                    pinnedAdminPubKeySha3 = clean
+                )
+            )
+        }
+    }
+
+    /**
      * Explicit one-time genesis bootstrap pinning: binds the active identity's ML-DSA-65 public key
      * SHA3-256 fingerprint as the local treasury admin pin ONLY if no compile-time or stored pin exists.
      * Editing email aliases or creating new profiles can NEVER grant admin authority.

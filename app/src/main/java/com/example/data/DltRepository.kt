@@ -1282,10 +1282,25 @@ class DltRepository(
                 val existingAtIndex = localBlocks[domainBlk.index]
                 if (existingAtIndex != null && existingAtIndex.blockHash == domainBlk.blockHash) continue
 
-                val verifiedRecords = domainBlk.records.all { rec ->
-                    DltConsensusEngine.verifyRecord(rec, allNodesById).first
+                val verifiedStatuses = domainBlk.records.map { rec ->
+                    rec to DltConsensusEngine.verifyRecord(rec, allNodesById)
                 }
-                if (!verifiedRecords) continue
+                val allVerified = verifiedStatuses.all { it.second.first }
+                if (!allVerified) {
+                    android.util.Log.w(
+                        "DltRepository",
+                        "Remote block #${domainBlk.index} had unverified record(s); reconciling valid token/contract records individually."
+                    )
+                    for ((rec, status) in verifiedStatuses) {
+                        if (!status.first || rec.recordType !in reconcileTypes) continue
+                        if (rec.id in knownRecordIds) continue
+                        val ki = rec.keyImage
+                        if (!ki.isNullOrBlank() && !existingKeyImages.add(ki)) continue
+                        knownRecordIds.add(rec.id)
+                        recordsToReconcile.add(rec)
+                    }
+                    continue
+                }
 
                 val tip = localBlocksList.maxByOrNull { it.index }
                 val extendsTipCleanly = existingAtIndex == null &&

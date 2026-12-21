@@ -218,7 +218,33 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidMainnetGenesisLock(data) {
+      return isSharedNetwork(data) &&
+             data.launched == true &&
+             data.launchedByUid is string && data.launchedByUid == request.auth.uid &&
+             data.launchedByEmail is string && data.launchedByEmail.lower() == 'joetattooski@gmail.com' &&
+             data.adminPubKeySha3 is string && data.adminPubKeySha3.size() == 64 &&
+             data.launchRound is int && data.launchRound >= 1 && data.launchRound <= 10000000 &&
+             isValidTimestamp(data.launchedAt);
+    }
+
     // --- COLLECTION RULES ---
+
+    // 0. Global Write-Once Mainnet Genesis Lock (survives app uninstall & reinstall)
+    // Only Google-verified joetattooski@gmail.com can create it ONCE; updates & deletes are forbidden forever.
+    match /mainnet_genesis/{networkId} {
+      allow get: if isSignedIn() && networkId == 'dtra_mainnet_v3';
+      allow list: if false;
+
+      allow create: if isTokenAdmin() &&
+                       networkId == 'dtra_mainnet_v3' &&
+                       !exists(/databases/$(database)/documents/mainnet_genesis/dtra_mainnet_v3) &&
+                       incoming().keys().hasAll(['networkId', 'launched', 'launchedByUid', 'launchedByEmail', 'adminPubKeySha3', 'launchRound', 'launchedAt']) &&
+                       incoming().keys().hasOnly(['networkId', 'launched', 'launchedByUid', 'launchedByEmail', 'adminPubKeySha3', 'launchRound', 'launchedAt']) &&
+                       isValidMainnetGenesisLock(incoming());
+
+      allow update, delete: if false;
+    }
 
     // 1. Private User Wallet & PGP Key Vault (strictly owner-only)
     match /user_wallets/{userId} {

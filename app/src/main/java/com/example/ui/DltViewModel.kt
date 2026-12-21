@@ -62,6 +62,7 @@ import com.example.p2p.P2pInviteCodec
 import com.example.p2p.PeerWalletSummary
 import com.example.p2p.SovereignP2pIdentity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +114,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { identityManager.listProfiles() }.getOrDefault(emptyList())
     )
     private val localTamperedRecords = MutableStateFlow<Set<String>>(emptySet())
+    private val knownWalletAddressesByPeer = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     private val knownWalletAddressesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val activeRandomAddressFlow = MutableStateFlow(DtraTransactionPolicy.generateRandomDtraAddress())
 
@@ -367,19 +369,30 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     } else p
                 }
 
-                val myOwnedNodeIds = validators
-                    .filter { it.isLocalDeviceNode || it.ownerUid == identity.peerId }
+                val ownedByIdentity = validators.filter { it.ownerUid == identity.peerId }
+                val myOwnedNodeIds = (if (ownedByIdentity.isNotEmpty()) ownedByIdentity else validators.filter { it.isLocalDeviceNode })
                     .map { it.id }
+                    .toSet()
+
+                val otherProfileMainAddresses = (availableProfilesFlow.value
+                    .filter { it.peerId != identity.peerId }
+                    .map { it.mainWalletAddress } +
+                    mergedPeers.filter { it.userId != identity.peerId }.map { it.walletAddress })
+                    .map { it.trim().lowercase(Locale.US) }
+                    .filter { it.isNotEmpty() }
                     .toSet()
 
                 val harvested = harvestOwnedAddresses(
                     mainAddress = identity.mainWalletAddress,
                     blocks = blocks,
                     myOwnedNodeIds = myOwnedNodeIds
-                )
+                ).filter { it !in otherProfileMainAddresses }.toSet()
                 if (harvested.isNotEmpty()) rememberKnownAddresses(identity.peerId, *harvested.toTypedArray())
 
-                val latestKnown = knownWalletAddressesFlow.value
+                val latestKnown = (knownWalletAddressesByPeer[identity.peerId]
+                    ?: loadKnownAddressesOnly(identity))
+                    .filter { it !in otherProfileMainAddresses }
+                    .toSet()
                 val adminAddrs = collectAdminWalletAddresses(
                     validators = validators,
                     blocks = blocks,
@@ -453,6 +466,21 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     .onFailure { android.util.Log.e("DltViewModel", "syncPersistedNfts failed: ${it.message}", it) }
                     .getOrElse { contractEngine.currentState() }
 
+                // Pure P2P genesis lock propagation: if a peer syncs a valid TOKEN_LAUNCH record and has
+                // no local admin pin yet, cryptographically pin that genesis ML-DSA-65 key so re-launch
+                // stays permanently blocked across the mesh with zero servers or Firebase.
+                if (identityManager.pinnedAdminKeySha3s().isEmpty() && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
+                    val discoveredGenesisPin = blocks
+                        .sortedBy { it.index }
+                        .asSequence()
+                        .flatMap { it.records.sortedBy { r -> r.merkleIndex }.asSequence() }
+                        .firstOrNull { !it.isTampered && it.recordType == RecordType.TOKEN_LAUNCH }
+                        ?.let { DtraTokenRegistry.extractVerifiedEmbeddedAdminKeySha3(it.payload) }
+                    if (discoveredGenesisPin != null) {
+                        identityManager.applyPeerGenesisAdminSha3(discoveredGenesisPin)
+                    }
+                }
+
                 val normalizedTargets = walletTargets.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
                 val newlyArrivedAlert = runCatching {
                     detectAndPersistNewDeposits(
@@ -481,7 +509,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
                 _uiState.update { curr ->
                     val localNodes = validators.filter { it.isLocalDeviceNode }
-                    val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
+                    val ownedLocalNodes = localNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { localNodes }
+                    val signerValid = ownedLocalNodes.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
                         isInitializing = false,
                         cloudError = storageWarning ?: curr.cloudError,
@@ -522,7 +551,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                         auditReport = audit,
                         selectedSignerNodeId = if (signerValid) curr.selectedSignerNodeId
-                        else localNodes.firstOrNull()?.id ?: ""
+                        else ownedLocalNodes.firstOrNull()?.id ?: ""
                     )
                 }
             }.catch { err ->
@@ -972,6 +1001,20 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     fun exportIdentityBackupJson(): String = identityManager.exportIdentityBackupJson()
 
     fun pinActiveIdentityAsTreasuryAdmin() {
+        val state = _uiState.value
+        val activeEmail = activeIdentityFlow.value.emailAlias.trim()
+        val emailMatchesAdmin = activeEmail.isBlank() ||
+            activeEmail.equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
+        if (!emailMatchesAdmin && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
+            val msg = "Only the genesis admin (${DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL}) can pin the P2P treasury admin key."
+            _uiState.update { it.copy(statusMessage = msg, contractDeployMessage = msg, contractDeployIsError = true) }
+            return
+        }
+        if (state.nativeTokenStates.any { it.isLaunched }) {
+            val msg = "Mainnet tokens are already launched — pinning a new genesis admin key is permanently locked."
+            _uiState.update { it.copy(statusMessage = msg, contractDeployMessage = msg, contractDeployIsError = true) }
+            return
+        }
         val pinned = identityManager.pinActiveIdentityAsTreasuryAdmin()
         if (pinned != null) {
             val fp = DtraTokenRegistry.computePublicKeySha3(pinned.pgpPublicKeyBase64)
@@ -2340,9 +2383,10 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val allContractsLive = state.areAllContractsLiveOnDag
         val existingPins = identityManager.pinnedAdminKeySha3s()
 
-        // Hard 1x-use guard: once genesis tokens AND all 5 contracts are live with a pinned key, refuse re-launch.
-        if (allTokensLive && allContractsLive && existingPins.isNotEmpty()) {
-            val doneMsg = "Mainnet genesis launch already completed — this one-time launch button is permanently locked."
+        // Hard 1x-use P2P DAG lock — once all tokens and contracts are live on the chain, launch can never run again.
+        if (allTokensLive && allContractsLive && (existingPins.isNotEmpty() || DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty())) {
+            val roundNote = state.genesisLaunchRound?.takeIf { it > 0L }?.let { " (Round #$it)" }.orEmpty()
+            val doneMsg = "Mainnet genesis already launched permanently$roundNote — this 1x P2P launch cannot run again."
             _uiState.update {
                 it.copy(
                     contractDeployMessage = doneMsg,
@@ -2353,21 +2397,51 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Resolve or perform one-time atomic genesis admin key pin strictly when NO pin exists yet.
-        val activeIdentity = if (!state.isTokenAdmin) {
-            if (existingPins.isEmpty() && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
-                val newlyPinned = identityManager.pinActiveIdentityAsTreasuryAdmin()
-                if (newlyPinned == null) {
-                    val errMsg = "Unable to pin genesis admin key — another pin may already exist."
-                    _uiState.update {
-                        it.copy(
-                            statusMessage = errMsg,
-                            contractDeployMessage = errMsg,
-                            contractDeployIsError = true
-                        )
-                    }
-                    return
+        // Pure P2P authorization gate (zero Google login, zero Firebase):
+        // - If a compile-time or local/mesh ML-DSA-65 admin pin exists, ONLY that private key may launch.
+        // - On a fresh genesis node with no pin yet, the local admin key may execute the 1x launch and permanently pin itself.
+        val activeIdentityInitial = activeIdentityFlow.value
+        val hasExistingPin = existingPins.isNotEmpty() || DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()
+        if (hasExistingPin && !state.isTokenAdmin) {
+            val errMsg = "Denied: mainnet genesis is locked to the pinned ML-DSA-65 admin key."
+            _uiState.update {
+                it.copy(
+                    statusMessage = errMsg,
+                    contractDeployMessage = errMsg,
+                    contractDeployIsError = true
+                )
+            }
+            return
+        }
+
+        val localNodes = state.validators.filter { it.isLocalDeviceNode }
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update {
+                    it.copy(
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true,
+                        statusMessage = msg
+                    )
                 }
+                return
+            }
+
+        val unlaunchedTokens = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    contractDeployMessage = "Pinning ML-DSA-65 genesis key & launching mainnet over pure P2P…",
+                    contractDeployIsError = false
+                )
+            }
+
+            // Pin this device's ML-DSA-65 key once as the sovereign P2P genesis admin key.
+            val activeIdentity = if (!activeIdentityInitial.isTreasuryAdmin && existingPins.isEmpty() && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
+                val newlyPinned = identityManager.pinActiveIdentityAsTreasuryAdmin() ?: activeIdentityInitial
                 availableProfilesFlow.value = identityManager.listProfiles()
                 activeIdentityFlow.value = newlyPinned
                 meshEngine.updateLocalSigningIdentity(
@@ -2377,52 +2451,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 newlyPinned
             } else {
-                val errMsg = "Locked: genesis admin key is already pinned to a different ML-DSA-65 key."
-                _uiState.update {
-                    it.copy(
-                        statusMessage = errMsg,
-                        contractDeployMessage = errMsg,
-                        contractDeployIsError = true
-                    )
-                }
-                return
+                activeIdentityInitial
             }
-        } else {
-            activeIdentityFlow.value
-        }
 
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
-            ?: run {
-                val msg = "Validator nodes are still initializing — please try again in a moment."
-                _uiState.update {
-                    it.copy(
-                        isPinnedTreasuryAdmin = activeIdentity.isTreasuryAdmin,
-                        adminPubKeyBase64 = activeIdentity.pgpPublicKeyBase64,
-                        hasAnyAdminPin = identityManager.pinnedAdminKeySha3s().isNotEmpty(),
-                        contractDeployMessage = msg,
-                        contractDeployIsError = true,
-                        statusMessage = msg
-                    )
-                }
-                return
-            }
-        val unlaunchedTokens = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
-        val pinnedKeys = identityManager.pinnedAdminKeySha3s()
-        val pinnedKeysArg = pinnedKeys.joinToString(",")
-        val genesisFp = DtraTokenRegistry.computePublicKeySha3(activeIdentity.pgpPublicKeyBase64)
+            val pinnedKeys = identityManager.pinnedAdminKeySha3s()
+            val pinnedKeysArg = pinnedKeys.joinToString(",")
 
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isBusy = true,
-                    isPinnedTreasuryAdmin = activeIdentity.isTreasuryAdmin,
-                    adminPubKeyBase64 = activeIdentity.pgpPublicKeyBase64,
-                    hasAnyAdminPin = pinnedKeys.isNotEmpty(),
-                    contractDeployMessage = "Executing one-time mainnet launch: pinning genesis key, 3 tokens & 5 PQC contracts…",
-                    contractDeployIsError = false
-                )
-            }
             if (unlaunchedTokens.isNotEmpty()) {
                 val vaultOut = withContext(Dispatchers.Default) {
                     DtraContractRegistry.walletVaultContract.execute(
@@ -2430,7 +2464,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                             callerNode = caller,
                             method = "launchAllTokensGenesis",
                             arguments = mapOf(
-                                "callerEmail" to state.userEmail,
+                                "callerEmail" to DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL,
                                 "callerSigPublicKeyBase64" to activeIdentity.pgpPublicKeyBase64,
                                 "pinnedAdminKeySha3s" to pinnedKeysArg
                             ),
@@ -2461,7 +2495,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
                 }
                 triggerDandelionBroadcast()
-                val okMsg = "Mainnet Genesis Launch Complete (1x • Round #${round.consensusRound}): Genesis key pinned (${genesisFp.take(12)}…), all 3 tokens (SFT 21M, DTRA 10M, SAFETH 3.14B) & 5/5 PQC contracts live!"
+                val okMsg = "Mainnet Genesis Launch Complete (1x P2P LOCK • Round #${round.consensusRound}): Pinned ML-DSA-65 key, 3 tokens (SFT 21M, DTRA 10M, SAFETH 3.14B) & 5/5 PQC contracts live!"
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -2504,8 +2538,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val allowed = validation as MintValidationResult.Allowed
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId } ?: ownedLocalNodes.firstOrNull()
             ?: run {
                 _uiState.update { it.copy(statusMessage = "Validator nodes are still initializing — please try again.") }
                 return
@@ -2563,8 +2598,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val allowed = validation as TreasurySendValidationResult.Allowed
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId } ?: ownedLocalNodes.firstOrNull()
             ?: run {
                 val msg = "Validator nodes are still initializing — please try again in a moment."
                 _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
@@ -2857,6 +2893,28 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }?.kemPublicKeyBase64?.takeIf { it.isNotBlank() }
     }
 
+    private fun loadKnownAddressesOnly(identity: SovereignP2pIdentity): Set<String> {
+        val prefs = addressPrefs(identity.peerId)
+        val savedActive = prefs.getString(KEY_ACTIVE_RANDOM_ADDRESS, null)
+            ?.takeIf { DtraTransactionPolicy.isValidDtraAddress(it) }
+            ?: DtraTransactionPolicy.generateRandomDtraAddress().also {
+                prefs.edit().putString(KEY_ACTIVE_RANDOM_ADDRESS, it).apply()
+            }
+        val otherMains = availableProfilesFlow.value
+            .filter { it.peerId != identity.peerId }
+            .map { it.mainWalletAddress.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        return buildSet {
+            add(identity.mainWalletAddress.lowercase(Locale.US))
+            add(savedActive.lowercase(Locale.US))
+            prefs.getStringSet(KEY_KNOWN_RANDOM_ADDRESSES, emptySet())?.forEach { a ->
+                val clean = a.trim().lowercase(Locale.US)
+                if (clean.isNotEmpty() && clean !in otherMains) add(clean)
+            }
+        }
+    }
+
     private fun loadAddressPrefsForIdentity(identity: SovereignP2pIdentity) {
         val prefs = addressPrefs(identity.peerId)
         val savedActive = prefs.getString(KEY_ACTIVE_RANDOM_ADDRESS, null)
@@ -2864,14 +2922,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             ?: DtraTransactionPolicy.generateRandomDtraAddress().also {
                 prefs.edit().putString(KEY_ACTIVE_RANDOM_ADDRESS, it).apply()
             }
-        val known = buildSet {
-            add(identity.mainWalletAddress.lowercase(Locale.US))
-            add(savedActive.lowercase(Locale.US))
-            prefs.getStringSet(KEY_KNOWN_RANDOM_ADDRESSES, emptySet())?.forEach { a ->
-                val clean = a.trim().lowercase(Locale.US)
-                if (clean.isNotEmpty()) add(clean)
-            }
-        }
+        val known = loadKnownAddressesOnly(identity)
+        knownWalletAddressesByPeer[identity.peerId] = known
         activeRandomAddressFlow.value = savedActive
         knownWalletAddressesFlow.value = known
     }
@@ -2880,23 +2932,40 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().getSharedPreferences("dtra_wallet_addrs_${uid.take(28)}", Context.MODE_PRIVATE)
 
     private fun rememberKnownAddresses(uid: String, vararg addresses: String) {
-        val normalized = addresses.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }
+        val otherMains = availableProfilesFlow.value
+            .filter { it.peerId != uid }
+            .map { it.mainWalletAddress.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val normalized = addresses
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() && it !in otherMains }
         if (normalized.isEmpty()) return
-        val existing = knownWalletAddressesFlow.value
+        val existing = knownWalletAddressesByPeer[uid]
+            ?: addressPrefs(uid).getStringSet(KEY_KNOWN_RANDOM_ADDRESSES, emptySet())
+                ?.map { it.trim().lowercase(Locale.US) }
+                ?.filter { it.isNotEmpty() && it !in otherMains }
+                ?.toSet()
+            ?: emptySet()
         if (normalized.all { it in existing }) return
         val updated = existing + normalized
+        knownWalletAddressesByPeer[uid] = updated
         addressPrefs(uid).edit().putStringSet(KEY_KNOWN_RANDOM_ADDRESSES, updated).apply()
-        knownWalletAddressesFlow.value = updated
+        if (activeIdentityFlow.value.peerId == uid) {
+            knownWalletAddressesFlow.value = updated
+        }
     }
 
     private fun rotateAndPersistRandomAddress(currentActive: String = activeRandomAddressFlow.value): String {
         val uid = activeIdentityFlow.value.peerId
         val next = DtraTransactionPolicy.generateRandomDtraAddress()
+        val existing = knownWalletAddressesByPeer[uid] ?: knownWalletAddressesFlow.value
         val updatedSet = buildSet {
-            addAll(knownWalletAddressesFlow.value)
+            addAll(existing)
             currentActive.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() }?.let(::add)
             next.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() }?.let(::add)
         }
+        knownWalletAddressesByPeer[uid] = updatedSet
         addressPrefs(uid).edit()
             .putString(KEY_ACTIVE_RANDOM_ADDRESS, next)
             .putStringSet(KEY_KNOWN_RANDOM_ADDRESSES, updatedSet)
@@ -2931,23 +3000,35 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         activeRandomAddr: String,
         knownWalletAddresses: Set<String>
     ): Set<String> {
-        val adminUids = buildSet {
-            if (identity.isTreasuryAdmin) add(identity.peerId)
-            val signerToOwner = validators.associate { it.id to it.ownerUid }
-            for (blk in blocks) {
-                for (rec in blk.records) {
-                    if (!rec.isTampered && rec.recordType in setOf(RecordType.TOKEN_LAUNCH, RecordType.TOKEN_MINT, RecordType.TREASURY_SEND)) {
-                        signerToOwner[rec.signerNodeId]?.takeIf { it.isNotBlank() }?.let(::add)
-                    }
-                }
-            }
+        val allPins = (identityManager.pinnedAdminKeySha3s() + DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3)
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.length == 64 }
+            .toSet()
+
+        val adminPeersByPin = if (allPins.isNotEmpty()) {
+            peerWallets.filter { peer ->
+                val fp = DtraTokenRegistry.computePublicKeySha3(peer.pgpPublicKeyBase64)
+                fp.isNotEmpty() && fp in allPins
+            }.map { it.walletAddress.trim() }.filter { it.isNotEmpty() }
+        } else {
+            emptyList()
         }
+
         return buildSet {
-            peerWallets.filter { it.userId in adminUids && it.walletAddress.isNotBlank() }.forEach { add(it.walletAddress.trim()) }
+            addAll(adminPeersByPin)
             if (identity.isTreasuryAdmin) {
                 add(identity.mainWalletAddress)
                 if (activeRandomAddr.isNotBlank()) add(activeRandomAddr.trim())
                 addAll(knownWalletAddresses)
+            } else if (allPins.isEmpty()) {
+                val signerToOwner = validators.associate { it.id to it.ownerUid }
+                val launchUids = blocks.asSequence()
+                    .flatMap { it.records.asSequence() }
+                    .filter { !it.isTampered && it.recordType == RecordType.TOKEN_LAUNCH }
+                    .mapNotNull { signerToOwner[it.signerNodeId]?.takeIf(String::isNotBlank) }
+                    .toSet()
+                peerWallets.filter { it.userId in launchUids && it.walletAddress.isNotBlank() }
+                    .forEach { add(it.walletAddress.trim()) }
             }
         }
     }
@@ -2961,13 +3042,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     ): DepositAlert? {
         if (normalizedTargets.isEmpty()) return null
         val depositPrefs = getApplication<Application>().getSharedPreferences("dtra_deposit_alerts_${uid.take(28)}", Context.MODE_PRIVATE)
-        val baselineDone = depositPrefs.getBoolean("baseline_initialized", false)
         val storedIds = depositPrefs.getStringSet("seen_deposit_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
         val matchingAlerts = mutableListOf<DepositAlert>()
+        var idsDirty = false
 
         for (block in blocks.sortedBy { it.index }) {
             for (rec in block.records.sortedBy { it.merkleIndex }) {
                 if (rec.isTampered || rec.id in storedIds) continue
+                // Never alert on seeded genesis placeholder records
+                if (rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")) {
+                    storedIds.add(rec.id)
+                    idsDirty = true
+                    continue
+                }
                 val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
                 if (toAddr !in normalizedTargets) continue
                 val fromAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "from")?.trim()?.lowercase(Locale.US)
@@ -2978,20 +3065,22 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     val amt = DtraTokenRegistry.parsePayloadField(rec.payload, "amount")?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
                     if (amt > BigInteger.ZERO) {
                         storedIds.add(rec.id)
+                        idsDirty = true
                         matchingAlerts.add(DepositAlert(rec.id, symbol, DtraTokenRegistry.formatWholeUnits(amt), block.consensusRound, rec.timestampMillis))
                     }
-                } else if (rec.recordType == RecordType.SAFETH_TRANSFER && rec.signerNodeId !in myNodeIds && rec.contributionCredits > 0L) {
+                } else if (rec.recordType == RecordType.SAFETH_TRANSFER && (fromAddr != null || rec.signerNodeId !in myNodeIds) && rec.contributionCredits > 0L) {
                     storedIds.add(rec.id)
+                    idsDirty = true
                     matchingAlerts.add(DepositAlert(rec.id, DtraTokenRegistry.SAFETH_CASH.symbol, String.format(Locale.US, "%.3f", rec.contributionCredits / 1000.0), block.consensusRound, rec.timestampMillis))
                 }
             }
         }
-        if (!baselineDone) {
-            depositPrefs.edit().putBoolean("baseline_initialized", true).putStringSet("seen_deposit_ids", storedIds).apply()
-            return null
+        if (idsDirty || !depositPrefs.getBoolean("baseline_initialized", false)) {
+            depositPrefs.edit()
+                .putBoolean("baseline_initialized", true)
+                .putStringSet("seen_deposit_ids", storedIds)
+                .commit()
         }
-        if (matchingAlerts.isEmpty()) return null
-        depositPrefs.edit().putStringSet("seen_deposit_ids", storedIds).apply()
         return matchingAlerts.lastOrNull()
     }
 

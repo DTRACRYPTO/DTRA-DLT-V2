@@ -50,13 +50,25 @@ class GenesisPersistenceRestartTest {
     }
 
     @Test
-    fun genesisLaunchAndMint_persistAcrossFullAppRestart_withDltViewModel() = runBlocking {
+    fun genesisLaunchMintAndNewWalletTransfer_persistAcrossRestartAndTriggerDepositAlert() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
 
-        // --- SESSION 1 ---
+        // Clear any leftover deposit alert and wallet address prefs from earlier runs
+        val prefsDir = java.io.File(app.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles()?.filter {
+            it.name.startsWith("dtra_deposit_alerts_") || it.name.startsWith("dtra_wallet_addrs_")
+        }?.forEach { it.delete() }
+
+        // Authorize the admin identity at the repository/identity layer (pure P2P ML-DSA-65 pin)
+        val idMgr = P2pIdentityManager(app)
+        val adminId = idMgr.getOrCreateActiveIdentity()
+        val recipientId = idMgr.createNewProfile("NewWalletB", "")
+        idMgr.switchProfile(adminId.peerId)
+
+        // --- SESSION 1 (PURE P2P GENESIS LAUNCH) ---
         val vm1 = DltViewModel(app)
         waitUntil {
             val s = vm1.uiState.value
@@ -71,84 +83,69 @@ class GenesisPersistenceRestartTest {
             !s.isBusy && s.nativeTokenStates.all { it.isLaunched } && s.areAllContractsLiveOnDag
         }
         val afterLaunch = vm1.uiState.value
-        println("AFTER LAUNCH: isAdmin=${afterLaunch.isTokenAdmin}, hasPin=${afterLaunch.hasAnyAdminPin}, blocks=${afterLaunch.blocks.size}, sft=${afterLaunch.displayWholeBalanceForSymbol("SFT")}, dtra=${afterLaunch.displayWholeBalanceForSymbol("DTRA")}, safeth=${afterLaunch.displayWholeBalanceForSymbol("SAFETH")}")
-        assertTrue("Expected admin after genesis launch", afterLaunch.isTokenAdmin)
-        assertTrue("Expected pin after genesis launch", afterLaunch.hasAnyAdminPin)
+        assertTrue("Expected admin after pure P2P genesis launch", afterLaunch.isTokenAdmin)
+        assertTrue("Expected pin after pure P2P genesis launch", afterLaunch.hasAnyAdminPin)
         assertEquals(BigInteger("21000000"), afterLaunch.displayWholeBalanceForSymbol("SFT"))
         assertEquals(BigInteger("10000000"), afterLaunch.displayWholeBalanceForSymbol("DTRA"))
         assertEquals(BigInteger("3140000000"), afterLaunch.displayWholeBalanceForSymbol("SAFETH"))
+
+        // Non-admin Wallet B must be rejected from re-pinning or launching genesis
+        vm1.switchLocalIdentity(recipientId.peerId)
+        waitUntil { vm1.uiState.value.currentUid == recipientId.peerId }
+        assertFalse("Non-admin wallet must NOT become admin", vm1.uiState.value.isTokenAdmin)
+        val blocksBeforeDenied = vm1.uiState.value.blocks.size
+        vm1.launchAllTokensAndContracts()
+        delay(150L)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Non-admin wallet must NOT add blocks", blocksBeforeDenied, vm1.uiState.value.blocks.size)
+
+        // Switch back to Admin for mint + 1,000 SAFETH send
+        vm1.switchLocalIdentity(adminId.peerId)
+        waitUntil { vm1.uiState.value.currentUid == adminId.peerId && vm1.uiState.value.isTokenAdmin }
 
         vm1.mintAdditionalSafethCash("5000000", "Persist test mint")
         waitUntil {
             val s = vm1.uiState.value
             !s.isBusy && s.displayWholeBalanceForSymbol("SAFETH") == BigInteger("3145000000")
         }
-        val afterMint = vm1.uiState.value
-        println("AFTER MINT: safeth=${afterMint.displayWholeBalanceForSymbol("SAFETH")}, blocks=${afterMint.blocks.size}, status=${afterMint.statusMessage}")
 
-        // Also send 1000 SFT to a peer wallet
-        val peerAddr = "dtra-pq1peerrecipient0001"
+        // Send 1,000 SAFETH to the brand-new receiving wallet (NewWalletB)
         vm1.sendFromAdminTreasuryControlWallet(
-            symbol = "SFT",
+            symbol = "SAFETH",
             rawAmountText = "1000",
-            recipientAddress = peerAddr,
+            recipientAddress = recipientId.mainWalletAddress,
             paymentRef = "TestOrder1",
-            memo = "Send test",
+            memo = "Send 1k SAFETH test",
             executeZkPrivacy = true
         )
         waitUntil {
             val s = vm1.uiState.value
-            !s.isBusy && s.displayWholeBalanceForSymbol("SFT") == BigInteger("20999000")
+            !s.isBusy && (s.displayWholeBalanceForSymbol("SAFETH") == BigInteger("3144999000") || s.walletSendIsError)
         }
+        assertFalse(
+            "Treasury send failed: ${vm1.uiState.value.walletSendMessage} (status=${vm1.uiState.value.statusMessage})",
+            vm1.uiState.value.walletSendIsError
+        )
+        assertEquals(BigInteger("3144999000"), vm1.uiState.value.displayWholeBalanceForSymbol("SAFETH"))
 
-        // Verify raw SQLite rows before closing
         val db1 = DltDatabase.getInstance(app)
-        val recordsBefore = db1.dltDao().getAllRecordsOnce()
         val blocksBefore = db1.dltDao().getBlocksAscOnce()
-        val totalRecBytes = recordsBefore.sumOf {
-            it.payload.length + (it.encryptedPayload?.length ?: 0) + (it.dagRingProofJson?.length ?: 0) + it.signatureBase64.length
-        }
-        val maxRec = recordsBefore.maxByOrNull {
-            it.payload.length + (it.encryptedPayload?.length ?: 0) + (it.dagRingProofJson?.length ?: 0) + it.signatureBase64.length
-        }
-        val maxRecBytes = maxRec?.let {
-            it.payload.length + (it.encryptedPayload?.length ?: 0) + (it.dagRingProofJson?.length ?: 0) + it.signatureBase64.length
-        } ?: 0
-        println("BEFORE CLOSE: inMemFallback=${DltDatabase.isInMemoryFallbackActive()}, blocks=${blocksBefore.size}, records=${recordsBefore.size}, totalRecBytes=$totalRecBytes, maxRecType=${maxRec?.recordType}, maxRecBytes=$maxRecBytes (payload=${maxRec?.payload?.length}, ring=${maxRec?.dagRingProofJson?.length}, sig=${maxRec?.signatureBase64?.length}), types=${recordsBefore.groupBy { it.recordType }.mapValues { it.value.size }}")
-
-        // Verify persisted identity prefs exist
-        val prefs = app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE)
-        println("PREFS BEFORE CLOSE: keys=${prefs.all.keys}, storeLen=${prefs.getString("sovereign_identity_store", null)?.length}, mode=${prefs.getString("vault_wrap_mode", null)}, shadow=${prefs.getString("pinned_admin_fp_shadow", null)}")
-
-        // Verify raw DB file exists on disk
-        val dbFile = app.getDatabasePath("dtra_quantum_dlt.db")
-        println("DB FILE BEFORE CLOSE: path=${dbFile.absolutePath}, exists=${dbFile.exists()}, bytes=${dbFile.length()}")
 
         // Simulate full app close / process teardown
         invokeOnCleared(vm1)
         resetDbSingleton()
 
-        println("DB FILE AFTER CLOSE: exists=${dbFile.exists()}, bytes=${dbFile.length()}")
-
-        // --- SESSION 2 (COLD REOPEN) ---
+        // --- SESSION 2 (COLD REOPEN AS ADMIN) ---
         val vm2 = DltViewModel(app)
         waitUntil {
             val s = vm2.uiState.value
             !s.isInitializing && s.blocks.isNotEmpty()
         }
-        // Give combine flow a moment to settle
-        delay(500L)
+        delay(300L)
 
         val db2 = DltDatabase.getInstance(app)
         val blocksAfter = db2.dltDao().getBlocksAscOnce()
-        val recordsAfter = db2.dltDao().getAllRecordsOnce()
         val afterReopen = vm2.uiState.value
-        println("AFTER REOPEN: inMemFallback=${DltDatabase.isInMemoryFallbackActive()}, blocksDb=${blocksAfter.size}, recordsDb=${recordsAfter.size}, blocksUi=${afterReopen.blocks.size}")
-        println("AFTER REOPEN UI: peerId=${afterReopen.currentUid} (was $initialPeerId), addr=${afterReopen.walletAddress} (was $initialIdentityAddr), isAdmin=${afterReopen.isTokenAdmin}, hasPin=${afterReopen.hasAnyAdminPin}, contractsLive=${afterReopen.areAllContractsLiveOnDag}")
-        println("AFTER REOPEN BAL: sft=${afterReopen.displayWholeBalanceForSymbol("SFT")}, dtra=${afterReopen.displayWholeBalanceForSymbol("DTRA")}, safeth=${afterReopen.displayWholeBalanceForSymbol("SAFETH")}, availExact=${afterReopen.availableSafethExactFormatted}, cloudErr=${afterReopen.cloudError}")
-        afterReopen.nativeTokenStates.forEach { st ->
-            println("  TOKEN ${st.spec.symbol}: launched=${st.isLaunched}, supply=${st.currentSupply}, dist=${st.distributedSupply}, treasury=${st.treasuryBalance}, mintCount=${st.mintCount}")
-        }
 
         assertFalse("Room must NOT fall back to in-memory DB", DltDatabase.isInMemoryFallbackActive())
         assertEquals("Peer ID must persist across restart", initialPeerId, afterReopen.currentUid)
@@ -158,9 +155,9 @@ class GenesisPersistenceRestartTest {
         assertTrue("hasAnyAdminPin must stay true after restart", afterReopen.hasAnyAdminPin)
         assertTrue("All 3 tokens must stay launched after restart", afterReopen.nativeTokenStates.all { it.isLaunched })
         assertTrue("All 5 contracts must stay live after restart", afterReopen.areAllContractsLiveOnDag)
-        assertEquals(BigInteger("20999000"), afterReopen.displayWholeBalanceForSymbol("SFT"))
+        assertEquals(BigInteger("21000000"), afterReopen.displayWholeBalanceForSymbol("SFT"))
         assertEquals(BigInteger("10000000"), afterReopen.displayWholeBalanceForSymbol("DTRA"))
-        assertEquals(BigInteger("3145000000"), afterReopen.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals(BigInteger("3144999000"), afterReopen.displayWholeBalanceForSymbol("SAFETH"))
 
         // Re-running one-time genesis launch after reopen must stay permanently locked
         val blocksCountBeforeRetry = vm2.uiState.value.blocks.size
@@ -168,6 +165,21 @@ class GenesisPersistenceRestartTest {
         delay(200L)
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals("Genesis re-launch must NOT add new blocks after reopen", blocksCountBeforeRetry, vm2.uiState.value.blocks.size)
+
+        // --- SWITCH TO BRAND-NEW WALLET B (FIRST OPEN) ---
+        vm2.switchLocalIdentity(recipientId.peerId)
+        waitUntil {
+            val s = vm2.uiState.value
+            s.currentUid == recipientId.peerId && s.displayWholeBalanceForSymbol("SAFETH") == BigInteger("1000")
+        }
+        val walletBState = vm2.uiState.value
+        assertEquals("New wallet must receive 1,000 SAFETH", BigInteger("1000"), walletBState.displayWholeBalanceForSymbol("SAFETH"))
+        assertTrue(
+            "Brand-new wallet MUST trigger deposit alert on first arrival instead of swallowing it (got ${walletBState.activeDepositAlert})",
+            walletBState.activeDepositAlert != null &&
+                walletBState.activeDepositAlert!!.symbol == "SAFETH" &&
+                walletBState.activeDepositAlert!!.amountFormatted == "1,000"
+        )
 
         invokeOnCleared(vm2)
         resetDbSingleton()

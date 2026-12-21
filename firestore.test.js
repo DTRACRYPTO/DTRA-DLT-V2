@@ -411,3 +411,64 @@ test("Tampered future timestamps, shadow ghost fields, and immutable ledger over
   await assertFails(aliceDb.collection("consensus_rounds").doc("round_0").update({ index: 99 }));
   await assertFails(aliceDb.collection("consensus_rounds").doc("round_0").delete());
 });
+
+test("Mainnet genesis lock is strictly write-once and restricted to verified joetattooski@gmail.com", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const peerDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const unverifiedAdminDb = testEnv.authenticatedContext("unverified_admin_uid", {
+    email: "joetattooski@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const adminUid = "verified_joe_uid";
+  const adminDb = testEnv.authenticatedContext(adminUid, {
+    email: "JoeTattooski@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const validPayload = {
+    networkId: NETWORK_ID,
+    launched: true,
+    launchedByUid: adminUid,
+    launchedByEmail: "joetattooski@gmail.com",
+    adminPubKeySha3: SHA3_HEX,
+    launchRound: 3,
+    launchedAt: pastDate(),
+  };
+
+  // Unauthenticated cannot read or write
+  await assertFails(unauthDb.collection("mainnet_genesis").doc(NETWORK_ID).get());
+  await assertFails(unauthDb.collection("mainnet_genesis").doc(NETWORK_ID).set(validPayload));
+
+  // Non-admin and unverified email claiming admin cannot create the lock
+  await assertFails(
+    peerDb.collection("mainnet_genesis").doc(NETWORK_ID).set({
+      ...validPayload,
+      launchedByUid: ALICE_UID,
+    })
+  );
+  await assertFails(
+    unverifiedAdminDb.collection("mainnet_genesis").doc(NETWORK_ID).set({
+      ...validPayload,
+      launchedByUid: "unverified_admin_uid",
+    })
+  );
+
+  // List is forbidden
+  await assertFails(adminDb.collection("mainnet_genesis").get());
+
+  // Verified joetattooski@gmail.com can create ONCE
+  await assertSucceeds(adminDb.collection("mainnet_genesis").doc(NETWORK_ID).set(validPayload));
+
+  // Signed-in peers can read lock state (e.g. after uninstall & reinstall)
+  await assertSucceeds(peerDb.collection("mainnet_genesis").doc(NETWORK_ID).get());
+  await assertSucceeds(adminDb.collection("mainnet_genesis").doc(NETWORK_ID).get());
+
+  // Second launch (set overwrite, update, or delete) is permanently denied even for admin
+  await assertFails(adminDb.collection("mainnet_genesis").doc(NETWORK_ID).set({ ...validPayload, launchRound: 4 }));
+  await assertFails(adminDb.collection("mainnet_genesis").doc(NETWORK_ID).update({ launchRound: 4 }));
+  await assertFails(adminDb.collection("mainnet_genesis").doc(NETWORK_ID).delete());
+});
+

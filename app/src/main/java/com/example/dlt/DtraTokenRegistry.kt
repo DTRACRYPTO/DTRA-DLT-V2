@@ -191,6 +191,35 @@ object DtraTokenRegistry {
     }
 
     /**
+     * Verifies the embedded ML-DSA-65 admin signature on a TOKEN_LAUNCH payload and returns
+     * the signer's SHA3-256 public key fingerprint if valid. Enables pure P2P mesh peers
+     * (zero central servers, zero Firebase) to learn and permanently lock the genesis admin key.
+     */
+    fun extractVerifiedEmbeddedAdminKeySha3(payload: String): String? {
+        val markerIdx = payload.indexOf(ADMIN_AUTH_MARKER)
+        if (markerIdx <= 0) return null
+        val basePayload = payload.substring(0, markerIdx)
+        val tail = payload.substring(markerIdx + ADMIN_AUTH_MARKER.length)
+        val tailParts = tail.split(';')
+        if (tailParts.size != 2 || !tailParts[1].startsWith("admin_sig=")) return null
+        val adminPub = tailParts[0].trim()
+        val adminSig = tailParts[1].removePrefix("admin_sig=").trim()
+        if (adminPub.isEmpty() || adminSig.isEmpty()) return null
+        val adminKeySha3 = computePublicKeySha3(adminPub)
+        if (adminKeySha3.length != 64) return null
+        val authMsg = "DTRA_ADMIN_AUTH|$basePayload".toByteArray(Charsets.UTF_8)
+        val valid = runCatching {
+            com.example.crypto.QuantumCryptoEngine.verify(
+                algorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                publicKeyBase64 = adminPub,
+                message = authMsg,
+                signatureBase64 = adminSig
+            )
+        }.getOrDefault(false)
+        return if (valid) adminKeySha3 else null
+    }
+
+    /**
      * Authorizes treasury admin actions using pinned post-quantum public keys.
      *  - If [pinnedKeySha3s] is non-empty (mainnet / post-bootstrap): ONLY a matching PQC public
      *    key is accepted; mutable email strings are NEVER sufficient.

@@ -348,6 +348,19 @@ data class DltUiState(
             isPinnedTreasuryAdmin
         }
 
+    val genesisLaunchRound: Long?
+        get() = blocks
+            .firstOrNull { b -> b.records.any { !it.isTampered && (it.recordType == RecordType.TOKEN_LAUNCH || it.recordType == RecordType.CONTRACT_LAUNCH) } }
+            ?.consensusRound
+
+    val isMainnetGenesisPermanentlyLocked: Boolean
+        get() = (nativeTokenStates.all { it.isLaunched } && areAllContractsLiveOnDag)
+
+    val canLaunchMainnetGenesis: Boolean
+        get() = !isMainnetGenesisPermanentlyLocked && (
+            isTokenAdmin || (!hasAnyAdminPin && !hasCompileTimeAdminPin && nativeTokenStates.none { it.isLaunched })
+        )
+
     fun launchedTokenState(symbol: String): LaunchedTokenState? =
         nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
 

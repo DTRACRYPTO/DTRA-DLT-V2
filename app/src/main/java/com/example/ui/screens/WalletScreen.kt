@@ -30,11 +30,13 @@ import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +46,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -354,6 +357,66 @@ fun WalletScreen(
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }
+            } else if (uiState.isMainnetGenesisPermanentlyLocked) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_controls_locked_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Mainnet genesis permanently locked",
+                                        tint = EmeraldVerified
+                                    )
+                                    Text(
+                                        text = "Mainnet Genesis Launched",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                StatusPill(
+                                    text = "1x LOCKED",
+                                    containerColor = EmeraldContainer,
+                                    contentColor = EmeraldVerified
+                                )
+                            }
+                            val roundSuffix = uiState.genesisLaunchRound
+                                ?.takeIf { it > 0L }
+                                ?.let { " (Round #$it)" }
+                                .orEmpty()
+                            Text(
+                                text = "Mainnet genesis was permanently launched once on the pure P2P mesh$roundSuffix. Re-launch is permanently locked — only the pinned ML-DSA-65 admin key controls minting and treasury sends.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = onOpenIdentityVault,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("wallet_unlock_admin_button")
+                            ) {
+                                Text("Open Identity Vault to View Pinned P2P Key")
+                            }
+                        }
+                    }
+                }
             } else if (!uiState.hasAnyAdminPin && !uiState.hasCompileTimeAdminPin && uiState.nativeTokenStates.none { it.isLaunched }) {
                 item {
                     Card(
@@ -372,11 +435,22 @@ fun WalletScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Mainnet Genesis Launch",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VerifiedUser,
+                                        contentDescription = "Pure P2P genesis launch",
+                                        tint = EmeraldVerified
+                                    )
+                                    Text(
+                                        text = "Mainnet Genesis Launch (P2P)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 StatusPill(
                                     text = "1x USE READY",
                                     containerColor = EmeraldContainer,
@@ -384,7 +458,7 @@ fun WalletScreen(
                                 )
                             }
                             Text(
-                                text = "One tap pins this device's ML-DSA-65 genesis admin key, launches all 3 mainnet tokens (SFT 21M, DTRA 10M, SAFETH 3.14B), and deploys all 5 PQC smart contracts in one atomic round. This launch button permanently locks after 1x use.",
+                                text = "100% pure P2P — zero Google login, zero Firebase. One tap pins this device's ML-DSA-65 genesis admin key, launches SFT 21M / DTRA 10M / SAFETH 3.14B, and deploys all 5 PQC smart contracts in one atomic round, then locks permanently.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -400,7 +474,7 @@ fun WalletScreen(
                                     text = if (uiState.isBusy) {
                                         "Launching Mainnet Genesis…"
                                     } else {
-                                        "Launch Mainnet (Key + 3 Tokens + 5 Contracts)"
+                                        "Launch Mainnet (1x Only • Pin P2P Key)"
                                     }
                                 )
                             }
@@ -432,10 +506,22 @@ fun WalletScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Admin Token & Contract Deploy",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Admin controls locked",
+                                        tint = AmberWarning
+                                    )
+                                    Text(
+                                        text = "Admin Token & Contract Deploy",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 StatusPill(
                                     text = "LOCKED",
                                     containerColor = AmberContainer,
@@ -443,7 +529,7 @@ fun WalletScreen(
                                 )
                             }
                             Text(
-                                text = "Token deployment, minting, and treasury distribution require the pinned genesis ML-DSA-65 admin key in Identity Vault.",
+                                text = "Token deployment, minting, and treasury distribution are cryptographically locked to the pinned genesis ML-DSA-65 admin key. Pure P2P — no servers, no Google login, no Firebase.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -454,7 +540,7 @@ fun WalletScreen(
                                     .fillMaxWidth()
                                     .testTag("wallet_unlock_admin_button")
                             ) {
-                                Text("Open Identity Vault to View Pinned Key")
+                                Text("Open Identity Vault to View Pinned P2P Key")
                             }
                         }
                     }

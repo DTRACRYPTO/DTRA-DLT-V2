@@ -59,10 +59,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
+import com.example.dlt.DtraTokenRegistry
 import com.example.ui.DltUiState
 import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.ObsidianBg
@@ -279,11 +282,16 @@ fun IdentityVaultScreen(
                                         containerColor = EmeraldContainer,
                                         contentColor = EmeraldVerified
                                     )
+                                } else if (uiState.isMainnetGenesisPermanentlyLocked) {
+                                    StatusPill(
+                                        text = "MAINNET GENESIS LOCKED (1x COMPLETED)",
+                                        containerColor = AmberContainer,
+                                        contentColor = AmberWarning
+                                    )
                                 } else {
                                     OutlinedButton(
                                         onClick = {
                                             onPinGenesisAdminKey()
-                                            Toast.makeText(context, "Pinned this PQC key as local genesis admin!", Toast.LENGTH_SHORT).show()
                                         },
                                         enabled = uiState.adminPubKeyFingerprintSha3.isNotBlank(),
                                         modifier = Modifier
@@ -518,7 +526,7 @@ fun IdentityVaultScreen(
                 ) {
                     Icon(Icons.Filled.Security, contentDescription = null, tint = EmeraldVerified, modifier = Modifier.size(14.dp))
                     Text(
-                        text = "No servers, no Google login, and no cloud databases. Keys remain strictly in device-local encrypted storage.",
+                        text = "No servers, no Google login, and no Firebase. All ML-DSA-65, ML-KEM-768, and DAG Ring keys remain strictly in device-local encrypted storage.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
