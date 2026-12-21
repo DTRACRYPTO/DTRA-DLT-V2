@@ -2,6 +2,7 @@
     <string name="app_name">DTRA Quantum</string>
     <string name="nav_upload">Upload</string>
     <string name="nav_market">Market</string>
+    <string name="nav_dapps">dApps</string>
     <string name="nav_ledger">Ledger</string>
     <string name="nav_wallet">Wallet</string>
     <string name="nav_audit">Audit</string>

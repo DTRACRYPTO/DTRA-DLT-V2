@@ -36,6 +36,7 @@
 # Explicit keep for all Navigation route objects in MainActivity
 -keep class com.example.UploadRoute { *; }
 -keep class com.example.MarketRoute { *; }
+-keep class com.example.DappsRoute { *; }
 -keep class com.example.LedgerRoute { *; }
 -keep class com.example.WalletRoute { *; }
 -keep class com.example.AuditRoute { *; }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Storefront
@@ -101,6 +103,7 @@ import com.example.ui.components.PrivacyLockGate
 import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
+import com.example.ui.screens.DappsScreen
 import com.example.ui.screens.IdentityVaultScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
@@ -118,6 +121,9 @@ object UploadRoute
 
 @Serializable
 object MarketRoute
+
+@Serializable
+object DappsRoute
 
 @Serializable
 object LedgerRoute
@@ -192,6 +198,13 @@ fun DtraQuantumApp(
                 selectedIcon = Icons.Filled.Storefront,
                 unselectedIcon = Icons.Outlined.Storefront,
                 testTag = "nav_market"
+            ),
+            NavDestinationItem(
+                route = DappsRoute,
+                labelRes = R.string.nav_dapps,
+                selectedIcon = Icons.Filled.Apps,
+                unselectedIcon = Icons.Outlined.Apps,
+                testTag = "nav_dapps"
             ),
             NavDestinationItem(
                 route = LedgerRoute,
@@ -331,7 +344,14 @@ fun DtraQuantumApp(
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
@@ -416,6 +436,28 @@ fun DtraQuantumApp(
                                     onTogglePriceApi = viewModel::togglePriceOracleApi,
                                     onTogglePriceApiLanExposure = viewModel::setAllowPriceApiLanExposure,
                                     onOpenWebsiteBrowser = viewModel::openWebsiteInBrowser
+                                )
+                            }
+                            composable<DappsRoute> {
+                                DappsScreen(
+                                    uiState = uiState,
+                                    onOpenMarket = { navigateToTab(MarketRoute) },
+                                    onOpenMessages = {
+                                        navController.navigate(MessagesRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenWallet = { navigateToTab(WalletRoute) },
+                                    onOpenUpload = { navigateToTab(UploadRoute) },
+                                    onOpenIdentityVault = {
+                                        navController.navigate(IdentityVaultRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenWebsiteBrowser = viewModel::openWebsiteInBrowser,
+                                    onLaunchAllContracts = viewModel::launchAllSmartContracts,
+                                    onDeployCustomContract = viewModel::deployCustomEncryptedContract,
+                                    onTestEncryptedContract = viewModel::testEncryptedContractExecution
                                 )
                             }
                             composable<LedgerRoute> {
