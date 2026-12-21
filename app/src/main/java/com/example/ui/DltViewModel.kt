@@ -339,12 +339,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
                 val audit = if (blocks.isNotEmpty() && validators.isNotEmpty()) {
                     withContext(Dispatchers.Default) {
-                        DltConsensusEngine.auditChain(blocks, validators)
+                        runCatching { DltConsensusEngine.auditChain(blocks, validators) }
+                            .onFailure { android.util.Log.e("DltViewModel", "auditChain failed: ${it.message}", it) }
+                            .getOrNull()
                     }
                 } else null
 
                 val buyerPkgs = withContext(Dispatchers.Default) {
-                    DltConsensusEngine.buildBuyerPackages(blocks)
+                    runCatching { DltConsensusEngine.buildBuyerPackages(blocks) }
+                        .onFailure { android.util.Log.e("DltViewModel", "buildBuyerPackages failed: ${it.message}", it) }
+                        .getOrDefault(emptyList())
                 }
 
                 val tcpPeersById = meshEngine.discoveredPeers.value.associateBy { it.userId }
@@ -416,13 +420,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val candidateOracle = withContext(Dispatchers.Default) {
-                    DtraPriceOracle.compute(
-                        tokenStates = tokenStates,
-                        blocks = blocks,
-                        marketplaceItems = items,
-                        escrows = escrows,
-                        adminWalletAddresses = adminAddrs
-                    )
+                    runCatching {
+                        DtraPriceOracle.compute(
+                            tokenStates = tokenStates,
+                            blocks = blocks,
+                            marketplaceItems = items,
+                            escrows = escrows,
+                            adminWalletAddresses = adminAddrs
+                        )
+                    }.onFailure { android.util.Log.e("DltViewModel", "priceOracle compute failed: ${it.message}", it) }
+                        .getOrElse { lastPublishedOracleState ?: DtraPriceOracleState() }
                 }
                 val liveOracle = if (blocks.isNotEmpty()) {
                     val nowMs = System.currentTimeMillis()
@@ -433,27 +440,43 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     if (lastPublishedOracleState != gated) {
                         lastPublishedOracleState = gated
-                        persistOracleState(gated)
+                        runCatching { persistOracleState(gated) }
                     }
                     gated
                 } else {
                     lastPublishedOracleState ?: candidateOracle
                 }
-                priceOracleApiServer.updateOracleState(liveOracle)
-                contractEngine.syncLiveDeployments(blocks)
-                val syncedContract = contractEngine.syncPersistedNfts(nfts)
+                runCatching { priceOracleApiServer.updateOracleState(liveOracle) }
+                runCatching { contractEngine.syncLiveDeployments(blocks) }
+                    .onFailure { android.util.Log.e("DltViewModel", "syncLiveDeployments failed: ${it.message}", it) }
+                val syncedContract = runCatching { contractEngine.syncPersistedNfts(nfts) }
+                    .onFailure { android.util.Log.e("DltViewModel", "syncPersistedNfts failed: ${it.message}", it) }
+                    .getOrElse { contractEngine.currentState() }
 
                 val normalizedTargets = walletTargets.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
-                val newlyArrivedAlert = detectAndPersistNewDeposits(
-                    uid = identity.peerId,
-                    blocks = blocks,
-                    normalizedTargets = normalizedTargets,
-                    myNodeIds = myOwnedNodeIds,
-                    isAdmin = isAdmin
-                )
+                val newlyArrivedAlert = runCatching {
+                    detectAndPersistNewDeposits(
+                        uid = identity.peerId,
+                        blocks = blocks,
+                        normalizedTargets = normalizedTargets,
+                        myNodeIds = myOwnedNodeIds,
+                        isAdmin = isAdmin
+                    )
+                }.onFailure { android.util.Log.e("DltViewModel", "detectAndPersistNewDeposits failed: ${it.message}", it) }
+                    .getOrNull()
                 if (newlyArrivedAlert != null) {
-                    CashRegisterSoundPlayer.playCashRegisterChime(getApplication())
-                    DepositNotificationHelper.showDepositNotification(getApplication(), newlyArrivedAlert)
+                    runCatching {
+                        CashRegisterSoundPlayer.playCashRegisterChime(getApplication())
+                        DepositNotificationHelper.showDepositNotification(getApplication(), newlyArrivedAlert)
+                    }
+                }
+
+                val storageWarning = when {
+                    DltDatabase.isInMemoryFallbackActive() ->
+                        "Warning: Persistent ledger storage fell back to in-memory mode; changes will not survive app restart."
+                    !identityManager.lastVaultError.isNullOrBlank() ->
+                        identityManager.lastVaultError
+                    else -> null
                 }
 
                 _uiState.update { curr ->
@@ -461,6 +484,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     val signerValid = localNodes.any { it.id == curr.selectedSignerNodeId }
                     curr.copy(
                         isInitializing = false,
+                        cloudError = storageWarning ?: curr.cloudError,
                         currentUid = identity.peerId,
                         userDisplayName = identity.displayAlias,
                         userEmail = identity.emailAlias,
