@@ -46,6 +46,8 @@ zxingCore = "3.5.3"
 sqlcipher = "4.6.1"
 sqliteKtx = "2.4.0"
 biometric = "1.1.0"
+fragment = "1.8.6"
+appcompat = "1.7.0"
 
 
 [libraries]
@@ -107,6 +109,8 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCo
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite-ktx = { group = "androidx.sqlite", name = "sqlite-ktx", version.ref = "sqliteKtx" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 
 
 [plugins]

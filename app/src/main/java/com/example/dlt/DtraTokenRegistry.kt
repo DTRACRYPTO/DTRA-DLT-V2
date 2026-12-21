@@ -1,5 +1,6 @@
 package com.example.dlt
 
+import com.example.crypto.PqcSignatureAlgorithm
 import java.math.BigInteger
 import java.text.NumberFormat
 import java.util.Locale
@@ -131,6 +132,62 @@ object DtraTokenRegistry {
         if (normalizedPins.isEmpty()) return false
         val fp = computePublicKeySha3(sigPublicKeyBase64)
         return fp.isNotEmpty() && fp in normalizedPins
+    }
+
+    private const val ADMIN_AUTH_MARKER = ";admin_pub="
+
+    /**
+     * Appends an authentic ML-DSA-65 signature from the pinned treasury admin Identity key
+     * so consensus replay can cryptographically authorize TOKEN_LAUNCH, TOKEN_MINT, and
+     * TREASURY_SEND records even when the relay validator node uses a separate signing key.
+     */
+    fun appendAdminAuthorization(
+        payload: String,
+        adminPublicKeyBase64: String,
+        adminPrivateKeyBase64: String
+    ): String {
+        val pub = adminPublicKeyBase64.trim()
+        val priv = adminPrivateKeyBase64.trim()
+        if (pub.isEmpty() || priv.isEmpty()) return payload
+        val basePayload = payload.substringBefore(ADMIN_AUTH_MARKER)
+        val authMsg = "DTRA_ADMIN_AUTH|$basePayload".toByteArray(Charsets.UTF_8)
+        val sig = runCatching {
+            com.example.crypto.QuantumCryptoEngine.sign(
+                algorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                privateKeyBase64 = priv,
+                message = authMsg
+            )
+        }.getOrNull().orEmpty()
+        if (sig.isEmpty()) return payload
+        return "$basePayload$ADMIN_AUTH_MARKER$pub;admin_sig=$sig"
+    }
+
+    fun verifyEmbeddedAdminAuthorization(
+        payload: String,
+        pinnedKeySha3s: Set<String>
+    ): Boolean {
+        val normalizedPins = pinnedKeySha3s.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+        if (normalizedPins.isEmpty()) return false
+        val markerIdx = payload.indexOf(ADMIN_AUTH_MARKER)
+        if (markerIdx <= 0) return false
+        val basePayload = payload.substring(0, markerIdx)
+        val tail = payload.substring(markerIdx + ADMIN_AUTH_MARKER.length)
+        val tailParts = tail.split(';')
+        if (tailParts.size != 2 || !tailParts[1].startsWith("admin_sig=")) return false
+        val adminPub = tailParts[0].trim()
+        val adminSig = tailParts[1].removePrefix("admin_sig=").trim()
+        if (adminPub.isEmpty() || adminSig.isEmpty()) return false
+        val adminKeySha3 = computePublicKeySha3(adminPub)
+        if (adminKeySha3.isEmpty() || adminKeySha3 !in normalizedPins) return false
+        val authMsg = "DTRA_ADMIN_AUTH|$basePayload".toByteArray(Charsets.UTF_8)
+        return runCatching {
+            com.example.crypto.QuantumCryptoEngine.verify(
+                algorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                publicKeyBase64 = adminPub,
+                message = authMsg,
+                signatureBase64 = adminSig
+            )
+        }.getOrDefault(false)
     }
 
     /**
@@ -313,12 +370,17 @@ object DtraTokenRegistry {
         var lockedGenesisAdminKeySha3: String? = null
         fun signerKeyMatchesAdmin(rec: LedgerRecord, allowLockFirstLaunch: Boolean): Boolean {
             if (validatorsById.isEmpty() && explicitPins.isEmpty()) return true
-            val signer = validatorsById[rec.signerNodeId] ?: return explicitPins.isEmpty()
+            if (explicitPins.isNotEmpty()) {
+                val signer = validatorsById[rec.signerNodeId]
+                val signerKeySha3 = signer?.let { computePublicKeySha3(it.sigPublicKeyBase64) }.orEmpty()
+                if (signerKeySha3.isNotEmpty() && signerKeySha3 in explicitPins) {
+                    return true
+                }
+                return verifyEmbeddedAdminAuthorization(rec.payload, explicitPins)
+            }
+            val signer = validatorsById[rec.signerNodeId] ?: return true
             val signerKeySha3 = computePublicKeySha3(signer.sigPublicKeyBase64)
             if (signerKeySha3.isEmpty()) return false
-            if (explicitPins.isNotEmpty()) {
-                return signerKeySha3 in explicitPins
-            }
             val locked = lockedGenesisAdminKeySha3
             if (locked != null) {
                 return signerKeySha3 == locked

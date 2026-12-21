@@ -1043,17 +1043,23 @@ class DltRepository(
 
     suspend fun launchNativeTokensSuite(
         tokensToLaunch: List<DtraNativeTokenSpec>,
-        signerNodeId: String
+        signerNodeId: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
-            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+                ?: nodes.first()
             val now = DltConsensusEngine.quantizePublicTimestamp()
             val records = tokensToLaunch.map { spec ->
                 DltConsensusEngine.createTokenLaunchRecord(
                     token = spec,
                     signerNode = signer,
-                    timestampMillis = now
+                    timestampMillis = now,
+                    adminPublicKeyBase64 = adminPublicKeyBase64,
+                    adminPrivateKeyBase64 = adminPrivateKeyBase64
                 )
             }
             settleInstantRecords(records, signer, nodes)
@@ -1063,17 +1069,23 @@ class DltRepository(
 
     suspend fun launchTokensAndContractsOneClick(
         tokensToLaunch: List<DtraNativeTokenSpec>,
-        signerNodeId: String
+        signerNodeId: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
-            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+                ?: nodes.first()
             val now = DltConsensusEngine.quantizePublicTimestamp()
             val tokenRecords = tokensToLaunch.map { spec ->
                 DltConsensusEngine.createTokenLaunchRecord(
                     token = spec,
                     signerNode = signer,
-                    timestampMillis = now
+                    timestampMillis = now,
+                    adminPublicKeyBase64 = adminPublicKeyBase64,
+                    adminPrivateKeyBase64 = adminPrivateKeyBase64
                 )
             }
             val contractRecords = DtraContractModule.entries.map { mod ->
@@ -1097,18 +1109,24 @@ class DltRepository(
         newTotalSupply: BigInteger,
         memo: String,
         signerNodeId: String,
-        txAddress: String
+        txAddress: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
-            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+                ?: nodes.first()
             val rec = DltConsensusEngine.createTokenMintRecord(
                 token = spec,
                 mintAmount = mintAmount,
                 newTotalSupply = newTotalSupply,
                 memo = memo,
                 signerNode = signer,
-                txAddress = txAddress
+                txAddress = txAddress,
+                adminPublicKeyBase64 = adminPublicKeyBase64,
+                adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
             settleInstantRecord(rec, signer, nodes)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint SAFETH Cash.")
@@ -1126,11 +1144,15 @@ class DltRepository(
         executeZkPrivacy: Boolean = true,
         ringKeyPair: DagRingSignatureEngine.DagRingKeyPair? = null,
         peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
-        recipientKemPublicKeyBase64: String? = null
+        recipientKemPublicKeyBase64: String? = null,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
         runCatching {
             val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
-            val signer = nodes.find { it.id == signerNodeId } ?: nodes.first()
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline }
+                ?: nodes.first()
             var rec = DltConsensusEngine.createTreasurySendRecord(
                 token = spec,
                 amount = amount,
@@ -1138,7 +1160,9 @@ class DltRepository(
                 paymentRef = paymentRef,
                 memo = memo,
                 signerNode = signer,
-                txAddress = txAddress
+                txAddress = txAddress,
+                adminPublicKeyBase64 = adminPublicKeyBase64,
+                adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
             if (executeZkPrivacy && ringKeyPair != null) {
                 val blocks = loadCurrentBlocksAsc()
@@ -1468,7 +1492,8 @@ class DltRepository(
         nodes: List<ValidatorNode>
     ): LedgerBlock? = ledgerWriteMutex.withLock {
         val onlineNodes = nodes.filter { it.isOnline }
-        if (onlineNodes.size < DltConsensusEngine.BFT_MIN_QUORUM) {
+        val localOnline = onlineNodes.filter { it.sigPrivateKeyBase64.isNotBlank() }
+        if (localOnline.size < DltConsensusEngine.BFT_MIN_QUORUM) {
             dao.insertRecords(records.map { it.toEntity() })
             return@withLock null
         }
@@ -1485,13 +1510,13 @@ class DltRepository(
         if (dedupedBatch.isEmpty()) return@withLock null
 
         val lastBlock = dao.getBlocksAscOnce().maxByOrNull { it.index } ?: return@withLock null
-        val proposer = if (signer.isOnline) signer else onlineNodes.first()
-        val peerGossip = onlineNodes.firstOrNull { it.id != proposer.id } ?: proposer
+        val proposer = if (signer.isOnline && signer.sigPrivateKeyBase64.isNotBlank()) signer else localOnline.first()
+        val peerGossip = localOnline.firstOrNull { it.id != proposer.id } ?: proposer
         val otherParentHash = QuantumCryptoEngine.sha3_256Hex(
             "${lastBlock.merkleRoot}|${peerGossip.sigFingerprint}|${lastBlock.index + 1}"
         )
 
-        val sealed = DltConsensusEngine.sealConsensusRound(
+        val sealedResult = DltConsensusEngine.sealConsensusRound(
             nextIndex = lastBlock.index + 1,
             previousHash = lastBlock.blockHash,
             otherParentHash = otherParentHash,
@@ -1499,9 +1524,10 @@ class DltRepository(
             proposer = proposer,
             allNodes = nodes,
             quantizeTimestamps = true
-        ).getOrNull() ?: run {
+        )
+        val sealed = sealedResult.getOrElse { err ->
             dao.insertRecords(dedupedBatch.map { it.toEntity() })
-            return@withLock null
+            throw err
         }
 
         dao.insertBlock(sealed.toEntity())

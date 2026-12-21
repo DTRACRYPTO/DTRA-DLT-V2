@@ -108,6 +108,9 @@ object QrCodeUtils {
         rowStride: Int,
         pixelStride: Int
     ): ByteArray {
+        if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride <= 0) {
+            return ByteArray(0)
+        }
         val dup = buffer.duplicate()
         dup.rewind()
         val out = ByteArray(width * height)
@@ -118,14 +121,14 @@ object QrCodeUtils {
         val rowData = ByteArray(rowStride)
         for (y in 0 until height) {
             val rowStart = y * rowStride
-            if (rowStart >= dup.limit()) break
+            if (rowStart < 0 || rowStart >= dup.limit()) break
             dup.position(rowStart)
             val copyLen = minOf(rowStride, dup.remaining())
             dup.get(rowData, 0, copyLen)
             val outOffset = y * width
             for (x in 0 until width) {
                 val srcIdx = x * pixelStride
-                if (srcIdx < copyLen) {
+                if (srcIdx in 0 until copyLen) {
                     out[outOffset + x] = rowData[srcIdx]
                 }
             }

@@ -1935,7 +1935,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     fun launchAllSmartContracts() {
         val state = _uiState.value
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update { it.copy(contractDeployMessage = msg, contractDeployIsError = true, statusMessage = msg) }
+                return
+            }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, contractDeployMessage = "Deploying 5 smart contracts onto P2P DAG…", contractDeployIsError = false) }
             repository.launchSmartContractsSuite(caller.id).onSuccess { round ->
@@ -2153,15 +2158,28 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val toLaunch = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
         if (toLaunch.isEmpty()) return
+        val activeIdentity = activeIdentityFlow.value
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update { it.copy(contractDeployMessage = msg, contractDeployIsError = true, statusMessage = msg) }
+                return
+            }
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
-            repository.launchNativeTokensSuite(toLaunch, caller.id).onSuccess { round ->
+            _uiState.update { it.copy(isBusy = true, contractDeployMessage = "Deploying ${toLaunch.size} native token(s)…", contractDeployIsError = false) }
+            repository.launchNativeTokensSuite(
+                tokensToLaunch = toLaunch,
+                signerNodeId = caller.id,
+                adminPublicKeyBase64 = activeIdentity.pgpPublicKeyBase64,
+                adminPrivateKeyBase64 = activeIdentity.pgpPrivateKeyBase64
+            ).onSuccess { round ->
                 triggerDandelionBroadcast()
-                _uiState.update { it.copy(isBusy = false, statusMessage = "Launched SFT 21M, DTRA 10M & Safeth Cash 3.14B on Round #${round.consensusRound}.") }
+                val okMsg = "Launched SFT 21M, DTRA 10M & Safeth Cash 3.14B on Round #${round.consensusRound}."
+                _uiState.update { it.copy(isBusy = false, contractDeployMessage = okMsg, contractDeployIsError = false, statusMessage = okMsg) }
             }.onFailure { err ->
-                _uiState.update { it.copy(isBusy = false, statusMessage = err.message) }
+                val msg = err.message ?: "Token launch failed"
+                _uiState.update { it.copy(isBusy = false, contractDeployMessage = msg, contractDeployIsError = true, statusMessage = msg) }
             }
         }
     }
@@ -2224,7 +2242,21 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update {
+                    it.copy(
+                        isPinnedTreasuryAdmin = activeIdentity.isTreasuryAdmin,
+                        adminPubKeyBase64 = activeIdentity.pgpPublicKeyBase64,
+                        hasAnyAdminPin = identityManager.pinnedAdminKeySha3s().isNotEmpty(),
+                        contractDeployMessage = msg,
+                        contractDeployIsError = true,
+                        statusMessage = msg
+                    )
+                }
+                return
+            }
         val unlaunchedTokens = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
         val pinnedKeys = identityManager.pinnedAdminKeySha3s()
         val pinnedKeysArg = pinnedKeys.joinToString(",")
@@ -2269,7 +2301,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            repository.launchTokensAndContractsOneClick(unlaunchedTokens, caller.id).onSuccess { round ->
+            repository.launchTokensAndContractsOneClick(
+                tokensToLaunch = unlaunchedTokens,
+                signerNodeId = caller.id,
+                adminPublicKeyBase64 = activeIdentity.pgpPublicKeyBase64,
+                adminPrivateKeyBase64 = activeIdentity.pgpPrivateKeyBase64
+            ).onSuccess { round ->
                 val updated = withContext(Dispatchers.Default) {
                     contractEngine.launchAllContractsOnDlt(caller, round.consensusRound)
                 }
@@ -2318,10 +2355,23 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val allowed = validation as MintValidationResult.Allowed
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                _uiState.update { it.copy(statusMessage = "Validator nodes are still initializing — please try again.") }
+                return
+            }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            repository.mintSafethCashSupply(allowed.spec, allowed.mintAmount, allowed.newTotalSupply, memo, caller.id, state.activeRandomDtraAddress)
+            repository.mintSafethCashSupply(
+                spec = allowed.spec,
+                mintAmount = allowed.mintAmount,
+                newTotalSupply = allowed.newTotalSupply,
+                memo = memo,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                adminPublicKeyBase64 = identity.pgpPublicKeyBase64,
+                adminPrivateKeyBase64 = identity.pgpPrivateKeyBase64
+            )
                 .onSuccess { round ->
                     triggerDandelionBroadcast()
                     _uiState.update {
@@ -2379,7 +2429,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 executeZkPrivacy = executeZkPrivacy,
                 ringKeyPair = identity.toDagRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
-                recipientKemPublicKeyBase64 = findRecipientKemKey(allowed.recipientAddress, state.peerWallets)
+                recipientKemPublicKeyBase64 = findRecipientKemKey(allowed.recipientAddress, state.peerWallets),
+                adminPublicKeyBase64 = identity.pgpPublicKeyBase64,
+                adminPrivateKeyBase64 = identity.pgpPrivateKeyBase64
             )
             res.onSuccess { round ->
                 triggerDandelionBroadcast()

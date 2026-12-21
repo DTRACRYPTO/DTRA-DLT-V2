@@ -224,15 +224,23 @@ object DltConsensusEngine {
     fun createTokenLaunchRecord(
         token: DtraNativeTokenSpec,
         signerNode: ValidatorNode,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): LedgerRecord {
         val capLabel = token.maxSupply?.let(DtraTokenRegistry::formatWholeUnits) ?: "UNLIMITED"
         val genesisLabel = DtraTokenRegistry.formatWholeUnits(token.genesisSupply)
+        val basePayload = DtraTokenRegistry.buildLaunchPayload(token)
+        val signedPayload = DtraTokenRegistry.appendAdminAuthorization(
+            payload = basePayload,
+            adminPublicKeyBase64 = adminPublicKeyBase64,
+            adminPrivateKeyBase64 = adminPrivateKeyBase64
+        )
         return createSignedRecord(
             recordType = RecordType.TOKEN_LAUNCH,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Launch ${token.displayName} (${token.symbol}): $genesisLabel (Cap: $capLabel)",
-            payload = DtraTokenRegistry.buildLaunchPayload(token),
+            payload = signedPayload,
             rowCount = 1,
             dataBytes = 256L,
             contributionCredits = 0L, // Keep 0 so CSV faucet balance & Firestore <=1e9 cap stay intact
@@ -250,19 +258,27 @@ object DltConsensusEngine {
         memo: String,
         signerNode: ValidatorNode,
         timestampMillis: Long = System.currentTimeMillis(),
-        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): LedgerRecord {
         require(token.isMintable && token.maxSupply == null) {
             "Cannot mint fixed-cap token ${token.symbol}"
         }
         val deltaLabel = DtraTokenRegistry.formatWholeUnits(mintAmount)
         val totalLabel = DtraTokenRegistry.formatWholeUnits(newTotalSupply)
+        val basePayload = DtraTokenRegistry.buildMintPayload(token, mintAmount, newTotalSupply, memo) +
+            DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val signedPayload = DtraTokenRegistry.appendAdminAuthorization(
+            payload = basePayload,
+            adminPublicKeyBase64 = adminPublicKeyBase64,
+            adminPrivateKeyBase64 = adminPrivateKeyBase64
+        )
         return createSignedRecord(
             recordType = RecordType.TOKEN_MINT,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Mint +$deltaLabel ${token.symbol} (Total: $totalLabel)",
-            payload = DtraTokenRegistry.buildMintPayload(token, mintAmount, newTotalSupply, memo) +
-                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
+            payload = signedPayload,
             rowCount = 1,
             dataBytes = 192L,
             contributionCredits = 0L,
@@ -281,21 +297,29 @@ object DltConsensusEngine {
         memo: String,
         signerNode: ValidatorNode,
         timestampMillis: Long = System.currentTimeMillis(),
-        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
     ): LedgerRecord {
         val amtLabel = DtraTokenRegistry.formatWholeUnits(amount)
         val cleanRecipient = recipientAddress.trim()
+        val basePayload = DtraTokenRegistry.buildTreasurySendPayload(
+            spec = token,
+            amount = amount,
+            recipientAddress = cleanRecipient,
+            paymentRef = paymentRef,
+            memo = memo
+        ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val signedPayload = DtraTokenRegistry.appendAdminAuthorization(
+            payload = basePayload,
+            adminPublicKeyBase64 = adminPublicKeyBase64,
+            adminPrivateKeyBase64 = adminPrivateKeyBase64
+        )
         return createSignedRecord(
             recordType = RecordType.TREASURY_SEND,
             dataSource = DataSourcePlatform.SYSTEM,
             subject = "Treasury Send $amtLabel ${token.symbol} -> ${cleanRecipient.take(18)}…",
-            payload = DtraTokenRegistry.buildTreasurySendPayload(
-                spec = token,
-                amount = amount,
-                recipientAddress = cleanRecipient,
-                paymentRef = paymentRef,
-                memo = memo
-            ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
+            payload = signedPayload,
             rowCount = 1,
             dataBytes = 208L,
             contributionCredits = 0L,
@@ -676,7 +700,15 @@ object DltConsensusEngine {
         )
 
         val blockHashBytes = blockHash.toByteArray(Charsets.UTF_8)
-        val votes = onlineNodes.map { validator ->
+        val localSigningNodes = onlineNodes.filter { it.sigPrivateKeyBase64.isNotBlank() }
+        if (localSigningNodes.size < BFT_MIN_QUORUM) {
+            return Result.failure(
+                IllegalStateException(
+                    "DAG-style BFT quorum requires at least $BFT_MIN_QUORUM online local validator keys (currently ${localSigningNodes.size}/${onlineNodes.size})."
+                )
+            )
+        }
+        val votes = localSigningNodes.map { validator ->
             val sig = QuantumCryptoEngine.sign(
                 algorithm = validator.sigAlgorithm,
                 privateKeyBase64 = validator.sigPrivateKeyBase64,
@@ -690,7 +722,9 @@ object DltConsensusEngine {
             )
         }
 
-        val replicationTarget = onlineNodes.firstOrNull { it.id != proposer.id } ?: proposer
+        val replicationTarget = onlineNodes.firstOrNull { it.id != proposer.id && it.kemPrivateKeyBase64.isNotBlank() }
+            ?: onlineNodes.firstOrNull { it.kemPrivateKeyBase64.isNotBlank() }
+            ?: proposer
         val replicationPayload = "GOSSIP_SYNC|ROUND:$consensusRound|HASH:$blockHash|MERKLE:$merkleRoot|CREDITS:${indexedRecords.sumOf { it.contributionCredits }}"
         val envelope = QuantumCryptoEngine.kemEncapsulateAndEncrypt(
             recipientKemPublicKeyBase64 = replicationTarget.kemPublicKeyBase64,

@@ -376,6 +376,7 @@ fun QrScannerDialog(
     var lastHintTimeMs by remember { mutableLongStateOf(0L) }
     val invalidAddressMsg = stringResource(R.string.qr_invalid_address)
     val invalidPeerMsg = stringResource(R.string.qr_invalid_peer)
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -384,10 +385,31 @@ fun QrScannerDialog(
         permissionRequested = true
     }
 
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(Unit) {
         if (!hasCameraPermission && !permissionRequested) {
             permissionRequested = true
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+            runCatching {
+                permissionLauncher.launch(Manifest.permission.CAMERA)
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "Unable to request camera permission.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -521,7 +543,17 @@ fun QrScannerDialog(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
-                                onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                                onClick = {
+                                    runCatching {
+                                        permissionLauncher.launch(Manifest.permission.CAMERA)
+                                    }.onFailure { err ->
+                                        Toast.makeText(
+                                            context,
+                                            err.message ?: "Unable to request camera permission.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
                                 modifier = Modifier.testTag("qr_grant_camera_button")
                             ) {
@@ -530,11 +562,19 @@ fun QrScannerDialog(
                             Spacer(modifier = Modifier.height(6.dp))
                             TextButton(
                                 onClick = {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
+                                    runCatching {
+                                        val intent = Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null)
+                                        )
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "Unable to open app settings.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 },
                                 modifier = Modifier.testTag("qr_open_settings_button")
                             ) {
@@ -578,58 +618,68 @@ private fun CameraQrPreviewBox(
 
     DisposableEffect(lifecycleOwner, previewView) {
         val mainExecutor = ContextCompat.getMainExecutor(context)
-        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        var isDisposed = false
         var boundProvider: ProcessCameraProvider? = null
+        var boundAnalysis: ImageAnalysis? = null
 
-        cameraProviderFuture.addListener({
-            runCatching {
-                val provider = cameraProviderFuture.get()
-                boundProvider = provider
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = previewView.surfaceProvider
-                }
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                    .also { analyzerUseCase ->
-                        analyzerUseCase.setAnalyzer(analysisExecutor) { imageProxy ->
-                            try {
-                                if (!scanConsumed.get()) {
-                                    val text = QrCodeUtils.decodeQrFromImageProxy(imageProxy)
-                                    if (!text.isNullOrBlank()) {
-                                        mainExecutor.execute {
-                                            if (!scanConsumed.get() && latestCallback(text)) {
-                                                scanConsumed.set(true)
+        val cameraProviderFutureResult = runCatching { ProcessCameraProvider.getInstance(context) }
+        cameraProviderFutureResult.onSuccess { cameraProviderFuture ->
+            cameraProviderFuture.addListener({
+                if (isDisposed) return@addListener
+                runCatching {
+                    val provider = cameraProviderFuture.get()
+                    if (isDisposed) return@runCatching
+                    boundProvider = provider
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                        .also { analyzerUseCase ->
+                            analyzerUseCase.setAnalyzer(analysisExecutor) { imageProxy ->
+                                try {
+                                    if (!isDisposed && !scanConsumed.get()) {
+                                        val text = QrCodeUtils.decodeQrFromImageProxy(imageProxy)
+                                        if (!text.isNullOrBlank()) {
+                                            mainExecutor.execute {
+                                                if (!isDisposed && !scanConsumed.get() && latestCallback(text)) {
+                                                    scanConsumed.set(true)
+                                                }
                                             }
                                         }
                                     }
+                                } catch (_: Exception) {
+                                    // Ignore malformed frame buffers so analyzer thread never crashes app
+                                } finally {
+                                    imageProxy.close()
                                 }
-                            } finally {
-                                imageProxy.close()
                             }
                         }
-                    }
+                    boundAnalysis = analysis
 
-                provider.unbindAll()
-                val selector = CameraSelector.DEFAULT_BACK_CAMERA
-                if (provider.hasCamera(selector)) {
+                    provider.unbindAll()
+                    val selector = when {
+                        provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+                        provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+                        else -> throw IllegalStateException("No camera hardware available on this device.")
+                    }
                     camera = provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
-                } else {
-                    camera = provider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_FRONT_CAMERA,
-                        preview,
-                        analysis
-                    )
+                }.onFailure { err ->
+                    if (!isDisposed) {
+                        cameraError = err.message ?: "Unable to start camera preview."
+                    }
                 }
-            }.onFailure { err ->
-                cameraError = err.message ?: "Unable to start camera preview."
-            }
-        }, mainExecutor)
+            }, mainExecutor)
+        }.onFailure { err ->
+            cameraError = err.message ?: "Camera service is unavailable on this device."
+        }
 
         onDispose {
+            isDisposed = true
+            runCatching { boundAnalysis?.clearAnalyzer() }
             runCatching { boundProvider?.unbindAll() }
-            analysisExecutor.shutdown()
+            runCatching { analysisExecutor.shutdown() }
         }
     }
 
@@ -726,8 +776,10 @@ private fun CameraQrPreviewBox(
                     IconButton(
                         onClick = {
                             val next = !torchEnabled
-                            torchEnabled = next
-                            camera?.cameraControl?.enableTorch(next)
+                            runCatching {
+                                camera?.cameraControl?.enableTorch(next)
+                                torchEnabled = next
+                            }
                         },
                         modifier = Modifier.testTag("qr_toggle_torch_button")
                     ) {

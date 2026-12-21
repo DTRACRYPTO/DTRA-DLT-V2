@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -8,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -82,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1578,12 +1582,43 @@ private fun CreateListingCard(
         selectedCategory
     }
 
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { saved ->
-        if (saved) {
-            pendingCameraFile?.let(onCaptureItemPhoto)
+        val path = pendingCameraFilePath
+        pendingCameraFilePath = null
+        if (saved && !path.isNullOrBlank()) {
+            onCaptureItemPhoto(File(path))
+        }
+    }
+
+    val launchCameraCapture: () -> Unit = {
+        runCatching {
+            val (uri, file) = ImageNftVault.createCameraCaptureUri(context)
+            pendingCameraFilePath = file.absolutePath
+            takePictureLauncher.launch(uri)
+        }.onFailure { err ->
+            pendingCameraFilePath = null
+            Toast.makeText(
+                context,
+                err.message ?: "No camera app available.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            Toast.makeText(
+                context,
+                "Camera permission is required to take a product photo.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1710,16 +1745,22 @@ private fun CreateListingCard(
 
                         OutlinedButton(
                             onClick = {
-                                runCatching {
-                                    val (uri, file) = ImageNftVault.createCameraCaptureUri(context)
-                                    pendingCameraFile = file
-                                    takePictureLauncher.launch(uri)
-                                }.onFailure { err ->
-                                    Toast.makeText(
-                                        context,
-                                        err.message ?: "No camera app available.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    launchCameraCapture()
+                                } else {
+                                    runCatching {
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                    }.onFailure { err ->
+                                        Toast.makeText(
+                                            context,
+                                            err.message ?: "Unable to request camera permission.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             },
                             enabled = !isBusy,

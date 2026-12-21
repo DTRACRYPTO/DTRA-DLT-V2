@@ -232,6 +232,141 @@ class MainnetHardeningSecurityTest {
         )
     }
 
+    @Test
+    fun treasuryAdmin_identityKeyPinned_launchMintAndSend_populateBalancesAndRejectForgeries() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val mgr = P2pIdentityManager(ctx)
+        val adminIdentity = mgr.pinActiveIdentityAsTreasuryAdmin() ?: mgr.getOrCreateActiveIdentity()
+        val pins = mgr.pinnedAdminKeySha3s()
+        assertTrue(pins.isNotEmpty())
+
+        fun makeNode(id: String, name: String): ValidatorNode {
+            val sigKp = QuantumCryptoEngine.generateSignatureKeyPair(PqcSignatureAlgorithm.ML_DSA_65)
+            val kemKp = QuantumCryptoEngine.generateKemKeyPair()
+            return ValidatorNode(
+                id = id,
+                name = name,
+                role = "Validator",
+                isOnline = true,
+                sigAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                sigPublicKeyBase64 = sigKp.publicKeyBase64,
+                sigPrivateKeyBase64 = sigKp.privateKeyBase64,
+                sigFingerprint = sigKp.fingerprintSha3,
+                kemPublicKeyBase64 = kemKp.publicKeyBase64,
+                kemPrivateKeyBase64 = kemKp.privateKeyBase64,
+                kemFingerprint = kemKp.fingerprintSha3
+            )
+        }
+        val n1 = makeNode("v1", "Node-Alpha")
+        val n2 = makeNode("v2", "Node-Beta")
+        val n3 = makeNode("v3", "Node-Gamma")
+        val n4 = makeNode("v4", "Node-Delta")
+        val remoteNoKeys = ValidatorNode(
+            id = "remote_peer_1",
+            name = "RemotePeer",
+            role = "Relay",
+            isOnline = true,
+            sigAlgorithm = PqcSignatureAlgorithm.ML_DSA_65,
+            sigPublicKeyBase64 = n1.sigPublicKeyBase64,
+            sigPrivateKeyBase64 = "",
+            sigFingerprint = n1.sigFingerprint,
+            kemPublicKeyBase64 = n1.kemPublicKeyBase64,
+            kemPrivateKeyBase64 = "",
+            kemFingerprint = n1.kemFingerprint
+        )
+        val allNodes = listOf(n1, n2, n3, n4, remoteNoKeys)
+
+        val tokenLaunchRecords = DtraTokenRegistry.allSpecs.map { spec ->
+            DltConsensusEngine.createTokenLaunchRecord(
+                token = spec,
+                signerNode = n1,
+                timestampMillis = 1_000L,
+                adminPublicKeyBase64 = adminIdentity.pgpPublicKeyBase64,
+                adminPrivateKeyBase64 = adminIdentity.pgpPrivateKeyBase64
+            )
+        }
+        val contractLaunchRecords = com.example.dlt.DtraContractModule.entries.map { mod ->
+            DltConsensusEngine.createContractLaunchRecord(
+                contractName = mod.contractName,
+                contractAddress = mod.contractAddress,
+                purpose = mod.summary,
+                signerNode = n1,
+                timestampMillis = 1_000L
+            )
+        }
+        val b1 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 0,
+            previousHash = "0".repeat(64),
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("ROOT"),
+            pendingRecords = tokenLaunchRecords + contractLaunchRecords,
+            proposer = n1,
+            allNodes = allNodes,
+            timestampMillis = 1_500L
+        ).getOrThrow()
+
+        val forgedMint = DltConsensusEngine.createTokenMintRecord(
+            token = DtraTokenRegistry.SAFETH_CASH,
+            mintAmount = java.math.BigInteger("999999"),
+            newTotalSupply = java.math.BigInteger("3140999999"),
+            memo = "Forged without admin key",
+            signerNode = n2,
+            timestampMillis = 2_000L
+        )
+        val validMint = DltConsensusEngine.createTokenMintRecord(
+            token = DtraTokenRegistry.SAFETH_CASH,
+            mintAmount = java.math.BigInteger("1000000"),
+            newTotalSupply = java.math.BigInteger("3141000000"),
+            memo = "Valid admin mint",
+            signerNode = n1,
+            timestampMillis = 2_100L,
+            adminPublicKeyBase64 = adminIdentity.pgpPublicKeyBase64,
+            adminPrivateKeyBase64 = adminIdentity.pgpPrivateKeyBase64
+        )
+        val buyerAddr = "dtra-pq1buyer9876543210abcd"
+        val validSend = DltConsensusEngine.createTreasurySendRecord(
+            token = DtraTokenRegistry.SAFETH_TOKEN,
+            amount = java.math.BigInteger("500"),
+            recipientAddress = buyerAddr,
+            paymentRef = "Order-1",
+            memo = "Valid send",
+            signerNode = n1,
+            timestampMillis = 2_200L,
+            adminPublicKeyBase64 = adminIdentity.pgpPublicKeyBase64,
+            adminPrivateKeyBase64 = adminIdentity.pgpPrivateKeyBase64
+        )
+        val b2 = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 1,
+            previousHash = b1.blockHash,
+            otherParentHash = b1.blockHash,
+            pendingRecords = listOf(forgedMint, validMint, validSend),
+            proposer = n1,
+            allNodes = allNodes,
+            timestampMillis = 2_500L
+        ).getOrThrow()
+
+        val states = DtraTokenRegistry.deriveTokenStates(
+            blocks = listOf(b1, b2),
+            adminWalletAddresses = setOf(adminIdentity.mainWalletAddress),
+            validatorsById = allNodes.associateBy { it.id },
+            pinnedAdminKeySha3s = pins
+        )
+        assertTrue("All 3 tokens must be live when signed with pinned Identity ML-DSA-65 key", states.all { it.isLaunched })
+        val cash = states.first { it.spec.symbol == "SAFETH" }
+        assertEquals(java.math.BigInteger("3141000000"), cash.currentSupply)
+        assertEquals(1, cash.mintCount)
+        val sft = states.first { it.spec.symbol == "SFT" }
+        assertEquals(java.math.BigInteger("20999500"), sft.treasuryBalance)
+        assertEquals(java.math.BigInteger("500"), sft.distributedSupply)
+        val dtra = states.first { it.spec.symbol == "DTRA" }
+        assertEquals(java.math.BigInteger("10000000"), dtra.treasuryBalance)
+
+        val liveContracts = (b1.records + b2.records)
+            .filter { it.recordType == RecordType.CONTRACT_LAUNCH }
+            .mapNotNull { com.example.dlt.DtraTransactionPolicy.parsePayloadField(it.payload, "addr") }
+            .toSet()
+        assertEquals(com.example.dlt.DtraContractModule.entries.size, liveContracts.size)
+    }
+
     // ==================== 3. Mutually Authenticated PQ P2P Channel ====================
 
     @Test

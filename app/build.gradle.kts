@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.dtraquantum.vqxkzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 38
-    versionName = "38.0"
+    versionCode = 39
+    versionName = "39.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -131,6 +131,8 @@ dependencies {
   implementation(libs.sqlcipher.android)
   implementation(libs.androidx.sqlite.ktx)
   implementation(libs.androidx.biometric)
+  implementation(libs.androidx.fragment)
+  implementation(libs.androidx.appcompat)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

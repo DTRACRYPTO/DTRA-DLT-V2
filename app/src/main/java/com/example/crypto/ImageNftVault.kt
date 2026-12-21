@@ -53,7 +53,7 @@ object ImageNftVault {
             require(sourceFile.exists() && sourceFile.length() > 0L) {
                 "Captured camera image is empty or missing."
             }
-            val rawBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath)
+            val rawBitmap = decodeSampledBitmapFromFile(sourceFile.absolutePath, maxDimension = 1080)
                 ?: error("Unable to decode captured item picture.")
             val normalized = downscaleIfNeeded(rawBitmap, maxDimension = 1080)
             val result = writeBitmapToVault(context, normalized, nftIdHint)
@@ -67,14 +67,42 @@ object ImageNftVault {
     fun sealImageUriToVault(context: Context, imageUri: Uri, nftIdHint: String): Result<SealedNftImage> {
         init(context)
         return runCatching {
-            val rawBitmap = context.contentResolver.openInputStream(imageUri)?.use { input ->
-                BitmapFactory.decodeStream(input)
-            } ?: error("Unable to decode uploaded product image.")
+            val rawBitmap = decodeSampledBitmapFromUri(context, imageUri, maxDimension = 1080)
+                ?: error("Unable to decode uploaded product image.")
             val normalized = downscaleIfNeeded(rawBitmap, maxDimension = 1080)
             val result = writeBitmapToVault(context, normalized, nftIdHint)
             if (normalized !== rawBitmap) normalized.recycle()
             rawBitmap.recycle()
             result
+        }
+    }
+
+    private fun calculateInSampleSize(rawWidth: Int, rawHeight: Int, maxDimension: Int): Int {
+        var inSampleSize = 1
+        val maxSide = maxOf(rawWidth, rawHeight)
+        while (maxSide / inSampleSize > maxDimension * 2) {
+            inSampleSize *= 2
+        }
+        return inSampleSize.coerceAtLeast(1)
+    }
+
+    private fun decodeSampledBitmapFromFile(path: String, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeFile(path, opts)
+    }
+
+    private fun decodeSampledBitmapFromUri(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, bounds)
+        }
+        val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, opts)
         }
     }
 
