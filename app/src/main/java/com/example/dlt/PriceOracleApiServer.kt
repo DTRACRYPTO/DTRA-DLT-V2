@@ -1,11 +1,15 @@
 package com.example.dlt
 
+import com.example.dlt.contracts.DexOrderListing
+import com.example.dlt.contracts.DexOrderStatus
+import com.example.dlt.contracts.DtraHashDeltaDex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.math.BigInteger
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -34,6 +38,8 @@ data class ExchangeTokenPriceDto(
     val totalSupply: String,
     val maxSupply: String,
     val isMintable: Boolean,
+    val issuerName: String = "Safeth Ministries",
+    val isCustomOnboarded: Boolean = false,
     val updateIntervalSeconds: Long = 86_400L,
     val updateCadenceLabel: String = "1x / 24h",
     val lastUpdatedEpochMs: Long = 0L,
@@ -82,11 +88,94 @@ data class ExchangeCompactTickerResponseDto(
 )
 
 @Serializable
+data class DexOrderBookEntryDto(
+    val orderId: String,
+    val side: String,
+    val symbol: String,
+    val tokenName: String,
+    val contractAddress: String,
+    val issuerName: String,
+    val initialAmount: String,
+    val remainingAmount: String,
+    val filledAmount: String,
+    val requestedPrice: String,
+    val requestedPriceDecimal: Double,
+    val quoteSymbol: String,
+    val settlementQuoteSymbol: String,
+    val totalQuoteAmount: String,
+    val estimatedUsdPrice: Double,
+    val sellerAddress: String,
+    val sellerName: String,
+    val status: String,
+    val roundNumber: Long,
+    val createdAtEpochMs: Long
+)
+
+@Serializable
+data class ApiTokenCatalogEntryDto(
+    val symbol: String,
+    val name: String,
+    val contractAddress: String,
+    val issuerName: String,
+    val isCustomOnboarded: Boolean,
+    val isLaunched: Boolean,
+    val isMintable: Boolean,
+    val currentSupply: String,
+    val maxSupply: String,
+    val oraclePriceUsd: Double,
+    val bestAskPrice: String?,
+    val bestAskQuoteSymbol: String?,
+    val openOrdersCount: Int
+)
+
+@Serializable
+data class ApiTokensResponseDto(
+    val schema: String,
+    val network: String,
+    val dexRepoUrl: String,
+    val updatedAtEpochMs: Long,
+    val updatedAtIso: String,
+    val tokenCount: Int,
+    val tokens: List<ApiTokenCatalogEntryDto>
+)
+
+@Serializable
+data class DexOrderBookResponseDto(
+    val schema: String,
+    val network: String,
+    val dexRepoUrl: String,
+    val apiBaseUrl: String,
+    val updatedAtEpochMs: Long,
+    val updatedAtIso: String,
+    val openOrdersCount: Int,
+    val totalOrdersCount: Int,
+    val tokensCount: Int,
+    val orders: List<DexOrderBookEntryDto>
+)
+
+@Serializable
+data class DexSummaryResponseDto(
+    val schema: String,
+    val network: String,
+    val dexRepoUrl: String,
+    val apiBaseUrl: String,
+    val updatedAtEpochMs: Long,
+    val updatedAtIso: String,
+    val walletAddress: String,
+    val walletBalances: Map<String, String>,
+    val prices: Map<String, Double>,
+    val tokens: List<ApiTokenCatalogEntryDto>,
+    val openOrdersCount: Int,
+    val orders: List<DexOrderBookEntryDto>
+)
+
+@Serializable
 data class OracleHealthResponseDto(
     val status: String,
     val service: String,
     val schema: String,
     val network: String,
+    val dexRepoUrl: String = DtraHashDeltaDex.GITHUB_REPO_URL,
     val supportedSymbols: List<String>,
     val endpoints: List<String>,
     val updatedAtEpochMs: Long,
@@ -100,10 +189,19 @@ data class OracleErrorResponseDto(
     val endpoints: List<String>
 )
 
+data class DexApiLiveSnapshot(
+    val allTokens: List<LaunchedTokenState> = DtraTokenRegistry.deriveTokenStates(emptyList()),
+    val orders: List<DexOrderListing> = emptyList(),
+    val walletAddress: String = "",
+    val walletBalances: Map<String, BigInteger> = emptyMap(),
+    val baseUrl: String = "http://127.0.0.1:${PriceOracleApiServer.DEFAULT_PORT}"
+)
+
 object PriceOracleApiFormatter {
     const val SCHEMA_VERSION = "dtra-price-oracle-v1"
+    const val DEX_SCHEMA_VERSION = "dtra-hashdelta-dex-v1"
     const val NETWORK_SCOPE = "dtra-pqc-p2p-mainnet-v1"
-    const val SERVICE_NAME = "DTRA Quantum Price Oracle API"
+    const val SERVICE_NAME = "DTRA Quantum Exchange & HashDelta DEX API"
 
     val SUPPORTED_SYMBOLS = listOf(
         DtraTokenRegistry.SAFETH_CASH.symbol,
@@ -115,6 +213,10 @@ object PriceOracleApiFormatter {
         "/api/v1/prices",
         "/api/v1/prices/{symbol}",
         "/api/v1/ticker",
+        "/api/v1/tokens",
+        "/api/v1/orderbook",
+        "/api/v1/dex/orders",
+        "/api/v1/dex/summary",
         "/api/v1/health"
     )
 
@@ -129,52 +231,63 @@ object PriceOracleApiFormatter {
         return fmt.format(Date(epochMs))
     }
 
-    fun buildTokenDtos(oracle: DtraPriceOracleState): List<ExchangeTokenPriceDto> {
+    fun buildTokenDtos(
+        oracle: DtraPriceOracleState,
+        snapshot: DexApiLiveSnapshot = DexApiLiveSnapshot()
+    ): List<ExchangeTokenPriceDto> {
         val bySymbol = oracle.quotes.associateBy { it.symbol.uppercase(Locale.US) }
-        return listOf(
-            DtraTokenRegistry.SAFETH_CASH,
-            DtraTokenRegistry.SAFETH_TOKEN,
-            DtraTokenRegistry.DTRA_TOKEN
-        ).map { spec ->
-            val q = bySymbol[spec.symbol.uppercase(Locale.US)]
-            val priceUsd = when (spec.symbol) {
+        val openOrdersBySym = snapshot.orders
+            .filter { it.status == DexOrderStatus.OPEN && it.remainingAmount > BigInteger.ZERO }
+            .groupBy { it.symbol.uppercase(Locale.US) }
+        val allSpecs = snapshot.allTokens.ifEmpty { DtraTokenRegistry.deriveTokenStates(emptyList()) }
+
+        return allSpecs.map { tokenState ->
+            val spec = tokenState.spec
+            val symUpper = spec.symbol.uppercase(Locale.US)
+            val q = bySymbol[symUpper]
+            val bestAsk = openOrdersBySym[symUpper]?.minByOrNull { it.estimatedUsdPerToken }
+            val priceUsd = when (symUpper) {
                 DtraTokenRegistry.SAFETH_CASH.symbol -> oracle.safethCashUsd
                 DtraTokenRegistry.SAFETH_TOKEN.symbol -> oracle.safethTokenUsd
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraTokenUsd
-                else -> q?.usdPrice ?: 0.0
+                else -> q?.usdPrice ?: bestAsk?.estimatedUsdPerToken ?: 0.0
             }
-            val baseUsd = when (spec.symbol) {
+            val baseUsd = when (symUpper) {
                 DtraTokenRegistry.SAFETH_CASH.symbol -> DtraPriceOracle.SAFETH_CASH_PEG_USD
                 DtraTokenRegistry.SAFETH_TOKEN.symbol -> DtraPriceOracle.SAFETH_TOKEN_PEG_USD
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraBaseUsd
                 else -> q?.baseUsdPrice ?: priceUsd
             }
-            val isDynamic = spec.symbol == DtraTokenRegistry.DTRA_TOKEN.symbol
-            val deltaPct = if (isDynamic) oracle.dtraDeltaPercent else 0.0
-            val circ = when (spec.symbol) {
+            val isDynamic = symUpper == DtraTokenRegistry.DTRA_TOKEN.symbol || spec.isCustomOnboarded
+            val deltaPct = if (symUpper == DtraTokenRegistry.DTRA_TOKEN.symbol) oracle.dtraDeltaPercent else 0.0
+            val circ = when (symUpper) {
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraCirculatingSupply
-                else -> q?.circulatingSupply ?: java.math.BigInteger.ZERO
+                else -> if (spec.isCustomOnboarded) tokenState.currentSupply else (q?.circulatingSupply ?: BigInteger.ZERO)
             }
-            val total = when (spec.symbol) {
+            val total = when (symUpper) {
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraTotalSupply
-                else -> q?.totalSupply ?: spec.genesisSupply
+                else -> if (spec.isCustomOnboarded) tokenState.currentSupply else (q?.totalSupply ?: spec.genesisSupply)
             }
-            val intervalSec = when (spec.symbol) {
+            val intervalSec = when (symUpper) {
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> DtraPriceOracle.DTRA_TOKEN_UPDATE_INTERVAL_MS / 1000L
                 else -> DtraPriceOracle.SAFETH_CASH_UPDATE_INTERVAL_MS / 1000L
             }
-            val cadenceLabel = if (spec.symbol == DtraTokenRegistry.DTRA_TOKEN.symbol) "Every 2h" else "1x / 24h"
-            val lastUpdatedMs = when (spec.symbol) {
+            val cadenceLabel = when {
+                spec.isCustomOnboarded -> "Order Book Live"
+                symUpper == DtraTokenRegistry.DTRA_TOKEN.symbol -> "Every 2h"
+                else -> "1x / 24h"
+            }
+            val lastUpdatedMs = when (symUpper) {
                 DtraTokenRegistry.SAFETH_CASH.symbol -> oracle.safethUpdatedAtMs
                 DtraTokenRegistry.SAFETH_TOKEN.symbol -> oracle.sftUpdatedAtMs
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraUpdatedAtMs
-                else -> 0L
+                else -> tokenState.launchTimestampMillis ?: oracle.dtraUpdatedAtMs
             }
-            val nextUpdateMs = when (spec.symbol) {
+            val nextUpdateMs = when (symUpper) {
                 DtraTokenRegistry.SAFETH_CASH.symbol -> oracle.safethNextUpdateAtMs
                 DtraTokenRegistry.SAFETH_TOKEN.symbol -> oracle.sftNextUpdateAtMs
                 DtraTokenRegistry.DTRA_TOKEN.symbol -> oracle.dtraNextUpdateAtMs
-                else -> 0L
+                else -> lastUpdatedMs
             }
             ExchangeTokenPriceDto(
                 symbol = spec.symbol,
@@ -185,11 +298,17 @@ object PriceOracleApiFormatter {
                 basePriceUsd = baseUsd,
                 isDynamic = isDynamic,
                 deltaPercent = Math.round(deltaPct * 100.0) / 100.0,
-                pegStatus = if (isDynamic) "DYNAMIC_ORACLE" else "FIXED_USD_PEG",
+                pegStatus = when {
+                    spec.isCustomOnboarded -> "HASHDELTA_ORDERBOOK"
+                    isDynamic -> "DYNAMIC_ORACLE"
+                    else -> "FIXED_USD_PEG"
+                },
                 circulatingSupply = circ.toString(),
                 totalSupply = total.toString(),
                 maxSupply = spec.maxSupply?.toString() ?: "UNLIMITED",
                 isMintable = spec.isMintable,
+                issuerName = spec.issuerName,
+                isCustomOnboarded = spec.isCustomOnboarded,
                 updateIntervalSeconds = intervalSec,
                 updateCadenceLabel = cadenceLabel,
                 lastUpdatedEpochMs = lastUpdatedMs,
@@ -200,9 +319,10 @@ object PriceOracleApiFormatter {
 
     fun buildPricesResponse(
         oracle: DtraPriceOracleState,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        snapshot: DexApiLiveSnapshot = DexApiLiveSnapshot()
     ): ExchangePricesResponseDto {
-        val tokens = buildTokenDtos(oracle)
+        val tokens = buildTokenDtos(oracle, snapshot)
         return ExchangePricesResponseDto(
             schema = SCHEMA_VERSION,
             network = NETWORK_SCOPE,
@@ -230,23 +350,26 @@ object PriceOracleApiFormatter {
 
     fun buildPricesJson(
         oracle: DtraPriceOracleState,
-        nowMs: Long = System.currentTimeMillis()
-    ): String = json.encodeToString(buildPricesResponse(oracle, nowMs))
+        nowMs: Long = System.currentTimeMillis(),
+        snapshot: DexApiLiveSnapshot = DexApiLiveSnapshot()
+    ): String = json.encodeToString(buildPricesResponse(oracle, nowMs, snapshot))
 
     fun buildSingleTokenJson(
         oracle: DtraPriceOracleState,
         rawSymbol: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        snapshot: DexApiLiveSnapshot = DexApiLiveSnapshot()
     ): Pair<Int, String> {
         val clean = rawSymbol.trim().uppercase(Locale.US)
-        val match = buildTokenDtos(oracle).find { it.symbol.equals(clean, ignoreCase = true) }
+        val dtos = buildTokenDtos(oracle, snapshot)
+        val match = dtos.find { it.symbol.equals(clean, ignoreCase = true) }
         return if (match != null) {
             200 to json.encodeToString(match)
         } else {
             404 to json.encodeToString(
                 OracleErrorResponseDto(
                     error = "Unknown token symbol '$clean'.",
-                    supportedSymbols = SUPPORTED_SYMBOLS,
+                    supportedSymbols = dtos.map { it.symbol },
                     endpoints = SUPPORTED_ENDPOINTS
                 )
             )
@@ -255,9 +378,10 @@ object PriceOracleApiFormatter {
 
     fun buildTickerJson(
         oracle: DtraPriceOracleState,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        snapshot: DexApiLiveSnapshot = DexApiLiveSnapshot()
     ): String {
-        val tokens = buildTokenDtos(oracle)
+        val tokens = buildTokenDtos(oracle, snapshot)
         return json.encodeToString(
             ExchangeCompactTickerResponseDto(
                 schema = SCHEMA_VERSION,
@@ -270,15 +394,154 @@ object PriceOracleApiFormatter {
         )
     }
 
-    fun buildHealthJson(
+    fun buildApiTokenCatalog(
+        oracle: DtraPriceOracleState,
+        snapshot: DexApiLiveSnapshot
+    ): List<ApiTokenCatalogEntryDto> {
+        val openOrdersBySym = snapshot.orders
+            .filter { it.status == DexOrderStatus.OPEN && it.remainingAmount > BigInteger.ZERO }
+            .groupBy { it.symbol.uppercase(Locale.US) }
+        val tokenDtos = buildTokenDtos(oracle, snapshot).associateBy { it.symbol.uppercase(Locale.US) }
+        val allStates = snapshot.allTokens.ifEmpty { DtraTokenRegistry.deriveTokenStates(emptyList()) }
+        return allStates.map { st ->
+            val symUpper = st.spec.symbol.uppercase(Locale.US)
+            val openForSym = openOrdersBySym[symUpper].orEmpty()
+            val bestAsk = openForSym.minByOrNull { it.estimatedUsdPerToken }
+            ApiTokenCatalogEntryDto(
+                symbol = st.spec.symbol,
+                name = st.spec.displayName,
+                contractAddress = st.spec.contractAddress,
+                issuerName = st.spec.issuerName,
+                isCustomOnboarded = st.spec.isCustomOnboarded,
+                isLaunched = st.isLaunched,
+                isMintable = st.spec.isMintable,
+                currentSupply = st.currentSupply.toString(),
+                maxSupply = st.maxSupplyLabel,
+                oraclePriceUsd = tokenDtos[symUpper]?.priceUsd ?: bestAsk?.estimatedUsdPerToken ?: 0.0,
+                bestAskPrice = bestAsk?.requestedPriceText,
+                bestAskQuoteSymbol = bestAsk?.quoteCurrency,
+                openOrdersCount = openForSym.size
+            )
+        }
+    }
+
+    fun buildOrderDtos(
+        orders: List<DexOrderListing>,
+        symbolFilter: String? = null,
+        statusFilter: String? = null
+    ): List<DexOrderBookEntryDto> {
+        val cleanSym = symbolFilter?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        val cleanStatus = statusFilter?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        return orders
+            .asSequence()
+            .filter { cleanSym == null || it.symbol.equals(cleanSym, ignoreCase = true) }
+            .filter { cleanStatus == null || it.status.name.equals(cleanStatus, ignoreCase = true) }
+            .map { order ->
+                DexOrderBookEntryDto(
+                    orderId = order.orderId,
+                    side = "SELL",
+                    symbol = order.symbol,
+                    tokenName = order.tokenName,
+                    contractAddress = order.contractAddress,
+                    issuerName = order.issuerName,
+                    initialAmount = order.initialAmount.toString(),
+                    remainingAmount = order.remainingAmount.toString(),
+                    filledAmount = order.filledAmount.toString(),
+                    requestedPrice = order.requestedPriceText,
+                    requestedPriceDecimal = order.requestedPriceDecimal,
+                    quoteSymbol = order.quoteCurrency,
+                    settlementQuoteSymbol = order.settlementQuoteSymbol,
+                    totalQuoteAmount = order.totalQuoteAmountWhole.toString(),
+                    estimatedUsdPrice = Math.round(order.estimatedUsdPerToken * 10_000.0) / 10_000.0,
+                    sellerAddress = order.sellerAddress,
+                    sellerName = order.sellerName,
+                    status = order.status.name,
+                    roundNumber = order.roundNumber,
+                    createdAtEpochMs = order.createdAtMillis
+                )
+            }
+            .toList()
+    }
+
+    fun buildTokensJson(
+        oracle: DtraPriceOracleState,
+        snapshot: DexApiLiveSnapshot,
         nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val catalog = buildApiTokenCatalog(oracle, snapshot)
+        return json.encodeToString(
+            ApiTokensResponseDto(
+                schema = DEX_SCHEMA_VERSION,
+                network = NETWORK_SCOPE,
+                dexRepoUrl = DtraHashDeltaDex.GITHUB_REPO_URL,
+                updatedAtEpochMs = nowMs,
+                updatedAtIso = formatIsoUtc(nowMs),
+                tokenCount = catalog.size,
+                tokens = catalog
+            )
+        )
+    }
+
+    fun buildOrderBookJson(
+        snapshot: DexApiLiveSnapshot,
+        symbolFilter: String? = null,
+        statusFilter: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val filtered = buildOrderDtos(snapshot.orders, symbolFilter, statusFilter)
+        val openCount = snapshot.orders.count { it.status == DexOrderStatus.OPEN && it.remainingAmount > BigInteger.ZERO }
+        return json.encodeToString(
+            DexOrderBookResponseDto(
+                schema = DEX_SCHEMA_VERSION,
+                network = NETWORK_SCOPE,
+                dexRepoUrl = DtraHashDeltaDex.GITHUB_REPO_URL,
+                apiBaseUrl = snapshot.baseUrl,
+                updatedAtEpochMs = nowMs,
+                updatedAtIso = formatIsoUtc(nowMs),
+                openOrdersCount = openCount,
+                totalOrdersCount = snapshot.orders.size,
+                tokensCount = snapshot.allTokens.size,
+                orders = filtered
+            )
+        )
+    }
+
+    fun buildDexSummaryJson(
+        oracle: DtraPriceOracleState,
+        snapshot: DexApiLiveSnapshot,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val catalog = buildApiTokenCatalog(oracle, snapshot)
+        val orders = buildOrderDtos(snapshot.orders)
+        val openCount = snapshot.orders.count { it.status == DexOrderStatus.OPEN && it.remainingAmount > BigInteger.ZERO }
+        return json.encodeToString(
+            DexSummaryResponseDto(
+                schema = DEX_SCHEMA_VERSION,
+                network = NETWORK_SCOPE,
+                dexRepoUrl = DtraHashDeltaDex.GITHUB_REPO_URL,
+                apiBaseUrl = snapshot.baseUrl,
+                updatedAtEpochMs = nowMs,
+                updatedAtIso = formatIsoUtc(nowMs),
+                walletAddress = snapshot.walletAddress,
+                walletBalances = snapshot.walletBalances.mapValues { it.value.toString() },
+                prices = buildTokenDtos(oracle, snapshot).associate { it.symbol to it.priceUsd },
+                tokens = catalog,
+                openOrdersCount = openCount,
+                orders = orders
+            )
+        )
+    }
+
+    fun buildHealthJson(
+        nowMs: Long = System.currentTimeMillis(),
+        supportedSymbols: List<String> = SUPPORTED_SYMBOLS
     ): String = json.encodeToString(
         OracleHealthResponseDto(
             status = "ok",
             service = SERVICE_NAME,
             schema = SCHEMA_VERSION,
             network = NETWORK_SCOPE,
-            supportedSymbols = SUPPORTED_SYMBOLS,
+            supportedSymbols = supportedSymbols,
             endpoints = SUPPORTED_ENDPOINTS,
             updatedAtEpochMs = nowMs,
             updatedAtIso = formatIsoUtc(nowMs)
@@ -303,9 +566,13 @@ object PriceOracleApiFormatter {
 }
 
 /**
- * Lightweight, read-only HTTP/1.1 JSON price oracle server so exchanges and local tooling
- * can read live SAFETH ($0.10), SFT ($1.00), and DTRA (dynamic, base $10.00) USD prices.
- * Exposes public price/supply metadata only — never private keys, addresses, or balances.
+ * Lightweight, read-only HTTP/1.1 JSON server exposing:
+ * - Price Oracle feeds (/api/v1/prices, /api/v1/ticker)
+ * - DTRA Token Catalog (/api/v1/tokens)
+ * - HashDelta DEX Order Book (/api/v1/orderbook, /api/v1/dex/orders, /api/v1/dex/summary)
+ *
+ * Exposes public orderbook, token metadata, and prices with CORS + Private Network Access headers
+ * so GitHub/external DEX frontends (e.g. https://github.com/DTRACRYPTO/Hashdelta) read directly from the API.
  */
 class PriceOracleApiServer(
     initialState: DtraPriceOracleState = DtraPriceOracleState(),
@@ -324,6 +591,7 @@ class PriceOracleApiServer(
         if (initialState.dtraUpdatedAtMs > 0L) initialState
         else DtraPriceOracle.applyUpdateCadence(null, initialState, clockMillis())
     )
+    private val dexSnapshotRef = AtomicReference(DexApiLiveSnapshot())
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
@@ -337,11 +605,6 @@ class PriceOracleApiServer(
     val isRunning: Boolean
         get() = running.get()
 
-    /**
-     * Publishes a candidate oracle state respecting strict per-token cadence limits:
-     * - SAFETH (Safeth Cash) & SFT (Safeth Token): max 1 update per 24 hours
-     * - DTRA (DTRA Token): max 1 update every 2 hours
-     */
     fun updateOracleState(
         state: DtraPriceOracleState,
         nowMs: Long = clockMillis()
@@ -354,6 +617,15 @@ class PriceOracleApiServer(
         oracleRef.set(next)
         next
     }
+
+    fun updateDexSnapshot(snapshot: DexApiLiveSnapshot) {
+        val port = boundPort.takeIf { it > 0 } ?: DEFAULT_PORT
+        dexSnapshotRef.set(
+            snapshot.copy(baseUrl = "http://127.0.0.1:$port")
+        )
+    }
+
+    fun currentDexSnapshot(): DexApiLiveSnapshot = dexSnapshotRef.get()
 
     fun currentOracleState(): DtraPriceOracleState = oracleRef.get()
 
@@ -368,6 +640,8 @@ class PriceOracleApiServer(
             val socket = ServerSocket(port, 32, bindAddress)
             serverSocket = socket
             boundPort = socket.localPort
+            val cur = dexSnapshotRef.get()
+            dexSnapshotRef.set(cur.copy(baseUrl = "http://127.0.0.1:$boundPort"))
             running.set(true)
             val pool = Executors.newFixedThreadPool(MAX_WORKERS) { runnable ->
                 Thread(runnable, "dtra-price-api-worker").apply { isDaemon = true }
@@ -419,7 +693,6 @@ class PriceOracleApiServer(
                 val method = parts[0].trim().uppercase(Locale.US)
                 val rawTarget = parts[1].trim()
 
-                // Consume bounded headers until blank line
                 var headerCount = 0
                 while (headerCount < MAX_HEADER_LINES) {
                     val line = readBoundedLine(reader) ?: break
@@ -443,7 +716,9 @@ class PriceOracleApiServer(
                 }
 
                 val path = rawTarget.substringBefore('?').trimEnd('/').ifEmpty { "/" }
+                val queryParams = parseQueryParams(rawTarget.substringAfter('?', ""))
                 val oracle = oracleRef.get()
+                val snapshot = dexSnapshotRef.get()
                 val nowMs = clockMillis()
 
                 if (path == "/site" || path == "/website") {
@@ -463,39 +738,53 @@ class PriceOracleApiServer(
 
                 var cacheSeconds = 7_200L
                 val (statusCode, statusText, body) = when {
-                    path == "/api/v1/prices" -> Triple(
-                        200,
-                        "OK",
-                        PriceOracleApiFormatter.buildPricesJson(oracle, nowMs)
-                    )
+                    path == "/api/v1/prices" -> {
+                        cacheSeconds = 5L
+                        Triple(200, "OK", PriceOracleApiFormatter.buildPricesJson(oracle, nowMs, snapshot))
+                    }
                     path.startsWith("/api/v1/prices/") -> {
                         val symbol = path.removePrefix("/api/v1/prices/").substringBefore('/')
-                        if (symbol.equals("SAFETH", ignoreCase = true) || symbol.equals("SFT", ignoreCase = true)) {
-                            cacheSeconds = 86_400L
+                        cacheSeconds = if (symbol.equals("SAFETH", ignoreCase = true) || symbol.equals("SFT", ignoreCase = true)) {
+                            86_400L
+                        } else {
+                            5L
                         }
-                        val (code, jsonBody) = PriceOracleApiFormatter.buildSingleTokenJson(oracle, symbol, nowMs)
+                        val (code, jsonBody) = PriceOracleApiFormatter.buildSingleTokenJson(oracle, symbol, nowMs, snapshot)
                         Triple(code, if (code == 200) "OK" else "Not Found", jsonBody)
                     }
-                    path == "/api/v1/ticker" -> Triple(
-                        200,
-                        "OK",
-                        PriceOracleApiFormatter.buildTickerJson(oracle, nowMs)
-                    )
-                    path == "/" || path == "/health" || path == "/api/v1" || path == "/api/v1/health" -> {
-                        cacheSeconds = 60L
+                    path == "/api/v1/ticker" -> {
+                        cacheSeconds = 5L
+                        Triple(200, "OK", PriceOracleApiFormatter.buildTickerJson(oracle, nowMs, snapshot))
+                    }
+                    path == "/api/v1/tokens" -> {
+                        cacheSeconds = 0L
+                        Triple(200, "OK", PriceOracleApiFormatter.buildTokensJson(oracle, snapshot, nowMs))
+                    }
+                    path == "/api/v1/orderbook" || path == "/api/v1/dex/orders" -> {
+                        cacheSeconds = 0L
                         Triple(
                             200,
                             "OK",
-                            PriceOracleApiFormatter.buildHealthJson(nowMs)
+                            PriceOracleApiFormatter.buildOrderBookJson(
+                                snapshot = snapshot,
+                                symbolFilter = queryParams["symbol"],
+                                statusFilter = queryParams["status"],
+                                nowMs = nowMs
+                            )
                         )
+                    }
+                    path == "/api/v1/dex" || path == "/api/v1/dex/summary" -> {
+                        cacheSeconds = 0L
+                        Triple(200, "OK", PriceOracleApiFormatter.buildDexSummaryJson(oracle, snapshot, nowMs))
+                    }
+                    path == "/" || path == "/health" || path == "/api/v1" || path == "/api/v1/health" -> {
+                        cacheSeconds = 30L
+                        val syms = snapshot.allTokens.map { it.spec.symbol }.ifEmpty { PriceOracleApiFormatter.SUPPORTED_SYMBOLS }
+                        Triple(200, "OK", PriceOracleApiFormatter.buildHealthJson(nowMs, syms))
                     }
                     else -> {
                         cacheSeconds = 0L
-                        Triple(
-                            404,
-                            "Not Found",
-                            PriceOracleApiFormatter.buildNotFoundJson(path)
-                        )
+                        Triple(404, "Not Found", PriceOracleApiFormatter.buildNotFoundJson(path))
                     }
                 }
 
@@ -508,11 +797,20 @@ class PriceOracleApiServer(
                     cacheSeconds = cacheSeconds
                 )
             } catch (_: SocketTimeoutException) {
-                // Idle or slow client; socket closed by use block.
             } catch (_: Exception) {
-                // Ignore malformed/aborted client connections safely.
             }
         }
+    }
+
+    private fun parseQueryParams(rawQuery: String): Map<String, String> {
+        if (rawQuery.isBlank()) return emptyMap()
+        return rawQuery.split('&')
+            .mapNotNull { part ->
+                val eq = part.indexOf('=')
+                if (eq <= 0) null
+                else part.substring(0, eq).trim().lowercase(Locale.US) to part.substring(eq + 1).trim()
+            }
+            .toMap()
     }
 
     private fun readBoundedLine(reader: BufferedReader): String? {
@@ -548,6 +846,7 @@ class PriceOracleApiServer(
             append("Access-Control-Allow-Origin: *\r\n")
             append("Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n")
             append("Access-Control-Allow-Headers: Content-Type, Accept\r\n")
+            append("Access-Control-Allow-Private-Network: true\r\n")
             append("X-Content-Type-Options: nosniff\r\n")
             append("Cache-Control: $cacheHeader\r\n")
             append("Connection: close\r\n")

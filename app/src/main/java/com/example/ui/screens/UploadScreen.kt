@@ -526,6 +526,9 @@ private fun PendingRecordRow(record: LedgerRecord) {
                         com.example.dlt.RecordType.HASH_DELTA -> "HASHDELTA"
                         com.example.dlt.RecordType.CUSTOM_TOKEN_LAUNCH -> "ONBOARD"
                         com.example.dlt.RecordType.CUSTOM_TOKEN_MINT -> "ISSUER MINT"
+                        com.example.dlt.RecordType.DEX_ORDER_LIST -> "DEX LIST"
+                        com.example.dlt.RecordType.DEX_ORDER_FILL -> "DEX FILL"
+                        com.example.dlt.RecordType.DEX_ORDER_CANCEL -> "DEX CANCEL"
                         else -> record.dataSource.displayName
                     }
                     StatusPill(
@@ -577,6 +580,9 @@ private fun PendingRecordRow(record: LedgerRecord) {
                     com.example.dlt.RecordType.HASH_DELTA -> "DELTA"
                     com.example.dlt.RecordType.CUSTOM_TOKEN_LAUNCH -> "LAUNCHED"
                     com.example.dlt.RecordType.CUSTOM_TOKEN_MINT -> "MINTED"
+                    com.example.dlt.RecordType.DEX_ORDER_LIST -> "LISTED"
+                    com.example.dlt.RecordType.DEX_ORDER_FILL -> "FILLED"
+                    com.example.dlt.RecordType.DEX_ORDER_CANCEL -> "CANCELLED"
                     else -> amountStr
                 }
                 Text(

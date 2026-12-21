@@ -315,4 +315,185 @@ class HashDeltaDtraTest {
         invokeOnCleared(vm2)
         resetDbSingleton()
     }
+
+    private fun httpGetJson(port: Int, path: String): String {
+        val conn = java.net.URL("http://127.0.0.1:$port$path").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 5_000
+        conn.readTimeout = 5_000
+        conn.requestMethod = "GET"
+        val code = conn.responseCode
+        assertEquals("Expected 200 OK for GET $path", 200, code)
+        assertEquals("*", conn.getHeaderField("Access-Control-Allow-Origin"))
+        assertEquals("true", conn.getHeaderField("Access-Control-Allow-Private-Network"))
+        return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    @Test
+    fun walletToHashDeltaOrderBook_listsAtRequestedPrice_exposesOrderBookApi_fillsAndCancelsAcrossRestart() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        resetDbSingleton()
+        app.deleteDatabase("dtra_quantum_dlt.db")
+        app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val vm1 = DltViewModel(app)
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty() && s.isPriceApiRunning && s.priceApiPort > 0
+        }
+
+        // 1. Setup Genesis Admin (so buyer has SAFETH Cash to settle a fill) + launch mainnet genesis
+        val buyerId = vm1.uiState.value.currentUid
+        vm1.updateActiveIdentityAlias(
+            displayAlias = "Genesis Buyer",
+            emailAlias = com.example.dlt.DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL
+        )
+        waitUntil { vm1.uiState.value.canLaunchMainnetGenesis }
+        vm1.launchAllTokensAndContracts()
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && s.nativeTokenStates.all { it.isLaunched }
+        }
+        val buyerAddr = vm1.uiState.value.walletAddress
+
+        // 2. Create Seller identity ("Acme Treasury") and send some SAFETH + launch custom token ACME
+        vm1.createLocalIdentity("Acme Treasury", "")
+        waitUntil {
+            val s = vm1.uiState.value
+            s.userDisplayName == "Acme Treasury" && s.currentUid != buyerId && s.cloudWalletAddress.isNotBlank()
+        }
+        val sellerId = vm1.uiState.value.currentUid
+        val sellerAddr = vm1.uiState.value.walletAddress
+
+        vm1.launchCompanyOrUserToken(
+            tokenName = "Acme Corp Token",
+            companyOrIssuerName = "Acme Corp",
+            symbol = "ACME",
+            initialSupplyText = "50000",
+            isMintable = false,
+            description = "Token listed from wallet onto HashDelta Order Book"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && s.launchedTokenState("ACME")?.isLaunched == true
+        }
+        assertEquals(
+            java.math.BigInteger.valueOf(50_000L),
+            vm1.uiState.value.displayWholeBalanceForSymbol("ACME")
+        )
+
+        // 3. Verify HTTP API /api/v1/tokens includes custom ACME token
+        val apiPort1 = vm1.uiState.value.priceApiPort
+        delay(150L)
+        val tokensJson1 = httpGetJson(apiPort1, "/api/v1/tokens")
+        assertTrue("Expected /api/v1/tokens to list ACME", tokensJson1.contains("\"symbol\": \"ACME\""))
+
+        // 4. Seller lists 10,000 ACME from their wallet at requested price 2.50 USD (settles in SAFETH @ $0.10 = 25 SAFETH/ACME)
+        vm1.listTokenOnHashDeltaDex(
+            selectedTokenName = "ACME",
+            rawQuantityText = "10000",
+            rawRequestedPriceText = "2.50",
+            quoteCurrency = "USD",
+            memo = "Series A Ask"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            (!s.isBusy && s.openDexOrders.any { it.symbol == "ACME" }) || (!s.isBusy && s.dexFeedbackIsError)
+        }
+        assertFalse(
+            "Expected wallet-to-DEX order listing to succeed: ${vm1.uiState.value.dexFeedbackMessage}",
+            vm1.uiState.value.dexFeedbackIsError
+        )
+        // Seller's available spendable balance drops by escrowed 10,000 ACME -> 40,000 remaining
+        assertEquals(
+            java.math.BigInteger.valueOf(40_000L),
+            vm1.uiState.value.displayWholeBalanceForSymbol("ACME")
+        )
+        val order = vm1.uiState.value.openDexOrders.first { it.symbol == "ACME" }
+        assertEquals("2.5", order.requestedPriceText)
+        assertEquals("USD", order.quoteCurrency)
+        assertEquals("SAFETH", order.settlementQuoteSymbol)
+        assertEquals(java.math.BigInteger.valueOf(10_000L), order.remainingAmount)
+        assertEquals(sellerAddr, order.sellerAddress)
+
+        // 5. Query HTTP API /api/v1/orderbook and verify the GitHub DEX API feed serves this exact order & requested price!
+        delay(150L)
+        val orderBookJson1 = httpGetJson(apiPort1, "/api/v1/orderbook")
+        assertTrue("Orderbook API should include orderId", orderBookJson1.contains(order.orderId))
+        assertTrue("Orderbook API should include requestedPrice 2.5", orderBookJson1.contains("\"requestedPrice\": \"2.5\""))
+        assertTrue("Orderbook API should include remainingAmount 10000", orderBookJson1.contains("\"remainingAmount\": \"10000\""))
+
+        // 6. Switch to Buyer ("Genesis Buyer"), verify buyer fills 4,000 ACME (costs 4,000 * 2.50 * 10 = 100,000 SAFETH)
+        vm1.switchLocalIdentity(buyerId)
+        waitUntil { vm1.uiState.value.currentUid == buyerId }
+        delay(150L)
+        vm1.fillHashDeltaDexOrder(orderId = order.orderId, rawQuantityText = "4000")
+        waitUntil {
+            val s = vm1.uiState.value
+            (!s.isBusy && (s.dexOrders.find { it.orderId == order.orderId }?.remainingAmount == java.math.BigInteger.valueOf(6_000L))) ||
+                (!s.isBusy && s.dexFeedbackIsError)
+        }
+        assertFalse(
+            "Expected partial order fill to succeed: ${vm1.uiState.value.dexFeedbackMessage}",
+            vm1.uiState.value.dexFeedbackIsError
+        )
+        assertEquals(
+            java.math.BigInteger.valueOf(4_000L),
+            vm1.uiState.value.displayWholeBalanceForSymbol("ACME")
+        )
+        assertTrue("Buyer address is valid", buyerAddr.startsWith("dtra-pq1"))
+
+        delay(150L)
+        val orderBookJsonAfterFill = httpGetJson(apiPort1, "/api/v1/orderbook?symbol=ACME")
+        assertTrue(
+            "Orderbook API should reflect remaining 6000 after partial fill",
+            orderBookJsonAfterFill.contains("\"remainingAmount\": \"6000\"")
+        )
+
+        // 7. Seller receives 100,000 SAFETH payment AND cancels remaining 6,000 ACME -> refunded to 46,000 ACME!
+        vm1.switchLocalIdentity(sellerId)
+        waitUntil { vm1.uiState.value.currentUid == sellerId }
+        delay(150L)
+        assertEquals(
+            java.math.BigInteger.valueOf(100_000L),
+            vm1.uiState.value.displayWholeBalanceForSymbol("SAFETH")
+        )
+        vm1.cancelHashDeltaDexOrder(order.orderId)
+        waitUntil {
+            val s = vm1.uiState.value
+            (!s.isBusy && s.dexOrders.find { it.orderId == order.orderId }?.status == com.example.dlt.contracts.DexOrderStatus.CANCELLED) ||
+                (!s.isBusy && s.dexFeedbackIsError)
+        }
+        assertFalse(
+            "Expected order cancel to succeed: ${vm1.uiState.value.dexFeedbackMessage}",
+            vm1.uiState.value.dexFeedbackIsError
+        )
+        assertEquals(
+            java.math.BigInteger.valueOf(46_000L),
+            vm1.uiState.value.displayWholeBalanceForSymbol("ACME")
+        )
+        assertTrue(vm1.uiState.value.openDexOrders.none { it.orderId == order.orderId })
+
+        // 8. Cold restart: balances and cancelled order history persist cleanly and API restarts automatically!
+        invokeOnCleared(vm1)
+        resetDbSingleton()
+
+        val vm2 = DltViewModel(app)
+        waitUntil {
+            val s = vm2.uiState.value
+            !s.isInitializing && s.blocks.isNotEmpty() && s.isPriceApiRunning && s.priceApiPort > 0
+        }
+        delay(200L)
+        assertEquals(java.math.BigInteger.valueOf(46_000L), vm2.uiState.value.displayWholeBalanceForSymbol("ACME"))
+        assertEquals(java.math.BigInteger.valueOf(100_000L), vm2.uiState.value.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals(
+            com.example.dlt.contracts.DexOrderStatus.CANCELLED,
+            vm2.uiState.value.dexOrders.find { it.orderId == order.orderId }?.status
+        )
+        val summaryJson = httpGetJson(vm2.uiState.value.priceApiPort, "/api/v1/dex/summary")
+        assertTrue("Summary API should include ACME & SAFETH", summaryJson.contains("\"ACME\"") && summaryJson.contains("\"SAFETH\""))
+
+        invokeOnCleared(vm2)
+        resetDbSingleton()
+    }
 }
+

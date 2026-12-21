@@ -936,6 +936,11 @@ private fun HashDeltaFeaturedDappCard(
     onOpenHashDelta: () -> Unit
 ) {
     val latestProof = uiState.hashDeltaProofs.firstOrNull()
+    val apiStatus = if (uiState.isPriceApiRunning) {
+        "API :${uiState.priceApiPort} LIVE"
+    } else {
+        "API READY"
+    }
     Card(
         onClick = onOpenHashDelta,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -961,7 +966,7 @@ private fun HashDeltaFeaturedDappCard(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.CompareArrows,
-                        contentDescription = "HashDelta",
+                        contentDescription = "HashDelta DEX",
                         tint = QuantumTeal,
                         modifier = Modifier
                             .padding(10.dp)
@@ -977,7 +982,7 @@ private fun HashDeltaFeaturedDappCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "HashDelta",
+                            text = "HashDelta DEX",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -985,24 +990,20 @@ private fun HashDeltaFeaturedDappCard(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         StatusPill(
-                            text = if (uiState.isHashDeltaContractLive) {
-                                "ON DTRA • R#${uiState.hashDeltaContractLaunchRound ?: 1L}"
-                            } else {
-                                "1-CLICK DTRA"
-                            },
+                            text = "$apiStatus • ${uiState.openDexOrders.size} ORDERS",
                             containerColor = EmeraldContainer,
                             contentColor = EmeraldVerified
                         )
                     }
                     Text(
-                        text = "${com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_NAME} • ${uiState.allDtraTokenStates.count { it.isLaunched }}/${uiState.allDtraTokenStates.size} Tokens Read",
+                        text = "${com.example.dlt.contracts.DtraHashDeltaDex.GITHUB_REPO_URL.removePrefix("https://")} • ${uiState.allDtraTokenStates.count { it.isLaunched }}/${uiState.allDtraTokenStates.size} Tokens",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = QuantumTeal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Reads all DTRA Quantum tokens & live balances directly and anchors SHA3-256 proofs in 1 click.",
+                        text = "One-click DEX + GitHub HashDelta WebView reading our live HTTP API (/api/v1/orderbook, /api/v1/tokens). List wallet tokens at your requested price.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -1013,7 +1014,7 @@ private fun HashDeltaFeaturedDappCard(
 
             if (latestProof != null) {
                 Text(
-                    text = "Latest Proof (Round #${latestProof.roundNumber}): ${latestProof.bitDifference}/256 bits • XOR ${latestProof.deltaXorHex.take(18)}…",
+                    text = "Latest PQC Proof (Round #${latestProof.roundNumber}): ${latestProof.bitDifference}/256 bits • XOR ${latestProof.deltaXorHex.take(18)}…",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = EmeraldVerified,
                     maxLines = 1,
@@ -1037,37 +1038,33 @@ private fun HashDeltaFeaturedDappCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onRunOneClick,
-                    enabled = !uiState.isBusy,
+                    onClick = onOpenHashDelta,
                     colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("hashdelta_one_click_run_button")
+                        .testTag("dapp_open_hashdelta_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = null,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Launch HashDelta DEX",
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (uiState.isBusy) "Running…" else "1-Click Run on DTRA",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text("Launch HashDelta DEX", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
-                    onClick = onOpenHashDelta,
+                    onClick = onRunOneClick,
+                    enabled = !uiState.isBusy,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("dapp_open_hashdelta_button")
+                    modifier = Modifier.testTag("hashdelta_one_click_run_button")
                 ) {
-                    Text("Open", maxLines = 1)
-                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Run HashDelta PQC Proof",
                         modifier = Modifier.size(14.dp)
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (uiState.isBusy) "…" else "Proof", maxLines = 1)
                 }
             }
         }

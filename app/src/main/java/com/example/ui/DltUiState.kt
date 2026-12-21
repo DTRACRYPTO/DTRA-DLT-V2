@@ -17,6 +17,8 @@ import com.example.dlt.DtraPriceOracleState
 import com.example.dlt.PriceOracleApiServer
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.DtraTransactionPolicy
+import com.example.dlt.contracts.DexOrderListing
+import com.example.dlt.contracts.DexOrderStatus
 import com.example.dlt.EscrowStatus
 import com.example.dlt.EscrowTransaction
 import com.example.dlt.KemHandshakeResult
@@ -167,7 +169,11 @@ data class DltUiState(
     // User & company custom tokens onboarded directly on DTRA Quantum
     val customTokenStates: List<LaunchedTokenState> = emptyList(),
     val customTokenLaunchMessage: String? = null,
-    val customTokenLaunchIsError: Boolean = false
+    val customTokenLaunchIsError: Boolean = false,
+    // HashDelta DEX Order Book
+    val dexOrders: List<DexOrderListing> = emptyList(),
+    val dexFeedbackMessage: String? = null,
+    val dexFeedbackIsError: Boolean = false
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -432,6 +438,12 @@ data class DltUiState(
 
     val isHashDeltaContractLive: Boolean
         get() = hashDeltaContractLaunchRound != null
+
+    val openDexOrders: List<DexOrderListing>
+        get() = dexOrders.filter { it.status == DexOrderStatus.OPEN && it.remainingAmount > BigInteger.ZERO }
+
+    val exchangeApiBaseUrl: String
+        get() = "http://127.0.0.1:${priceApiPort.takeIf { it > 0 } ?: PriceOracleApiServer.DEFAULT_PORT}"
 
     val hashDeltaProofs: List<HashDeltaProofSummary>
         get() = blocks

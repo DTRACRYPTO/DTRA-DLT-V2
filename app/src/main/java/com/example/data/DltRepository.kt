@@ -1135,6 +1135,116 @@ class DltRepository(
         }
     }
 
+    suspend fun listTokenOrderOnHashDelta(
+        orderId: String,
+        symbol: String,
+        amount: BigInteger,
+        requestedPriceText: String,
+        quoteCurrency: String,
+        sellerAddress: String,
+        sellerName: String,
+        sellerKeySha3: String,
+        isTreasuryBacked: Boolean,
+        memo: String,
+        signerNodeId: String,
+        txAddress: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val rec = DltConsensusEngine.createDexOrderListRecord(
+                orderId = orderId,
+                symbol = symbol,
+                amount = amount,
+                requestedPriceText = requestedPriceText,
+                quoteCurrency = quoteCurrency,
+                sellerAddress = sellerAddress,
+                sellerName = sellerName,
+                sellerKeySha3 = sellerKeySha3,
+                isTreasuryBacked = isTreasuryBacked,
+                memo = memo,
+                signerNode = signer,
+                txAddress = txAddress,
+                adminPublicKeyBase64 = adminPublicKeyBase64,
+                adminPrivateKeyBase64 = adminPrivateKeyBase64
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to list $symbol on HashDelta DEX.")
+        }
+    }
+
+    suspend fun fillHashDeltaDexOrder(
+        orderId: String,
+        symbol: String,
+        fillAmount: BigInteger,
+        quoteAmount: BigInteger,
+        settlementQuoteSymbol: String,
+        buyerAddress: String,
+        sellerAddress: String,
+        buyerIsAdminTreasury: Boolean,
+        signerNodeId: String,
+        txAddress: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val rec = DltConsensusEngine.createDexOrderFillRecord(
+                orderId = orderId,
+                symbol = symbol,
+                fillAmount = fillAmount,
+                quoteAmount = quoteAmount,
+                settlementQuoteSymbol = settlementQuoteSymbol,
+                buyerAddress = buyerAddress,
+                sellerAddress = sellerAddress,
+                buyerIsAdminTreasury = buyerIsAdminTreasury,
+                signerNode = signer,
+                txAddress = txAddress,
+                adminPublicKeyBase64 = adminPublicKeyBase64,
+                adminPrivateKeyBase64 = adminPrivateKeyBase64
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to settle HashDelta order.")
+        }
+    }
+
+    suspend fun cancelHashDeltaDexOrder(
+        orderId: String,
+        symbol: String,
+        sellerAddress: String,
+        isTreasuryBacked: Boolean,
+        signerNodeId: String,
+        txAddress: String,
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val rec = DltConsensusEngine.createDexOrderCancelRecord(
+                orderId = orderId,
+                symbol = symbol,
+                sellerAddress = sellerAddress,
+                isTreasuryBacked = isTreasuryBacked,
+                signerNode = signer,
+                txAddress = txAddress,
+                adminPublicKeyBase64 = adminPublicKeyBase64,
+                adminPrivateKeyBase64 = adminPrivateKeyBase64
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to cancel HashDelta order.")
+        }
+    }
+
     suspend fun sendFromTreasuryControlWallet(
         spec: DtraNativeTokenSpec,
         amount: BigInteger,
@@ -1418,6 +1528,9 @@ class DltRepository(
                 RecordType.TOKEN_TRANSFER,
                 RecordType.CONTRACT_LAUNCH,
                 RecordType.HASH_DELTA,
+                RecordType.DEX_ORDER_LIST,
+                RecordType.DEX_ORDER_FILL,
+                RecordType.DEX_ORDER_CANCEL,
                 RecordType.SAFETH_TRANSFER
             )
             val recordsToReconcile = mutableListOf<LedgerRecord>()

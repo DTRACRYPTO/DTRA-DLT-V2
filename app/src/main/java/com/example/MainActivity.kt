@@ -523,7 +523,13 @@ fun DtraQuantumApp(
                                         navController.navigate(TokenLaunchpadRoute) {
                                             launchSingleTop = true
                                         }
-                                    }
+                                    },
+                                    onOpenHashDelta = {
+                                        navController.navigate(HashDeltaRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onListOnDex = viewModel::listTokenOnHashDeltaDex
                                 )
                             }
                             composable<AuditRoute> {
@@ -582,6 +588,14 @@ fun DtraQuantumApp(
                         composable<HashDeltaRoute> {
                             HashDeltaScreen(
                                 uiState = uiState,
+                                onEnsureApiStarted = viewModel::ensureExchangeApiStarted,
+                                onListTokenOnDex = viewModel::listTokenOnHashDeltaDex,
+                                onFillDexOrder = viewModel::fillHashDeltaDexOrder,
+                                onCancelDexOrder = viewModel::cancelHashDeltaDexOrder,
+                                onBuildOrderBookJson = viewModel::buildApiOrderBookJson,
+                                onBuildTokensJson = viewModel::buildApiTokensJson,
+                                onBuildPricesJson = viewModel::buildApiPricesJson,
+                                onBuildSummaryJson = viewModel::buildApiSummaryJson,
                                 onRunOneClickHashDelta = { viewModel.runHashDeltaOnDtra() },
                                 onRunCustomHashDelta = { base, tgt, lbl ->
                                     viewModel.runHashDeltaOnDtra(

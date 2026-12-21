@@ -51,7 +51,7 @@ class PriceOracleApiServerTest {
         assertEquals(200, code)
         assertEquals("*", conn.getHeaderField("Access-Control-Allow-Origin"))
         assertEquals("nosniff", conn.getHeaderField("X-Content-Type-Options"))
-        assertEquals("public, max-age=7200", conn.getHeaderField("Cache-Control"))
+        assertEquals("public, max-age=5", conn.getHeaderField("Cache-Control"))
         assertTrue(conn.getHeaderField("Content-Type").orEmpty().contains("application/json"))
 
         val dto = json.decodeFromString<ExchangePricesResponseDto>(body)
@@ -100,7 +100,7 @@ class PriceOracleApiServerTest {
 
         val (dtraCode, dtraBody, dtraConn) = request("GET", "/api/v1/prices/dtra")
         assertEquals(200, dtraCode)
-        assertEquals("public, max-age=7200", dtraConn.getHeaderField("Cache-Control"))
+        assertEquals("public, max-age=5", dtraConn.getHeaderField("Cache-Control"))
         val dtra = json.decodeFromString<ExchangeTokenPriceDto>(dtraBody)
         assertEquals("DTRA", dtra.symbol)
         assertEquals(12.45, dtra.priceUsd, 0.0001)

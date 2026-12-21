@@ -398,6 +398,137 @@ object DltConsensusEngine {
         )
     }
 
+    fun createDexOrderListRecord(
+        orderId: String,
+        symbol: String,
+        amount: java.math.BigInteger,
+        requestedPriceText: String,
+        quoteCurrency: String,
+        sellerAddress: String,
+        sellerName: String,
+        sellerKeySha3: String,
+        isTreasuryBacked: Boolean,
+        memo: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): LedgerRecord {
+        val qtyLabel = DtraTokenRegistry.formatWholeUnits(amount)
+        val basePayload = com.example.dlt.contracts.DtraHashDeltaDex.buildDexListPayload(
+            orderId = orderId,
+            symbol = symbol,
+            amount = amount,
+            requestedPriceText = requestedPriceText,
+            quoteCurrency = quoteCurrency,
+            sellerAddress = sellerAddress,
+            sellerName = sellerName,
+            sellerKeySha3 = sellerKeySha3,
+            isTreasuryBacked = isTreasuryBacked,
+            memo = memo
+        ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val payload = if (isTreasuryBacked && adminPublicKeyBase64.isNotBlank() && adminPrivateKeyBase64.isNotBlank()) {
+            DtraTokenRegistry.appendAdminAuthorization(basePayload, adminPublicKeyBase64, adminPrivateKeyBase64)
+        } else {
+            basePayload
+        }
+        return createSignedRecord(
+            recordType = RecordType.DEX_ORDER_LIST,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "List $qtyLabel $symbol @ $requestedPriceText $quoteCurrency on HashDelta DEX",
+            payload = payload,
+            rowCount = 1,
+            dataBytes = 256L,
+            contributionCredits = 0L,
+            sanitizedColumns = "order_id, symbol, amount, price, quote, seller_addr, seller_name, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createDexOrderFillRecord(
+        orderId: String,
+        symbol: String,
+        fillAmount: java.math.BigInteger,
+        quoteAmount: java.math.BigInteger,
+        settlementQuoteSymbol: String,
+        buyerAddress: String,
+        sellerAddress: String,
+        buyerIsAdminTreasury: Boolean,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): LedgerRecord {
+        val basePayload = com.example.dlt.contracts.DtraHashDeltaDex.buildDexFillPayload(
+            orderId = orderId,
+            symbol = symbol,
+            fillAmount = fillAmount,
+            quoteAmount = quoteAmount,
+            settlementQuoteSymbol = settlementQuoteSymbol,
+            buyerAddress = buyerAddress,
+            sellerAddress = sellerAddress,
+            buyerIsAdminTreasury = buyerIsAdminTreasury
+        ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val payload = if (buyerIsAdminTreasury && adminPublicKeyBase64.isNotBlank() && adminPrivateKeyBase64.isNotBlank()) {
+            DtraTokenRegistry.appendAdminAuthorization(basePayload, adminPublicKeyBase64, adminPrivateKeyBase64)
+        } else {
+            basePayload
+        }
+        return createSignedRecord(
+            recordType = RecordType.DEX_ORDER_FILL,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Fill ${DtraTokenRegistry.formatWholeUnits(fillAmount)} $symbol for ${DtraTokenRegistry.formatWholeUnits(quoteAmount)} $settlementQuoteSymbol",
+            payload = payload,
+            rowCount = 1,
+            dataBytes = 224L,
+            contributionCredits = 0L,
+            sanitizedColumns = "order_id, symbol, fill_amount, quote_amount, settle_quote, buyer_addr, seller_addr, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createDexOrderCancelRecord(
+        orderId: String,
+        symbol: String,
+        sellerAddress: String,
+        isTreasuryBacked: Boolean,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        adminPublicKeyBase64: String = "",
+        adminPrivateKeyBase64: String = ""
+    ): LedgerRecord {
+        val basePayload = com.example.dlt.contracts.DtraHashDeltaDex.buildDexCancelPayload(
+            orderId = orderId,
+            symbol = symbol,
+            sellerAddress = sellerAddress
+        ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val payload = if (isTreasuryBacked && adminPublicKeyBase64.isNotBlank() && adminPrivateKeyBase64.isNotBlank()) {
+            DtraTokenRegistry.appendAdminAuthorization(basePayload, adminPublicKeyBase64, adminPrivateKeyBase64)
+        } else {
+            basePayload
+        }
+        return createSignedRecord(
+            recordType = RecordType.DEX_ORDER_CANCEL,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Cancel HashDelta Order $orderId ($symbol)",
+            payload = payload,
+            rowCount = 1,
+            dataBytes = 192L,
+            contributionCredits = 0L,
+            sanitizedColumns = "order_id, symbol, seller_addr, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun createTreasurySendRecord(
         token: DtraNativeTokenSpec,
         amount: java.math.BigInteger,

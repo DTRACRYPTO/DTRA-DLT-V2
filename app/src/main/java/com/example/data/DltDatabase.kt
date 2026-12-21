@@ -344,7 +344,6 @@ abstract class DltDatabase : RoomDatabase() {
                         )
                             .addMigrations(*ALL_MIGRATIONS)
                             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                            .fallbackToDestructiveMigration()
                             .build().also { inMemoryFallbackActive = false }
                     }.getOrElse { err ->
                         android.util.Log.e(

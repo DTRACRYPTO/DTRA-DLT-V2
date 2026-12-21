@@ -43,6 +43,9 @@ enum class RecordType(val label: String) {
     HASH_DELTA("HashDelta PQC State Proof"),
     CUSTOM_TOKEN_LAUNCH("DTRA Quantum Token Launch"),
     CUSTOM_TOKEN_MINT("DTRA Token Supply Mint (Issuer)"),
+    DEX_ORDER_LIST("HashDelta DEX Order Listing"),
+    DEX_ORDER_FILL("HashDelta DEX Order Fill"),
+    DEX_ORDER_CANCEL("HashDelta DEX Order Cancel"),
     BUYER_LICENSE("CSV Exchange Bundle"),
     KEY_ATTESTATION("Key Attestation")
 }

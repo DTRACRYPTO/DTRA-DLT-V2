@@ -594,6 +594,64 @@ object DtraTokenRegistry {
                                 }
                             }
                         }
+                        RecordType.DEX_ORDER_LIST -> {
+                            val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
+                            val treasuryBacked = parsePayloadField(rec.payload, "treasury_backed")?.equals("true", ignoreCase = true) == true
+                            if (treasuryBacked && recSymbol.equals(spec.symbol, ignoreCase = true) && launched) {
+                                if (!signerKeyMatchesAdmin(rec, allowLockFirstLaunch = false)) continue
+                                val amount = parsePayloadField(rec.payload, "amount")
+                                    ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                                val remaining = supply.subtract(distributed)
+                                if (amount > BigInteger.ZERO && amount <= remaining) {
+                                    distributed = distributed.add(amount)
+                                    distributionCount += 1
+                                }
+                            }
+                        }
+                        RecordType.DEX_ORDER_CANCEL -> {
+                            val recSymbol = parsePayloadField(rec.payload, "symbol") ?: continue
+                            val orderId = parsePayloadField(rec.payload, "order_id")?.trim() ?: continue
+                            val sellerAddr = parsePayloadField(rec.payload, "seller_addr")?.trim()?.lowercase(Locale.US) ?: continue
+                            if (recSymbol.equals(spec.symbol, ignoreCase = true) && launched && sellerAddr in normalizedAdmin) {
+                                val matchingListRec = sortedBlocks.asSequence()
+                                    .flatMap { it.records.asSequence() }
+                                    .firstOrNull { r ->
+                                        !r.isTampered && r.recordType == RecordType.DEX_ORDER_LIST &&
+                                            parsePayloadField(r.payload, "order_id")?.trim() == orderId &&
+                                            parsePayloadField(r.payload, "treasury_backed")?.equals("true", ignoreCase = true) == true
+                                    }
+                                if (matchingListRec != null) {
+                                    val listedAmt = parsePayloadField(matchingListRec.payload, "amount")
+                                        ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: BigInteger.ZERO
+                                    val filledSoFar = sortedBlocks.asSequence()
+                                        .flatMap { it.records.asSequence() }
+                                        .filter { r ->
+                                            !r.isTampered && r.recordType == RecordType.DEX_ORDER_FILL &&
+                                                parsePayloadField(r.payload, "order_id")?.trim() == orderId
+                                        }
+                                        .mapNotNull { r ->
+                                            parsePayloadField(r.payload, "fill_amount")?.let { runCatching { BigInteger(it) }.getOrNull() }
+                                        }
+                                        .fold(BigInteger.ZERO) { acc, v -> acc.add(v) }
+                                    val unsold = listedAmt.subtract(filledSoFar).max(BigInteger.ZERO)
+                                    distributed = distributed.subtract(unsold).max(BigInteger.ZERO)
+                                }
+                            }
+                        }
+                        RecordType.DEX_ORDER_FILL -> {
+                            val settleQuote = parsePayloadField(rec.payload, "settle_quote")?.uppercase(Locale.US)
+                            val buyerTreasury = parsePayloadField(rec.payload, "buyer_treasury")?.equals("true", ignoreCase = true) == true
+                            if (buyerTreasury && settleQuote != null && settleQuote.equals(spec.symbol, ignoreCase = true) && launched) {
+                                if (!signerKeyMatchesAdmin(rec, allowLockFirstLaunch = false)) continue
+                                val quoteAmt = parsePayloadField(rec.payload, "quote_amount")
+                                    ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                                val remaining = supply.subtract(distributed)
+                                if (quoteAmt > BigInteger.ZERO && quoteAmt <= remaining) {
+                                    distributed = distributed.add(quoteAmt)
+                                    distributionCount += 1
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -785,6 +843,7 @@ object DtraTokenRegistry {
         val reservedNativeSymbols = allSpecs.map { it.symbol.uppercase(Locale.US) }.toSet()
         val launchedCustomTokens = mutableMapOf<String, Triple<Boolean, BigInteger?, String>>() // symbol -> (mintable, maxCap, issuerKeySha3)
         val totalSupplyByCustomSymbol = mutableMapOf<String, BigInteger>()
+        val dexOrderEscrow = mutableMapOf<String, DexEscrowEntry>()
         val chronologicalBlocks = blocks.sortedWith(
             compareBy<LedgerBlock> { it.index }
                 .thenBy { it.consensusTimestampMillis }
@@ -860,6 +919,70 @@ object DtraTokenRegistry {
                             ledgerBalances[toKey] = (ledgerBalances[toKey] ?: BigInteger.ZERO).add(amount)
                         }
                     }
+                    RecordType.DEX_ORDER_LIST -> {
+                        val orderId = parsePayloadField(rec.payload, "order_id")?.trim()?.takeIf { it.isNotEmpty() } ?: rec.id
+                        if (orderId in dexOrderEscrow) continue
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.trim()?.uppercase(Locale.US) ?: continue
+                        val sellerAddr = parsePayloadField(rec.payload, "seller_addr")?.trim()?.lowercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO } ?: continue
+                        val settleQuote = parsePayloadField(rec.payload, "settle_quote")
+                            ?.trim()?.uppercase(Locale.US)?.ifBlank { "SAFETH" } ?: "SAFETH"
+                        val treasuryBacked = parsePayloadField(rec.payload, "treasury_backed")?.equals("true", ignoreCase = true) == true
+                        if (!treasuryBacked) {
+                            val sellerKey = symbol to sellerAddr
+                            val sellerBal = ledgerBalances[sellerKey] ?: BigInteger.ZERO
+                            if (sellerBal < amount) continue
+                            ledgerBalances[sellerKey] = sellerBal.subtract(amount)
+                        }
+                        dexOrderEscrow[orderId] = DexEscrowEntry(
+                            symbol = symbol,
+                            remainingAmount = amount,
+                            sellerAddress = sellerAddr,
+                            settlementQuoteSymbol = settleQuote,
+                            isTreasuryBacked = treasuryBacked
+                        )
+                    }
+                    RecordType.DEX_ORDER_FILL -> {
+                        val orderId = parsePayloadField(rec.payload, "order_id")?.trim() ?: continue
+                        val entry = dexOrderEscrow[orderId] ?: continue
+                        if (entry.remainingAmount <= BigInteger.ZERO) continue
+                        val fillAmt = parsePayloadField(rec.payload, "fill_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO && it <= entry.remainingAmount } ?: continue
+                        val quoteAmt = parsePayloadField(rec.payload, "quote_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it >= BigInteger.ZERO } ?: continue
+                        val buyerAddr = parsePayloadField(rec.payload, "buyer_addr")?.trim()?.lowercase(Locale.US) ?: continue
+                        if (buyerAddr == entry.sellerAddress) continue
+                        val buyerTreasury = parsePayloadField(rec.payload, "buyer_treasury")?.equals("true", ignoreCase = true) == true
+                        if (!buyerTreasury && quoteAmt > BigInteger.ZERO) {
+                            val buyerQuoteKey = entry.settlementQuoteSymbol to buyerAddr
+                            val buyerQuoteBal = ledgerBalances[buyerQuoteKey] ?: BigInteger.ZERO
+                            if (buyerQuoteBal < quoteAmt) continue
+                            ledgerBalances[buyerQuoteKey] = buyerQuoteBal.subtract(quoteAmt)
+                        }
+                        if (!entry.isTreasuryBacked && quoteAmt > BigInteger.ZERO) {
+                            val sellerQuoteKey = entry.settlementQuoteSymbol to entry.sellerAddress
+                            ledgerBalances[sellerQuoteKey] = (ledgerBalances[sellerQuoteKey] ?: BigInteger.ZERO).add(quoteAmt)
+                        }
+                        val buyerTokenKey = entry.symbol to buyerAddr
+                        ledgerBalances[buyerTokenKey] = (ledgerBalances[buyerTokenKey] ?: BigInteger.ZERO).add(fillAmt)
+                        entry.remainingAmount = entry.remainingAmount.subtract(fillAmt)
+                    }
+                    RecordType.DEX_ORDER_CANCEL -> {
+                        val orderId = parsePayloadField(rec.payload, "order_id")?.trim() ?: continue
+                        val entry = dexOrderEscrow[orderId] ?: continue
+                        if (entry.remainingAmount <= BigInteger.ZERO) continue
+                        val sellerAddr = parsePayloadField(rec.payload, "seller_addr")?.trim()?.lowercase(Locale.US) ?: continue
+                        if (sellerAddr != entry.sellerAddress) continue
+                        if (!entry.isTreasuryBacked) {
+                            val sellerKey = entry.symbol to entry.sellerAddress
+                            ledgerBalances[sellerKey] = (ledgerBalances[sellerKey] ?: BigInteger.ZERO).add(entry.remainingAmount)
+                        }
+                        entry.remainingAmount = BigInteger.ZERO
+                    }
                     else -> Unit
                 }
             }
@@ -873,6 +996,14 @@ object DtraTokenRegistry {
         }
         return totals
     }
+
+    private data class DexEscrowEntry(
+        val symbol: String,
+        var remainingAmount: BigInteger,
+        val sellerAddress: String,
+        val settlementQuoteSymbol: String,
+        val isTreasuryBacked: Boolean
+    )
 
     fun deriveWalletDagActivity(
         blocks: List<LedgerBlock>,
@@ -1055,6 +1186,69 @@ object DtraTokenRegistry {
                                     isIncoming = true,
                                     counterpartyAddress = "Issuer Mint",
                                     memo = memo.ifBlank { "Minted +${formatWholeUnits(mintAmt)} $symbol" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    RecordType.DEX_ORDER_LIST -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val amount = parsePayloadField(rec.payload, "amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (amount <= BigInteger.ZERO) continue
+                        val sellerAddr = parsePayloadField(rec.payload, "seller_addr")?.trim().orEmpty()
+                        val price = parsePayloadField(rec.payload, "price").orEmpty()
+                        val quote = parsePayloadField(rec.payload, "quote").orEmpty()
+                        if (sellerAddr.lowercase(Locale.US) in normalizedTargets || rec.signerNodeId in ownedNodeIds) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(amount),
+                                    isIncoming = false,
+                                    counterpartyAddress = "HashDelta DEX",
+                                    memo = "Listed @ $price $quote",
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    RecordType.DEX_ORDER_FILL -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val fillAmt = parsePayloadField(rec.payload, "fill_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        val buyerAddr = parsePayloadField(rec.payload, "buyer_addr")?.trim().orEmpty()
+                        val sellerAddr = parsePayloadField(rec.payload, "seller_addr")?.trim().orEmpty()
+                        if (buyerAddr.lowercase(Locale.US) in normalizedTargets) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(fillAmt),
+                                    isIncoming = true,
+                                    counterpartyAddress = sellerAddr,
+                                    memo = "Bought on HashDelta DEX",
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        } else if (sellerAddr.lowercase(Locale.US) in normalizedTargets) {
+                            val settleQuote = parsePayloadField(rec.payload, "settle_quote").orEmpty()
+                            val quoteAmt = parsePayloadField(rec.payload, "quote_amount")
+                                ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: BigInteger.ZERO
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = settleQuote.ifBlank { symbol },
+                                    amountFormatted = formatWholeUnits(quoteAmt),
+                                    isIncoming = true,
+                                    counterpartyAddress = buyerAddr,
+                                    memo = "HashDelta DEX Order Sold ($symbol)",
                                     roundNumber = block.consensusRound,
                                     timestampMillis = rec.timestampMillis,
                                     recordType = rec.recordType

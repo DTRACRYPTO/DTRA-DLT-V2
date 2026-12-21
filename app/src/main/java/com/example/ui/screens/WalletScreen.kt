@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ContentCopy
@@ -108,6 +109,8 @@ fun WalletScreen(
     onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
     onOpenIdentityVault: () -> Unit = {},
     onOpenTokenLaunchpad: () -> Unit = {},
+    onOpenHashDelta: () -> Unit = {},
+    onListOnDex: (selectedTokenName: String, quantityText: String, requestedPriceText: String, quoteCurrency: String, memo: String) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1052,6 +1055,17 @@ fun WalletScreen(
                     }
                 }
             }
+
+            item {
+                WalletHashDeltaListCard(
+                    uiState = uiState,
+                    tokens = tokens,
+                    selectedToken = selectedToken,
+                    onSelectToken = { selectedToken = it },
+                    onListOnDex = onListOnDex,
+                    onOpenHashDelta = onOpenHashDelta
+                )
+            }
         }
     }
 
@@ -1197,3 +1211,220 @@ private fun WalletDagActivityCard(
         }
     }
 }
+
+@Composable
+private fun WalletHashDeltaListCard(
+    uiState: DltUiState,
+    tokens: List<String>,
+    selectedToken: String,
+    onSelectToken: (String) -> Unit,
+    onListOnDex: (selectedTokenName: String, quantityText: String, requestedPriceText: String, quoteCurrency: String, memo: String) -> Unit,
+    onOpenHashDelta: () -> Unit
+) {
+    val customSpecs = remember(uiState.customTokenStates) { uiState.customTokenStates.map { it.spec } }
+    val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken, customSpecs)
+    val launchedState = uiState.launchedTokenState(selectedSymbol)
+    val availWhole = uiState.displayWholeBalanceForSymbol(selectedSymbol)
+
+    var qtyText by remember { mutableStateOf("100") }
+    var priceText by remember { mutableStateOf("1.00") }
+    var quoteCurrency by remember(selectedSymbol) {
+        mutableStateOf(
+            if (selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol) "USD" else "SAFETH"
+        )
+    }
+    var memoText by remember { mutableStateOf("") }
+
+    val parsedQty = DtraTokenRegistry.parsePositiveWholeAmount(qtyText)
+    val estTotalQuote = if (parsedQty != null) {
+        com.example.dlt.contracts.DtraHashDeltaDex.computeSettlementQuoteAmount(
+            quantity = parsedQty,
+            requestedPriceText = priceText,
+            quoteCurrency = quoteCurrency
+        )
+    } else null
+    val settleSym = com.example.dlt.contracts.DtraHashDeltaDex.settlementSymbolForQuote(quoteCurrency)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.2.dp, LatticeCyan.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("wallet_dex_list_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = "List Token on HashDelta DEX",
+                        tint = LatticeCyan
+                    )
+                    Column {
+                        Text(
+                            text = "List $selectedSymbol on HashDelta DEX",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Publish a limit sell order at your requested price to our live Order Book API",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                StatusPill(
+                    text = "${uiState.openDexOrders.size} LIVE",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldVerified
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tokens.forEach { token ->
+                    FilterChip(
+                        selected = selectedToken == token,
+                        onClick = { onSelectToken(token) },
+                        label = { Text(token) },
+                        modifier = Modifier.testTag("wallet_dex_token_${token.replace(" ", "_").lowercase()}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Available to list: ${DtraTokenRegistry.formatWholeUnits(availWhole)} $selectedSymbol • API: ${uiState.exchangeApiBaseUrl}/api/v1/orderbook",
+                style = MaterialTheme.typography.labelSmall,
+                color = EmeraldVerified,
+                maxLines = 2
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { qtyText = it },
+                    label = { Text("Qty ($selectedSymbol)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wallet_dex_qty_input")
+                )
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it },
+                    label = { Text("Requested Price") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wallet_dex_price_input")
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                com.example.dlt.contracts.DexQuoteCurrency.entries.forEach { quote ->
+                    FilterChip(
+                        selected = quoteCurrency == quote.symbol,
+                        onClick = { quoteCurrency = quote.symbol },
+                        label = { Text("Quote: ${quote.symbol}") },
+                        modifier = Modifier.testTag("wallet_dex_quote_${quote.symbol.lowercase()}")
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = memoText,
+                onValueChange = { memoText = it.take(80) },
+                label = { Text("Order Note (Optional)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("wallet_dex_memo_input")
+            )
+
+            if (estTotalQuote != null && parsedQty != null) {
+                Text(
+                    text = "Order Preview: Sell ${DtraTokenRegistry.formatWholeUnits(parsedQty)} $selectedSymbol @ $priceText $quoteCurrency -> Settles for ${DtraTokenRegistry.formatWholeUnits(estTotalQuote)} $settleSym",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = QuantumTeal
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        onListOnDex(selectedToken, qtyText, priceText, quoteCurrency, memoText)
+                    },
+                    enabled = !uiState.isBusy && launchedState?.isLaunched == true,
+                    colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wallet_list_dex_button")
+                ) {
+                    Text(
+                        text = if (uiState.isBusy) "Listing…" else "List on Order Book",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenHashDelta,
+                    modifier = Modifier.testTag("wallet_open_hashdelta_button")
+                ) {
+                    Text("Open DEX", maxLines = 1)
+                }
+            }
+
+            if (!uiState.dexFeedbackMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (uiState.dexFeedbackIsError) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.dexFeedbackIsError) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                        else EmeraldVerified.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wallet_dex_feedback")
+                ) {
+                    Text(
+                        text = uiState.dexFeedbackMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (uiState.dexFeedbackIsError) MaterialTheme.colorScheme.onErrorContainer else EmeraldVerified,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

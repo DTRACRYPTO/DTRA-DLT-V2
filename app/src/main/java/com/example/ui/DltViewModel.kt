@@ -27,6 +27,7 @@ import com.example.dlt.CsvDataProcessor
 import com.example.dlt.CustomTokenLaunchValidationResult
 import com.example.dlt.CustomTokenMintValidationResult
 import com.example.dlt.DataSourcePlatform
+import com.example.dlt.DexApiLiveSnapshot
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
 import com.example.dlt.DtraDemandRegime
@@ -42,6 +43,7 @@ import com.example.dlt.MarketplaceItem
 import com.example.dlt.MintValidationResult
 import com.example.dlt.OnChainVerificationResult
 import com.example.dlt.PeerTokenSendValidationResult
+import com.example.dlt.PriceOracleApiFormatter
 import com.example.dlt.PriceOracleApiServer
 import com.example.dlt.ProductCategory
 import com.example.dlt.RecordType
@@ -52,7 +54,11 @@ import com.example.dlt.TreasuryPurchaseConfig
 import com.example.dlt.TreasurySendValidationResult
 import com.example.dlt.ValidatorNode
 import com.example.dlt.contracts.ContractCallInput
+import com.example.dlt.contracts.DexFillValidationResult
+import com.example.dlt.contracts.DexOrderStatus
+import com.example.dlt.contracts.DexOrderValidationResult
 import com.example.dlt.contracts.DtraContractRegistry
+import com.example.dlt.contracts.DtraHashDeltaDex
 import com.example.dlt.formatSafeth
 import com.example.notifications.DepositAlert
 import com.example.notifications.DepositNotificationHelper
@@ -210,6 +216,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             sigPrivateKeyBase64 = initIdentity.pgpPrivateKeyBase64
         )
         meshEngine.start(toPeerSummary(initIdentity))
+
+        if (!initialLockStatus.hasPrimaryPin) {
+            viewModelScope.launch(Dispatchers.IO) {
+                ensureExchangeApiStartedInternal()
+            }
+        }
 
         // Start ephemeral self-destruct ticker (RAM buffer overwrite on expiry)
         viewModelScope.launch {
@@ -420,6 +432,10 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         validatorsById = validatorsById
                     )
                 }
+                val allTokenStates = tokenStates + customTokenStates
+                val dexOrders = withContext(Dispatchers.Default) {
+                    DtraHashDeltaDex.deriveOrderBook(blocks, allTokenStates)
+                }
                 val treasurySends = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
                 }
@@ -467,7 +483,26 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     lastPublishedOracleState ?: candidateOracle
                 }
-                runCatching { priceOracleApiServer.updateOracleState(liveOracle) }
+                val apiWalletBalances = allTokenStates.associate { st ->
+                    val sym = st.spec.symbol.uppercase(Locale.US)
+                    val bal = when {
+                        st.spec.isCustomOnboarded -> receivedBalances[sym] ?: BigInteger.ZERO
+                        isAdmin && st.isLaunched -> st.treasuryBalance
+                        else -> receivedBalances[sym] ?: BigInteger.ZERO
+                    }
+                    sym to bal
+                }
+                runCatching {
+                    priceOracleApiServer.updateOracleState(liveOracle)
+                    priceOracleApiServer.updateDexSnapshot(
+                        DexApiLiveSnapshot(
+                            allTokens = allTokenStates,
+                            orders = dexOrders,
+                            walletAddress = identity.mainWalletAddress,
+                            walletBalances = apiWalletBalances
+                        )
+                    )
+                }
                 runCatching { contractEngine.syncLiveDeployments(blocks) }
                     .onFailure { android.util.Log.e("DltViewModel", "syncLiveDeployments failed: ${it.message}", it) }
                 val syncedContract = runCatching { contractEngine.syncPersistedNfts(nfts) }
@@ -540,6 +575,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
                         customTokenStates = customTokenStates,
+                        dexOrders = dexOrders,
                         isPinnedTreasuryAdmin = identity.isTreasuryAdmin,
                         adminPubKeyBase64 = identity.pgpPublicKeyBase64,
                         hasAnyAdminPin = pinnedAdminKeys.isNotEmpty(),
@@ -588,34 +624,79 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
+    fun ensureExchangeApiStarted() {
+        if (_uiState.value.isDuressDecoyMode) return
+        viewModelScope.launch(Dispatchers.IO) {
+            ensureExchangeApiStartedInternal()
+        }
+    }
+
+    private fun ensureExchangeApiStartedInternal(): Result<Int> {
+        val state = _uiState.value
+        val allowLan = state.allowPriceApiLanExposure
+        val bindAddr = if (allowLan) null else InetAddress.getLoopbackAddress()
+        if (priceOracleApiServer.isRunning) {
+            val port = priceOracleApiServer.boundPort
+            _uiState.update {
+                it.copy(
+                    isPriceApiRunning = true,
+                    priceApiPort = port
+                )
+            }
+            return Result.success(port)
+        }
+        priceOracleApiServer.updateOracleState(state.priceOracle)
+        val primary = priceOracleApiServer.start(
+            port = PriceOracleApiServer.DEFAULT_PORT,
+            bindAddress = bindAddr
+        )
+        val resolved = if (primary.isSuccess) {
+            primary
+        } else {
+            priceOracleApiServer.start(
+                port = 0,
+                bindAddress = bindAddr
+            )
+        }
+        resolved.onSuccess { port ->
+            val hostLabel = if (allowLan) {
+                meshEngine.meshStatus.value.localIpAddress.ifBlank { "127.0.0.1" }
+            } else {
+                "127.0.0.1"
+            }
+            _uiState.update {
+                it.copy(
+                    isPriceApiRunning = true,
+                    priceApiPort = port,
+                    priceApiStatusMessage = "Live at http://$hostLabel:$port/api/v1/orderbook"
+                )
+            }
+        }
+        return resolved
+    }
+
+    fun buildApiOrderBookJson(): String =
+        PriceOracleApiFormatter.buildOrderBookJson(priceOracleApiServer.currentDexSnapshot())
+
+    fun buildApiTokensJson(): String =
+        PriceOracleApiFormatter.buildTokensJson(_uiState.value.priceOracle, priceOracleApiServer.currentDexSnapshot())
+
+    fun buildApiPricesJson(): String =
+        PriceOracleApiFormatter.buildPricesJson(_uiState.value.priceOracle, snapshot = priceOracleApiServer.currentDexSnapshot())
+
+    fun buildApiSummaryJson(): String =
+        PriceOracleApiFormatter.buildDexSummaryJson(_uiState.value.priceOracle, priceOracleApiServer.currentDexSnapshot())
+
     fun togglePriceOracleApi(enable: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             if (enable) {
-                priceOracleApiServer.updateOracleState(_uiState.value.priceOracle)
                 val allowLan = _uiState.value.allowPriceApiLanExposure
-                val bindAddr = if (allowLan) null else InetAddress.getLoopbackAddress()
-                val result = priceOracleApiServer.start(
-                    port = PriceOracleApiServer.DEFAULT_PORT,
-                    bindAddress = bindAddr
-                )
-                result.onSuccess { port ->
-                    val hostLabel = if (allowLan) {
-                        meshEngine.meshStatus.value.localIpAddress.ifBlank { "127.0.0.1" }
-                    } else {
-                        "127.0.0.1"
-                    }
-                    _uiState.update {
-                        it.copy(
-                            isPriceApiRunning = true,
-                            priceApiPort = port,
-                            priceApiStatusMessage = "Live at http://$hostLabel:$port/api/v1/prices (Site: /site)"
-                        )
-                    }
-                }.onFailure { err ->
+                val result = ensureExchangeApiStartedInternal()
+                result.onFailure { err ->
                     _uiState.update {
                         it.copy(
                             isPriceApiRunning = false,
-                            priceApiStatusMessage = "Could not start API on port ${PriceOracleApiServer.DEFAULT_PORT}: ${err.message ?: "port unavailable"}"
+                            priceApiStatusMessage = "Could not start API (${allowLan}): ${err.message ?: "port unavailable"}"
                         )
                     }
                 }
@@ -624,7 +705,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isPriceApiRunning = false,
-                        priceApiStatusMessage = "Price Oracle API stopped"
+                        priceApiStatusMessage = "Price & Order Book API stopped"
                     )
                 }
             }
@@ -2623,6 +2704,321 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         isBusy = false,
                         customTokenLaunchMessage = errMsg,
                         customTokenLaunchIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun listTokenOnHashDeltaDex(
+        selectedTokenName: String,
+        rawQuantityText: String,
+        rawRequestedPriceText: String,
+        quoteCurrency: String,
+        memo: String = ""
+    ) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val extraSpecs = state.customTokenStates.map { it.spec }
+        val cleanSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedTokenName, extraSpecs)
+        val tokenState = state.launchedTokenState(cleanSymbol)
+        val isCustom = tokenState?.spec?.isCustomOnboarded == true
+        val isAdminTreasury = state.isTokenAdmin && !isCustom && tokenState?.isLaunched == true
+
+        val candidateAddresses = buildList {
+            if (identity.mainWalletAddress.isNotBlank()) add(identity.mainWalletAddress)
+            if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
+            addAll(state.knownWalletAddresses)
+        }.distinctBy { it.lowercase(Locale.US) }
+
+        val requestedQty = DtraTokenRegistry.parsePositiveWholeAmount(rawQuantityText)
+        val addrWithEnough = if (!isAdminTreasury) {
+            val perAddr = candidateAddresses.map { addr ->
+                addr to (DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[cleanSymbol] ?: BigInteger.ZERO)
+            }
+            val exactFit = if (requestedQty != null) {
+                perAddr.firstOrNull { it.second >= requestedQty }
+            } else null
+            exactFit ?: perAddr.maxByOrNull { it.second }
+        } else null
+
+        val sellerAddress = when {
+            isAdminTreasury -> identity.mainWalletAddress.ifBlank { state.walletAddress }
+            else -> addrWithEnough?.first?.takeIf { it.isNotBlank() }
+                ?: identity.mainWalletAddress.ifBlank { state.walletAddress }
+        }
+        val availableBalance = when {
+            isAdminTreasury -> tokenState?.treasuryBalance ?: BigInteger.ZERO
+            else -> addrWithEnough?.second ?: BigInteger.ZERO
+        }
+
+        val validation = DtraHashDeltaDex.validateListOrderRequest(
+            symbol = cleanSymbol,
+            rawQuantityText = rawQuantityText,
+            rawRequestedPriceText = rawRequestedPriceText,
+            quoteCurrency = quoteCurrency,
+            sellerAddress = sellerAddress,
+            availableBalance = availableBalance,
+            tokenState = tokenState,
+            isAdminTreasuryListing = isAdminTreasury
+        )
+        if (validation is DexOrderValidationResult.Rejected) {
+            _uiState.update {
+                it.copy(
+                    dexFeedbackMessage = validation.reason,
+                    dexFeedbackIsError = true,
+                    walletSendMessage = validation.reason,
+                    walletSendIsError = true,
+                    statusMessage = validation.reason
+                )
+            }
+            return
+        }
+        val allowed = validation as DexOrderValidationResult.Allowed
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update {
+                    it.copy(
+                        dexFeedbackMessage = msg,
+                        dexFeedbackIsError = true,
+                        statusMessage = msg
+                    )
+                }
+                return
+            }
+
+        val sellerKeySha3 = DtraTokenRegistry.computePublicKeySha3(identity.pgpPublicKeyBase64)
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    dexFeedbackMessage = "Listing ${DtraTokenRegistry.formatWholeUnits(allowed.amount)} ${allowed.symbol} @ ${allowed.requestedPriceText} ${allowed.quoteCurrency} on HashDelta Order Book…",
+                    dexFeedbackIsError = false
+                )
+            }
+            withContext(Dispatchers.IO) { ensureExchangeApiStartedInternal() }
+            repository.listTokenOrderOnHashDelta(
+                orderId = allowed.orderId,
+                symbol = allowed.symbol,
+                amount = allowed.amount,
+                requestedPriceText = allowed.requestedPriceText,
+                quoteCurrency = allowed.quoteCurrency,
+                sellerAddress = allowed.sellerAddress,
+                sellerName = identity.displayAlias.ifBlank { caller.name },
+                sellerKeySha3 = sellerKeySha3,
+                isTreasuryBacked = allowed.isTreasuryBacked,
+                memo = memo,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                adminPublicKeyBase64 = if (allowed.isTreasuryBacked) identity.pgpPublicKeyBase64 else "",
+                adminPrivateKeyBase64 = if (allowed.isTreasuryBacked) identity.pgpPrivateKeyBase64 else ""
+            ).onSuccess { block ->
+                triggerDandelionBroadcast()
+                val okMsg = "Listed ${DtraTokenRegistry.formatWholeUnits(allowed.amount)} ${allowed.symbol} @ ${allowed.requestedPriceText} ${allowed.quoteCurrency} on HashDelta Order Book (Round #${block.consensusRound})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        dexFeedbackMessage = okMsg,
+                        dexFeedbackIsError = false,
+                        walletSendMessage = okMsg,
+                        walletSendIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Could not list order on HashDelta DEX."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        dexFeedbackMessage = errMsg,
+                        dexFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun fillHashDeltaDexOrder(
+        orderId: String,
+        rawQuantityText: String = ""
+    ) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val order = state.dexOrders.find { it.orderId == orderId } ?: run {
+            val msg = "Order '$orderId' was not found on the order book."
+            _uiState.update { it.copy(dexFeedbackMessage = msg, dexFeedbackIsError = true, statusMessage = msg) }
+            return
+        }
+
+        val candidateAddresses = buildList {
+            if (identity.mainWalletAddress.isNotBlank()) add(identity.mainWalletAddress)
+            if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
+            addAll(state.knownWalletAddresses)
+        }.distinctBy { it.lowercase(Locale.US) }
+
+        val settleSym = order.settlementQuoteSymbol
+        val desiredQty = if (rawQuantityText.isBlank()) order.remainingAmount else {
+            DtraTokenRegistry.parsePositiveWholeAmount(rawQuantityText) ?: order.remainingAmount
+        }
+        val neededQuote = DtraHashDeltaDex.computeSettlementQuoteAmount(
+            quantity = desiredQty.coerceAtLeast(BigInteger.ONE),
+            requestedPriceText = order.requestedPriceText,
+            quoteCurrency = order.quoteCurrency
+        ) ?: BigInteger.ZERO
+
+        val perAddrQuotes = candidateAddresses.map { addr ->
+            addr to DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))
+        }
+        val bestBuyerPair = perAddrQuotes.firstOrNull { (_, map) ->
+            (map[settleSym] ?: BigInteger.ZERO) >= neededQuote
+        } ?: perAddrQuotes.maxByOrNull { (_, map) -> map[settleSym] ?: BigInteger.ZERO }
+
+        val buyerAddress = bestBuyerPair?.first?.takeIf { it.isNotBlank() }
+            ?: identity.mainWalletAddress.ifBlank { state.walletAddress }
+        val buyerBalances = bestBuyerPair?.second ?: emptyMap()
+
+        val validation = DtraHashDeltaDex.validateFillOrderRequest(
+            order = order,
+            rawFillQuantityText = rawQuantityText,
+            buyerAddress = buyerAddress,
+            buyerBalances = buyerBalances,
+            isBuyerTokenAdmin = state.isTokenAdmin,
+            nativeTokenStates = state.nativeTokenStates
+        )
+        if (validation is DexFillValidationResult.Rejected) {
+            _uiState.update {
+                it.copy(
+                    dexFeedbackMessage = validation.reason,
+                    dexFeedbackIsError = true,
+                    statusMessage = validation.reason
+                )
+            }
+            return
+        }
+        val allowed = validation as DexFillValidationResult.Allowed
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again."
+                _uiState.update { it.copy(dexFeedbackMessage = msg, dexFeedbackIsError = true, statusMessage = msg) }
+                return
+            }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    dexFeedbackMessage = "Filling ${DtraTokenRegistry.formatWholeUnits(allowed.fillAmount)} ${allowed.order.symbol} on HashDelta DEX…",
+                    dexFeedbackIsError = false
+                )
+            }
+            withContext(Dispatchers.IO) { ensureExchangeApiStartedInternal() }
+            repository.fillHashDeltaDexOrder(
+                orderId = allowed.order.orderId,
+                symbol = allowed.order.symbol,
+                fillAmount = allowed.fillAmount,
+                quoteAmount = allowed.quotePaymentAmount,
+                settlementQuoteSymbol = allowed.settlementQuoteSymbol,
+                buyerAddress = allowed.buyerAddress,
+                sellerAddress = allowed.order.sellerAddress,
+                buyerIsAdminTreasury = allowed.buyerIsAdminTreasury,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                adminPublicKeyBase64 = if (allowed.buyerIsAdminTreasury) identity.pgpPublicKeyBase64 else "",
+                adminPrivateKeyBase64 = if (allowed.buyerIsAdminTreasury) identity.pgpPrivateKeyBase64 else ""
+            ).onSuccess { block ->
+                triggerDandelionBroadcast()
+                val okMsg = "Filled ${DtraTokenRegistry.formatWholeUnits(allowed.fillAmount)} ${allowed.order.symbol} for ${DtraTokenRegistry.formatWholeUnits(allowed.quotePaymentAmount)} ${allowed.settlementQuoteSymbol} (Round #${block.consensusRound})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        dexFeedbackMessage = okMsg,
+                        dexFeedbackIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Could not fill HashDelta order."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        dexFeedbackMessage = errMsg,
+                        dexFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelHashDeltaDexOrder(orderId: String) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val order = state.dexOrders.find { it.orderId == orderId } ?: return
+        if (order.status != DexOrderStatus.OPEN) return
+        val callerKeySha3 = DtraTokenRegistry.computePublicKeySha3(identity.pgpPublicKeyBase64)
+        val isOwner = order.sellerAddress.lowercase(Locale.US) in state.myWalletAddresses ||
+            (order.sellerKeySha3.isNotBlank() && order.sellerKeySha3.equals(callerKeySha3, ignoreCase = true))
+        if (!isOwner) {
+            val msg = "Only the seller who created order ${order.orderId} can cancel it."
+            _uiState.update { it.copy(dexFeedbackMessage = msg, dexFeedbackIsError = true, statusMessage = msg) }
+            return
+        }
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    dexFeedbackMessage = "Cancelling order ${order.orderId}…",
+                    dexFeedbackIsError = false
+                )
+            }
+            repository.cancelHashDeltaDexOrder(
+                orderId = order.orderId,
+                symbol = order.symbol,
+                sellerAddress = order.sellerAddress,
+                isTreasuryBacked = order.isTreasuryBacked,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                adminPublicKeyBase64 = if (order.isTreasuryBacked) identity.pgpPublicKeyBase64 else "",
+                adminPrivateKeyBase64 = if (order.isTreasuryBacked) identity.pgpPrivateKeyBase64 else ""
+            ).onSuccess { block ->
+                triggerDandelionBroadcast()
+                val okMsg = "Cancelled order ${order.orderId} — ${DtraTokenRegistry.formatWholeUnits(order.remainingAmount)} ${order.symbol} returned to wallet (Round #${block.consensusRound})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        dexFeedbackMessage = okMsg,
+                        dexFeedbackIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Could not cancel order."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        dexFeedbackMessage = errMsg,
+                        dexFeedbackIsError = true,
                         statusMessage = errMsg
                     )
                 }
