@@ -123,7 +123,8 @@ class P2pIdentityManager(context: Context) {
         saveStoreState(
             P2pIdentityStoreState(
                 activePeerId = created.peerId,
-                profiles = listOf(created)
+                profiles = listOf(created),
+                pinnedAdminPubKeySha3 = state.pinnedAdminPubKeySha3
             )
         )
         return created
@@ -144,9 +145,11 @@ class P2pIdentityManager(context: Context) {
     @Synchronized
     fun pinnedAdminKeySha3s(): Set<String> {
         val statePin = loadStoreState().pinnedAdminPubKeySha3.trim().lowercase()
+        val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
         return buildSet {
             addAll(DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.map { it.trim().lowercase() }.filter { it.isNotEmpty() })
             if (statePin.isNotEmpty()) add(statePin)
+            if (shadowPin.isNotEmpty()) add(shadowPin)
         }
     }
 
@@ -202,7 +205,8 @@ class P2pIdentityManager(context: Context) {
     fun pinActiveIdentityAsTreasuryAdmin(): SovereignP2pIdentity? {
         if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) return null
         val state = loadStoreState()
-        if (state.pinnedAdminPubKeySha3.isNotBlank()) return null
+        val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+        if (state.pinnedAdminPubKeySha3.isNotBlank() || shadowPin.isNotEmpty()) return null
         val current = getOrCreateActiveIdentity()
         val fp = DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64)
         if (fp.isEmpty()) return null
@@ -312,19 +316,54 @@ class P2pIdentityManager(context: Context) {
     private fun loadStoreState(): P2pIdentityStoreState {
         val raw = prefs.getString(KEY_STORE_JSON, null) ?: return P2pIdentityStoreState()
         val plaintextJson = if (raw.startsWith(CIPHER_PREFIX)) {
-            runCatching { decryptVaultBlob(raw.removePrefix(CIPHER_PREFIX)) }.getOrNull() ?: return P2pIdentityStoreState()
+            val payload = raw.removePrefix(CIPHER_PREFIX)
+            val decrypted = runCatching { decryptVaultBlobWithKey(payload, vaultKey) }.getOrNull()
+                ?: run {
+                    // Transient Keystore/mode mismatch recovery: try the alternate existing key if available
+                    val altKey = if (hardwareBacked) loadExistingSoftwareFallbackKey() else loadExistingKeystoreKey()
+                    if (altKey != null) {
+                        runCatching { decryptVaultBlobWithKey(payload, altKey) }.getOrNull()
+                    } else null
+                }
+            if (decrypted == null) {
+                android.util.Log.e("P2pIdentityManager", "Failed to decrypt identity vault blob; preserving existing prefs blob.")
+                val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+                return P2pIdentityStoreState(pinnedAdminPubKeySha3 = shadowPin)
+            }
+            decrypted
         } else {
             // Legacy plaintext migration path: decode once and re-wrap encrypted on next save
             raw
         }
-        return runCatching { json.decodeFromString<P2pIdentityStoreState>(plaintextJson) }
-            .getOrDefault(P2pIdentityStoreState())
+        val decoded = runCatching { json.decodeFromString<P2pIdentityStoreState>(plaintextJson) }
+            .getOrElse { err ->
+                android.util.Log.e("P2pIdentityManager", "Failed to decode identity store JSON: ${err.message}")
+                val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+                return P2pIdentityStoreState(pinnedAdminPubKeySha3 = shadowPin)
+            }
+        val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+        val effectivePin = decoded.pinnedAdminPubKeySha3.trim().lowercase().ifEmpty { shadowPin }
+        if (effectivePin.isNotEmpty() && shadowPin.isEmpty()) {
+            prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, effectivePin).commit()
+        }
+        return if (effectivePin != decoded.pinnedAdminPubKeySha3) {
+            decoded.copy(pinnedAdminPubKeySha3 = effectivePin)
+        } else {
+            decoded
+        }
     }
 
     private fun saveStoreState(state: P2pIdentityStoreState) {
         val encodedJson = json.encodeToString(state)
         val wrapped = CIPHER_PREFIX + encryptVaultBlob(encodedJson)
-        prefs.edit().putString(KEY_STORE_JSON, wrapped).apply()
+        val editor = prefs.edit()
+            .putString(KEY_STORE_JSON, wrapped)
+            .putString(KEY_WRAP_MODE, if (hardwareBacked) WRAP_MODE_KEYSTORE else WRAP_MODE_SOFTWARE)
+        if (state.pinnedAdminPubKeySha3.isNotBlank()) {
+            editor.putString(KEY_PINNED_ADMIN_FP_SHADOW, state.pinnedAdminPubKeySha3.trim().lowercase())
+        }
+        // Commit synchronously so exiting the app right after genesis launch never drops the identity or pin.
+        editor.commit()
     }
 
     private fun encryptVaultBlob(plaintext: String): String {
@@ -339,18 +378,43 @@ class P2pIdentityManager(context: Context) {
         return Base64.encodeToString(packed, Base64.NO_WRAP)
     }
 
-    private fun decryptVaultBlob(blobBase64: String): String {
+    private fun decryptVaultBlobWithKey(blobBase64: String, key: SecretKey): String {
         val packed = Base64.decode(blobBase64, Base64.NO_WRAP)
         val ivLen = packed[0].toInt() and 0xFF
         val iv = packed.copyOfRange(1, 1 + ivLen)
         val ct = packed.copyOfRange(1 + ivLen, packed.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, vaultKey, GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return String(cipher.doFinal(ct), Charsets.UTF_8)
     }
 
+    private fun loadExistingKeystoreKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (ks.containsAlias(KEYSTORE_ALIAS)) {
+            ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+        } else null
+    }.getOrNull()
+
+    private fun loadExistingSoftwareFallbackKey(): SecretKey? {
+        val existingRaw = prefs.getString(KEY_FALLBACK_WRAP, null) ?: return null
+        val keyBytes = runCatching { Base64.decode(existingRaw, Base64.NO_WRAP) }.getOrNull() ?: return null
+        if (keyBytes.size != 32) return null
+        return SecretKeySpec(keyBytes, "AES")
+    }
+
     private fun initOrLoadVaultKey(): SecretKey {
-        // 1. Prefer hardware-backed Android Keystore (StrongBox -> TEE)
+        val recordedMode = prefs.getString(KEY_WRAP_MODE, null)
+        // If previously wrapped with the software fallback key, reuse it first so we never mismatch keys.
+        if (recordedMode == WRAP_MODE_SOFTWARE) {
+            val existingSw = loadExistingSoftwareFallbackKey()
+            if (existingSw != null) {
+                hardwareBacked = false
+                backingLabel = "Local AES-256-GCM (software fallback)"
+                return existingSw
+            }
+        }
+
+        // 1. Prefer hardware-backed Android Keystore (existing key -> StrongBox -> TEE)
         val keystoreKey = runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             runCatching {
@@ -363,7 +427,12 @@ class P2pIdentityManager(context: Context) {
                     }
                 }
             }.onFailure {
-                runCatching { ks.deleteEntry(KEYSTORE_ALIAS) }
+                android.util.Log.w("P2pIdentityManager", "AndroidKeyStore read failed: ${it.message}")
+            }
+
+            // Never destroy/overwrite a previously software-wrapped vault if we didn't find a keystore entry.
+            if (recordedMode == WRAP_MODE_KEYSTORE && prefs.contains(KEY_STORE_JSON)) {
+                android.util.Log.e("P2pIdentityManager", "Previously keystore-wrapped vault entry missing keystore key.")
             }
 
             val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -407,14 +476,13 @@ class P2pIdentityManager(context: Context) {
         if (keystoreKey != null) return keystoreKey
 
         // 2. Fallback AES-256-GCM key for environments lacking AndroidKeyStore
-        val existingRaw = prefs.getString(KEY_FALLBACK_WRAP, null)
-        val keyBytes = if (!existingRaw.isNullOrBlank()) {
-            runCatching { Base64.decode(existingRaw, Base64.NO_WRAP) }.getOrNull()
-        } else {
-            null
-        } ?: ByteArray(32).also {
+        val existingSw = loadExistingSoftwareFallbackKey()
+        val keyBytes = existingSw?.encoded ?: ByteArray(32).also {
             secureRandom.nextBytes(it)
-            prefs.edit().putString(KEY_FALLBACK_WRAP, Base64.encodeToString(it, Base64.NO_WRAP)).apply()
+            prefs.edit()
+                .putString(KEY_FALLBACK_WRAP, Base64.encodeToString(it, Base64.NO_WRAP))
+                .putString(KEY_WRAP_MODE, WRAP_MODE_SOFTWARE)
+                .commit()
         }
         hardwareBacked = false
         backingLabel = "Local AES-256-GCM (software fallback)"
@@ -458,6 +526,10 @@ class P2pIdentityManager(context: Context) {
         private const val PREFS_NAME = "dtra_p2p_identity_v1"
         private const val KEY_STORE_JSON = "sovereign_identity_store"
         private const val KEY_FALLBACK_WRAP = "vault_wrap_key_sw"
+        private const val KEY_WRAP_MODE = "vault_wrap_mode"
+        private const val KEY_PINNED_ADMIN_FP_SHADOW = "pinned_admin_fp_shadow"
+        private const val WRAP_MODE_KEYSTORE = "ks"
+        private const val WRAP_MODE_SOFTWARE = "sw"
         private const val KEYSTORE_ALIAS = "dtra_sovereign_identity_aes256"
         private const val CIPHER_PREFIX = "ENC:GCM1:"
     }

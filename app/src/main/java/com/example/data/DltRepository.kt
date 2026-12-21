@@ -304,10 +304,9 @@ class DltRepository(
             timestampMillis = now - 8_000L
         ).getOrThrow()
 
-        dao.insertBlock(genesisBlock.toEntity())
-        dao.insertBlock(round2Block.toEntity())
-        dao.insertBlock(round3Block.toEntity())
-        dao.insertRecords((genesisBlock.records + round2Block.records + round3Block.records).map { it.toEntity() })
+        dao.insertBlockWithRecords(genesisBlock.toEntity(), genesisBlock.records.map { it.toEntity() })
+        dao.insertBlockWithRecords(round2Block.toEntity(), round2Block.records.map { it.toEntity() })
+        dao.insertBlockWithRecords(round3Block.toEntity(), round3Block.records.map { it.toEntity() })
 
         val tvArt = ImageNftVault.ensureSeededItemArtwork(
             context = appContext,
@@ -1395,9 +1394,28 @@ class DltRepository(
                 dao.insertValidators(validatorsToInsert)
             }
 
-            // Merge non-conflicting verified blocks
-            val localBlocks = dao.getBlocksAscOnce().associateBy { it.index }
-            val allNodesById = dao.getValidatorsOnce().map { it.toDomain(localPeerId) }.associateBy { it.id }
+            // Merge non-conflicting verified blocks and reconcile concurrent token/contract records
+            // so real-time sends between wallets are never dropped on round-number collisions.
+            val localBlocksList = dao.getBlocksAscOnce().toMutableList()
+            val localBlocks = localBlocksList.associateBy { it.index }.toMutableMap()
+            val existingAllRecords = dao.getAllRecordsOnce()
+            val knownRecordIds = existingAllRecords.map { it.id }.toMutableSet()
+            val existingKeyImages = existingAllRecords
+                .filter { it.blockIndex >= 0 && !it.keyImage.isNullOrBlank() }
+                .mapNotNull { it.keyImage }
+                .toMutableSet()
+            val allNodesDomain = dao.getValidatorsOnce().map { it.toDomain(localPeerId) }
+            val allNodesById = allNodesDomain.associateBy { it.id }
+            val reconcileTypes = setOf(
+                RecordType.TOKEN_LAUNCH,
+                RecordType.TOKEN_MINT,
+                RecordType.TREASURY_SEND,
+                RecordType.TOKEN_TRANSFER,
+                RecordType.CONTRACT_LAUNCH,
+                RecordType.SAFETH_TRANSFER
+            )
+            val recordsToReconcile = mutableListOf<LedgerRecord>()
+
             for (blkDto in snapshot.blocks.sortedBy { it.index }) {
                 val domainBlk = blkDto.toDomain()
                 if (domainBlk.index == 0) continue
@@ -1409,9 +1427,56 @@ class DltRepository(
                 }
                 if (!verifiedRecords) continue
 
-                if (existingAtIndex == null) {
-                    dao.insertBlock(domainBlk.toEntity())
-                    dao.insertRecords(domainBlk.records.map { it.toEntity() })
+                val tip = localBlocksList.maxByOrNull { it.index }
+                val extendsTipCleanly = existingAtIndex == null &&
+                    tip != null &&
+                    domainBlk.index == tip.index + 1 &&
+                    domainBlk.previousHash == tip.blockHash
+
+                if (extendsTipCleanly) {
+                    val blkEntity = domainBlk.toEntity()
+                    dao.insertBlockWithRecords(blkEntity, domainBlk.records.map { it.toEntity() })
+                    localBlocksList.add(blkEntity)
+                    localBlocks[blkEntity.index] = blkEntity
+                    domainBlk.records.forEach { rec ->
+                        knownRecordIds.add(rec.id)
+                        rec.keyImage?.takeIf { it.isNotBlank() }?.let { existingKeyImages.add(it) }
+                    }
+                } else {
+                    for (rec in domainBlk.records.sortedBy { it.merkleIndex }) {
+                        if (rec.recordType !in reconcileTypes) continue
+                        if (rec.id in knownRecordIds) continue
+                        val ki = rec.keyImage
+                        if (!ki.isNullOrBlank() && !existingKeyImages.add(ki)) continue
+                        knownRecordIds.add(rec.id)
+                        recordsToReconcile.add(rec)
+                    }
+                }
+            }
+
+            if (recordsToReconcile.isNotEmpty()) {
+                val localOnline = allNodesDomain.filter { it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                val tip = localBlocksList.maxByOrNull { it.index }
+                if (tip != null && localOnline.size >= DltConsensusEngine.BFT_MIN_QUORUM) {
+                    val proposer = localOnline.first()
+                    val peerGossip = localOnline.firstOrNull { it.id != proposer.id } ?: proposer
+                    val otherParentHash = QuantumCryptoEngine.sha3_256Hex(
+                        "${tip.merkleRoot}|${peerGossip.sigFingerprint}|${tip.index + 1}"
+                    )
+                    DltConsensusEngine.sealConsensusRound(
+                        nextIndex = tip.index + 1,
+                        previousHash = tip.blockHash,
+                        otherParentHash = otherParentHash,
+                        pendingRecords = recordsToReconcile,
+                        proposer = proposer,
+                        allNodes = allNodesDomain,
+                        quantizeTimestamps = true
+                    ).onSuccess { reconciledBlock ->
+                        dao.insertBlockWithRecords(
+                            reconciledBlock.toEntity(),
+                            reconciledBlock.records.map { it.toEntity() }
+                        )
+                    }
                 }
             }
 
@@ -1530,8 +1595,7 @@ class DltRepository(
             throw err
         }
 
-        dao.insertBlock(sealed.toEntity())
-        dao.insertRecords(sealed.records.map { it.toEntity() })
+        dao.insertBlockWithRecords(sealed.toEntity(), sealed.records.map { it.toEntity() })
         return@withLock sealed
     }
 
@@ -1562,8 +1626,7 @@ class DltRepository(
                 quantizeTimestamps = true
             )
             sealedResult.onSuccess { blk ->
-                dao.insertBlock(blk.toEntity())
-                dao.insertRecords(blk.records.map { it.toEntity() })
+                dao.insertBlockWithRecords(blk.toEntity(), blk.records.map { it.toEntity() })
             }
             sealedResult
         }

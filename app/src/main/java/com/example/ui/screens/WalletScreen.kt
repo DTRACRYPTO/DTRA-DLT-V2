@@ -354,7 +354,7 @@ fun WalletScreen(
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }
-            } else if (!uiState.hasAnyAdminPin && !uiState.hasCompileTimeAdminPin) {
+            } else if (!uiState.hasAnyAdminPin && !uiState.hasCompileTimeAdminPin && uiState.nativeTokenStates.none { it.isLaunched }) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -2414,7 +2414,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         val allowed = validation as TreasurySendValidationResult.Allowed
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
+                return
+            }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }
@@ -2461,9 +2466,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val identity = activeIdentityFlow.value
         val cleanSymbol = symbol.trim().uppercase(Locale.US)
-        val spec = DtraTokenRegistry.findBySymbol(cleanSymbol) ?: return
+        val spec = DtraTokenRegistry.findBySymbol(cleanSymbol) ?: run {
+            val msg = "Unknown token symbol '$cleanSymbol'."
+            _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
+            return
+        }
         val cleanRecipient = recipientAddress.trim()
-        val requestedWhole = DtraTokenRegistry.parseWholeOrZeroDecimalAmount(rawAmountText) ?: return
+        val requestedWhole = DtraTokenRegistry.parseWholeOrZeroDecimalAmount(rawAmountText) ?: run {
+            val msg = "Enter a positive whole number amount to send."
+            _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
+            return
+        }
 
         val candidateAddresses = buildList {
             if (state.walletAddress.isNotBlank()) add(state.walletAddress)
@@ -2475,6 +2488,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             addr to (DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[cleanSymbol] ?: BigInteger.ZERO)
         }.filter { it.second > BigInteger.ZERO }
 
+        val totalOwned = addressBalances.fold(BigInteger.ZERO) { acc, (_, bal) -> acc.add(bal) }
         val transferLegs = mutableListOf<Pair<String, BigInteger>>()
         var remaining = requestedWhole
         for ((addr, bal) in addressBalances.sortedByDescending { it.second }) {
@@ -2488,17 +2502,27 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val primaryFrom = transferLegs.firstOrNull()?.first ?: state.walletAddress
         val validation = DtraTokenRegistry.validatePeerTokenTransferRequest(
             symbol = cleanSymbol,
-            rawAmountText = transferLegs.firstOrNull()?.second?.toString() ?: requestedWhole.toString(),
+            rawAmountText = requestedWhole.toString(),
             fromAddress = primaryFrom,
             recipientAddress = cleanRecipient,
-            ownedBalances = mapOf(cleanSymbol to (transferLegs.firstOrNull()?.second ?: BigInteger.ZERO))
+            ownedBalances = mapOf(cleanSymbol to totalOwned)
         )
         if (validation is PeerTokenSendValidationResult.Rejected) {
             _uiState.update { it.copy(walletSendMessage = validation.reason, walletSendIsError = true, statusMessage = validation.reason) }
             return
         }
+        if (remaining > BigInteger.ZERO || transferLegs.isEmpty()) {
+            val msg = "Insufficient $cleanSymbol balance (${DtraTokenRegistry.formatWholeUnits(totalOwned)} available)."
+            _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
+            return
+        }
         val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull() ?: return
+        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
+                return
+            }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, walletSendMessage = null, walletSendIsError = false) }

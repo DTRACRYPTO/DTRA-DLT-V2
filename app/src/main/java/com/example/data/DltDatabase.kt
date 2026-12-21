@@ -325,6 +325,11 @@ abstract class DltDatabase : RoomDatabase() {
             MIGRATION_5_6
         )
 
+        @Volatile
+        private var inMemoryFallbackActive: Boolean = false
+
+        fun isInMemoryFallbackActive(): Boolean = inMemoryFallbackActive
+
         fun getInstance(context: Context): DltDatabase {
             val appCtx = context.applicationContext
             DeviceAtRestVault.init(appCtx)
@@ -338,9 +343,16 @@ abstract class DltDatabase : RoomDatabase() {
                             PLAIN_DB_NAME
                         )
                             .addMigrations(*ALL_MIGRATIONS)
+                            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                             .fallbackToDestructiveMigration()
-                            .build()
-                    }.getOrElse {
+                            .build().also { inMemoryFallbackActive = false }
+                    }.getOrElse { err ->
+                        android.util.Log.e(
+                            "DltDatabase",
+                            "Persistent Room DB failed to open — falling back to in-memory DB: ${err.message}",
+                            err
+                        )
+                        inMemoryFallbackActive = true
                         Room.inMemoryDatabaseBuilder(
                             appCtx,
                             DltDatabase::class.java

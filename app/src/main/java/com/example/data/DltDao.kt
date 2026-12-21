@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -53,6 +54,14 @@ interface DltDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecords(records: List<RecordEntity>)
+
+    @Transaction
+    suspend fun insertBlockWithRecords(block: BlockEntity, records: List<RecordEntity>) {
+        insertBlock(block)
+        if (records.isNotEmpty()) {
+            insertRecords(records)
+        }
+    }
 
     @Query("DELETE FROM records WHERE recordType = 'ESCROW_TRACKING' AND blockIndex = -1 AND payload LIKE :escrowPattern")
     suspend fun deletePendingEscrowTrackingRecords(escrowPattern: String): Int
