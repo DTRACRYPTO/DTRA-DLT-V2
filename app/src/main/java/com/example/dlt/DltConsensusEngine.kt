@@ -221,6 +221,41 @@ object DltConsensusEngine {
         )
     }
 
+    fun createHashDeltaRecord(
+        operationLabel: String,
+        contractAddress: String,
+        hashA: String,
+        hashB: String,
+        deltaXorHex: String,
+        deltaRootSha3: String,
+        bitDifference: Int,
+        avalanchePercent: Double,
+        isExactMatch: Boolean,
+        referenceRound: Long,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress()
+    ): LedgerRecord {
+        val cleanOp = operationLabel.replace(';', ',').trim().ifBlank { "Live DTRA State Delta" }.take(64)
+        val pctFormatted = String.format(java.util.Locale.US, "%.1f", avalanchePercent)
+        return createSignedRecord(
+            recordType = RecordType.HASH_DELTA,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "HashDelta: $cleanOp ($bitDifference/256 bits)",
+            payload = "contract=$contractAddress;op=$cleanOp;hash_a=$hashA;hash_b=$hashB;" +
+                "delta_xor=$deltaXorHex;delta_root=$deltaRootSha3;bit_diff=$bitDifference;" +
+                "avalanche_pct=$pctFormatted;match=$isExactMatch;round_ref=$referenceRound" +
+                DtraTransactionPolicy.buildFeeAndAddressTag(txAddress),
+            rowCount = 1,
+            dataBytes = 256L,
+            contributionCredits = 0L,
+            sanitizedColumns = "contract, op, hash_a, hash_b, delta_xor, delta_root, bit_diff, avalanche_pct, match, round_ref, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
     fun createTokenLaunchRecord(
         token: DtraNativeTokenSpec,
         signerNode: ValidatorNode,
@@ -283,6 +318,80 @@ object DltConsensusEngine {
             dataBytes = 192L,
             contributionCredits = 0L,
             sanitizedColumns = "symbol, contract, mint_amount, new_total_supply, memo, copyright, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createCustomTokenLaunchRecord(
+        token: DtraNativeTokenSpec,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        issuerPublicKeyBase64: String = "",
+        issuerPrivateKeyBase64: String = ""
+    ): LedgerRecord {
+        val capLabel = token.maxSupply?.let(DtraTokenRegistry::formatWholeUnits) ?: "UNLIMITED"
+        val supplyLabel = DtraTokenRegistry.formatWholeUnits(token.genesisSupply)
+        val basePayload = DtraTokenRegistry.buildCustomTokenLaunchPayload(token) +
+            DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val signedPayload = DtraTokenRegistry.appendIssuerAuthorization(
+            payload = basePayload,
+            issuerPublicKeyBase64 = issuerPublicKeyBase64,
+            issuerPrivateKeyBase64 = issuerPrivateKeyBase64
+        )
+        return createSignedRecord(
+            recordType = RecordType.CUSTOM_TOKEN_LAUNCH,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Onboard ${token.displayName} (${token.symbol}): $supplyLabel • ${token.issuerName} (Cap: $capLabel)",
+            payload = signedPayload,
+            rowCount = 1,
+            dataBytes = 256L,
+            contributionCredits = 0L,
+            sanitizedColumns = "symbol, name, company, contract, genesis_supply, max_supply, mintable, issuer_addr, tx_addr, team_fee",
+            signerNode = signerNode,
+            algorithm = signerNode.sigAlgorithm,
+            timestampMillis = timestampMillis
+        )
+    }
+
+    fun createCustomTokenMintRecord(
+        token: DtraNativeTokenSpec,
+        mintAmount: java.math.BigInteger,
+        newTotalSupply: java.math.BigInteger,
+        recipientAddress: String,
+        memo: String,
+        signerNode: ValidatorNode,
+        timestampMillis: Long = System.currentTimeMillis(),
+        txAddress: String = DtraTransactionPolicy.generateRandomDtraAddress(),
+        issuerPublicKeyBase64: String = "",
+        issuerPrivateKeyBase64: String = ""
+    ): LedgerRecord {
+        require(token.isMintable) { "Cannot mint fixed-cap custom token ${token.symbol}" }
+        val deltaLabel = DtraTokenRegistry.formatWholeUnits(mintAmount)
+        val totalLabel = DtraTokenRegistry.formatWholeUnits(newTotalSupply)
+        val basePayload = DtraTokenRegistry.buildCustomTokenMintPayload(
+            spec = token,
+            mintAmount = mintAmount,
+            newTotalSupply = newTotalSupply,
+            recipientAddress = recipientAddress,
+            memo = memo
+        ) + DtraTransactionPolicy.buildFeeAndAddressTag(txAddress)
+        val signedPayload = DtraTokenRegistry.appendIssuerAuthorization(
+            payload = basePayload,
+            issuerPublicKeyBase64 = issuerPublicKeyBase64,
+            issuerPrivateKeyBase64 = issuerPrivateKeyBase64
+        )
+        return createSignedRecord(
+            recordType = RecordType.CUSTOM_TOKEN_MINT,
+            dataSource = DataSourcePlatform.SYSTEM,
+            subject = "Issuer Mint +$deltaLabel ${token.symbol} (Total: $totalLabel)",
+            payload = signedPayload,
+            rowCount = 1,
+            dataBytes = 208L,
+            contributionCredits = 0L,
+            sanitizedColumns = "symbol, contract, mint_amount, new_total_supply, recipient, memo, tx_addr, team_fee",
             signerNode = signerNode,
             algorithm = signerNode.sigAlgorithm,
             timestampMillis = timestampMillis

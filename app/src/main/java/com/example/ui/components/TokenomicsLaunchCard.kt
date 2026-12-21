@@ -60,10 +60,10 @@ import java.util.Locale
 fun TokenomicsLaunchCard(
     tokenStates: List<LaunchedTokenState>,
     isTokenAdmin: Boolean,
+    isAdminEmailConfigured: Boolean = false,
     isBusy: Boolean,
     onLaunchAllTokens: () -> Unit,
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
-    onOpenIdentityVault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val unlaunchedCount = tokenStates.count { !it.isLaunched }
@@ -128,7 +128,7 @@ fun TokenomicsLaunchCard(
             }
 
             if (isTokenAdmin) {
-                if (unlaunchedCount > 0) {
+                if (unlaunchedCount > 0 && isAdminEmailConfigured) {
                     Button(
                         onClick = onLaunchAllTokens,
                         enabled = !isBusy,
@@ -151,21 +151,33 @@ fun TokenomicsLaunchCard(
                             }
                         )
                     }
-                } else {
-                    OutlinedButton(
-                        onClick = {},
-                        enabled = false,
+                } else if (unlaunchedCount == 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EmeraldContainer,
+                        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("launch_native_tokens_done_indicator")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("All ${tokenStates.size} Tokens Deployed on DTRA")
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Genesis tokens deployed",
+                                tint = EmeraldVerified,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "All ${tokenStates.size} Genesis Tokens Live (1x Completed)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldVerified
+                            )
+                        }
                     }
                 }
 
@@ -269,25 +281,11 @@ fun TokenomicsLaunchCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Minting & token deployment require the pinned genesis ML-DSA-65 admin key in Identity Vault.",
+                            text = "Supply is read-only for P2P peers. Minting is restricted to the pinned genesis admin key.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-                OutlinedButton(
-                    onClick = onOpenIdentityVault,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tokenomics_open_identity_vault_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open Identity Vault to View Genesis Key")
                 }
             }
         }

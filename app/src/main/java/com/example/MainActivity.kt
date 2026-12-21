@@ -104,10 +104,12 @@ import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.DappsScreen
+import com.example.ui.screens.HashDeltaScreen
 import com.example.ui.screens.IdentityVaultScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.MessagesScreen
+import com.example.ui.screens.TokenLaunchpadScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.EmeraldContainer
@@ -139,6 +141,12 @@ object MessagesRoute
 
 @Serializable
 object IdentityVaultRoute
+
+@Serializable
+object HashDeltaRoute
+
+@Serializable
+object TokenLaunchpadRoute
 
 private data class NavDestinationItem(
     val route: Any,
@@ -463,6 +471,17 @@ fun DtraQuantumApp(
                                             launchSingleTop = true
                                         }
                                     },
+                                    onOpenHashDelta = {
+                                        navController.navigate(HashDeltaRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenTokenLaunchpad = {
+                                        navController.navigate(TokenLaunchpadRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onRunHashDeltaOneClick = { viewModel.runHashDeltaOnDtra() },
                                     onOpenWebsiteBrowser = viewModel::openWebsiteInBrowser,
                                     onLaunchAllContracts = viewModel::launchAllSmartContracts,
                                     onDeployCustomContract = viewModel::deployCustomEncryptedContract,
@@ -497,6 +516,11 @@ fun DtraQuantumApp(
                                     onSendFromTreasury = viewModel::sendFromAdminTreasuryControlWallet,
                                     onOpenIdentityVault = {
                                         navController.navigate(IdentityVaultRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenTokenLaunchpad = {
+                                        navController.navigate(TokenLaunchpadRoute) {
                                             launchSingleTop = true
                                         }
                                     }
@@ -552,6 +576,38 @@ fun DtraQuantumApp(
                                 onRotateKeys = viewModel::rotatePgpAndRingKeys,
                                 onExportBackupJson = viewModel::exportIdentityBackupJson,
                                 onPinGenesisAdminKey = viewModel::pinActiveIdentityAsTreasuryAdmin,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable<HashDeltaRoute> {
+                            HashDeltaScreen(
+                                uiState = uiState,
+                                onRunOneClickHashDelta = { viewModel.runHashDeltaOnDtra() },
+                                onRunCustomHashDelta = { base, tgt, lbl ->
+                                    viewModel.runHashDeltaOnDtra(
+                                        baselineInput = base,
+                                        targetInput = tgt,
+                                        operationLabel = lbl
+                                    )
+                                },
+                                onOpenTokenLaunchpad = {
+                                    navController.navigate(TokenLaunchpadRoute) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable<TokenLaunchpadRoute> {
+                            TokenLaunchpadScreen(
+                                uiState = uiState,
+                                onLaunchToken = viewModel::launchCompanyOrUserToken,
+                                onMintCustomToken = viewModel::mintCompanyOrUserToken,
+                                onOpenHashDelta = {
+                                    navController.navigate(HashDeltaRoute) {
+                                        launchSingleTop = true
+                                    }
+                                },
                                 onBack = { navController.popBackStack() }
                             )
                         }

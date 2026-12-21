@@ -602,6 +602,8 @@ private fun DagRoundCard(
                                             RecordType.TOKEN_MINT -> "TOKEN MINT"
                                             RecordType.TREASURY_SEND -> "TREASURY"
                                             RecordType.TOKEN_TRANSFER -> "P2P SEND"
+                                            RecordType.CONTRACT_CALL -> "DTRA CALL"
+                                            RecordType.HASH_DELTA -> "HASHDELTA"
                                             else -> rec.dataSource.displayName
                                         }
                                         StatusPill(

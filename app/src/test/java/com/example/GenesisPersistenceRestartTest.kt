@@ -77,6 +77,47 @@ class GenesisPersistenceRestartTest {
         val initialIdentityAddr = vm1.uiState.value.walletAddress
         val initialPeerId = vm1.uiState.value.currentUid
 
+        // Before joetattooski@gmail.com is entered, genesis launch button MUST stay hidden & blocked
+        assertFalse(
+            "Genesis launch button must stay hidden before admin email is configured",
+            vm1.uiState.value.canLaunchMainnetGenesis
+        )
+        vm1.pinActiveIdentityAsTreasuryAdmin()
+        assertFalse(
+            "Blank email must NOT be allowed to pin genesis admin key",
+            vm1.uiState.value.hasAnyAdminPin
+        )
+        vm1.launchAllTokensAndContracts()
+        delay(150L)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "Blank email must NOT launch genesis tokens",
+            vm1.uiState.value.nativeTokenStates.none { it.isLaunched }
+        )
+
+        // Non-admin email ("she@example.com") must ALSO keep genesis launch button hidden & blocked
+        vm1.updateActiveIdentityAlias(adminId.displayAlias, "she@example.com")
+        waitUntil { vm1.uiState.value.userEmail == "she@example.com" }
+        assertFalse(
+            "Non-admin user must NOT see genesis launch button",
+            vm1.uiState.value.canLaunchMainnetGenesis
+        )
+        vm1.launchAllTokensAndContracts()
+        delay(150L)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "Non-admin email must NOT launch genesis tokens",
+            vm1.uiState.value.nativeTokenStates.none { it.isLaunched }
+        )
+
+        // Once admin enters joetattooski@gmail.com, the 1x genesis launch button appears once
+        vm1.updateActiveIdentityAlias(adminId.displayAlias, "joetattooski@gmail.com")
+        waitUntil { vm1.uiState.value.isAdminEmailConfigured }
+        assertTrue(
+            "Admin joetattooski@gmail.com must see 1x genesis launch button once email is added",
+            vm1.uiState.value.canLaunchMainnetGenesis
+        )
+
         vm1.launchAllTokensAndContracts()
         waitUntil {
             val s = vm1.uiState.value
@@ -85,14 +126,23 @@ class GenesisPersistenceRestartTest {
         val afterLaunch = vm1.uiState.value
         assertTrue("Expected admin after pure P2P genesis launch", afterLaunch.isTokenAdmin)
         assertTrue("Expected pin after pure P2P genesis launch", afterLaunch.hasAnyAdminPin)
+        assertFalse(
+            "1x genesis launch button must disappear permanently after 1x launch",
+            afterLaunch.canLaunchMainnetGenesis
+        )
         assertEquals(BigInteger("21000000"), afterLaunch.displayWholeBalanceForSymbol("SFT"))
         assertEquals(BigInteger("10000000"), afterLaunch.displayWholeBalanceForSymbol("DTRA"))
         assertEquals(BigInteger("3140000000"), afterLaunch.displayWholeBalanceForSymbol("SAFETH"))
 
-        // Non-admin Wallet B must be rejected from re-pinning or launching genesis
+        // Non-admin Wallet B must never see the launch button or become admin — even if she types the admin email
         vm1.switchLocalIdentity(recipientId.peerId)
         waitUntil { vm1.uiState.value.currentUid == recipientId.peerId }
         assertFalse("Non-admin wallet must NOT become admin", vm1.uiState.value.isTokenAdmin)
+        assertFalse("Non-admin wallet must NOT see genesis launch button", vm1.uiState.value.canLaunchMainnetGenesis)
+        vm1.updateActiveIdentityAlias(recipientId.displayAlias, "joetattooski@gmail.com")
+        waitUntil { vm1.uiState.value.userEmail == "joetattooski@gmail.com" }
+        assertFalse("Typing admin email on Wallet B after genesis launch must NOT grant admin", vm1.uiState.value.isTokenAdmin)
+        assertFalse("Typing admin email on Wallet B after genesis launch must NOT reveal 1x launch", vm1.uiState.value.canLaunchMainnetGenesis)
         val blocksBeforeDenied = vm1.uiState.value.blocks.size
         vm1.launchAllTokensAndContracts()
         delay(150L)

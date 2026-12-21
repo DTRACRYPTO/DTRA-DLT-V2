@@ -288,7 +288,7 @@ fun IdentityVaultScreen(
                                         containerColor = AmberContainer,
                                         contentColor = AmberWarning
                                     )
-                                } else {
+                                } else if (uiState.isAdminEmailConfigured) {
                                     OutlinedButton(
                                         onClick = {
                                             onPinGenesisAdminKey()
@@ -306,6 +306,12 @@ fun IdentityVaultScreen(
                                         Spacer(Modifier.width(8.dp))
                                         Text("Pin as Genesis Admin Key (One-Time)")
                                     }
+                                } else {
+                                    StatusPill(
+                                        text = "SOVEREIGN P2P KEY",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldVerified
+                                    )
                                 }
                             }
                         }

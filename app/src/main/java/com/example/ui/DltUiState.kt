@@ -55,6 +55,23 @@ data class EphemeralPgpMessageUi(
     val buffer: EphemeralPlaintextBuffer
 )
 
+data class HashDeltaProofSummary(
+    val recordId: String,
+    val operationLabel: String,
+    val hashA: String,
+    val hashB: String,
+    val deltaXorHex: String,
+    val deltaRootSha3: String,
+    val bitDifference: Int,
+    val avalanchePercent: String,
+    val isExactMatch: Boolean,
+    val roundNumber: Long,
+    val referenceRound: Long,
+    val signerNodeName: String,
+    val isPrivateRingVerified: Boolean,
+    val timestampMillis: Long
+)
+
 data class DltUiState(
     val isInitializing: Boolean = true,
     val currentUid: String = "",
@@ -143,7 +160,14 @@ data class DltUiState(
     val hasDuressPinConfigured: Boolean = false,
     val isBiometricLockEnabled: Boolean = false,
     val isAppLocked: Boolean = false,
-    val isDuressDecoyMode: Boolean = false
+    val isDuressDecoyMode: Boolean = false,
+    // HashDelta PQC state-diff dApp feedback
+    val hashDeltaFeedbackMessage: String? = null,
+    val hashDeltaFeedbackIsError: Boolean = false,
+    // User & company custom tokens onboarded directly on DTRA Quantum
+    val customTokenStates: List<LaunchedTokenState> = emptyList(),
+    val customTokenLaunchMessage: String? = null,
+    val customTokenLaunchIsError: Boolean = false
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -353,21 +377,32 @@ data class DltUiState(
             .firstOrNull { b -> b.records.any { !it.isTampered && (it.recordType == RecordType.TOKEN_LAUNCH || it.recordType == RecordType.CONTRACT_LAUNCH) } }
             ?.consensusRound
 
+    val isAdminEmailConfigured: Boolean
+        get() = userEmail.trim().equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
+
     val isMainnetGenesisPermanentlyLocked: Boolean
         get() = (nativeTokenStates.all { it.isLaunched } && areAllContractsLiveOnDag)
 
     val canLaunchMainnetGenesis: Boolean
-        get() = !isMainnetGenesisPermanentlyLocked && (
-            isTokenAdmin || (!hasAnyAdminPin && !hasCompileTimeAdminPin && nativeTokenStates.none { it.isLaunched })
-        )
+        get() = isAdminEmailConfigured &&
+            !isMainnetGenesisPermanentlyLocked &&
+            nativeTokenStates.none { it.isLaunched } &&
+            (isTokenAdmin || (!hasAnyAdminPin && !hasCompileTimeAdminPin))
+
+    val allDtraTokenStates: List<LaunchedTokenState>
+        get() = nativeTokenStates + customTokenStates
 
     fun launchedTokenState(symbol: String): LaunchedTokenState? =
-        nativeTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
+        allDtraTokenStates.find { it.spec.symbol.equals(symbol, ignoreCase = true) }
 
     fun displayWholeBalanceForSymbol(symbol: String): BigInteger {
         val clean = symbol.trim().uppercase(Locale.US)
+        val state = launchedTokenState(clean)
+        if (state?.spec?.isCustomOnboarded == true) {
+            return receivedTokenBalances[clean] ?: BigInteger.ZERO
+        }
         return if (isTokenAdmin) {
-            launchedTokenState(clean)?.takeIf { it.isLaunched }?.treasuryBalance
+            state?.takeIf { it.isLaunched }?.treasuryBalance
                 ?: BigInteger.ZERO
         } else {
             receivedTokenBalances[clean] ?: BigInteger.ZERO
@@ -382,6 +417,53 @@ data class DltUiState(
 
     val areAllContractsLiveOnDag: Boolean
         get() = DtraContractModule.entries.all { it.contractAddress in liveDeployedContractAddresses }
+
+    val hashDeltaContractLaunchRound: Long?
+        get() = blocks
+            .sortedBy { it.index }
+            .firstOrNull { block ->
+                block.records.any {
+                    !it.isTampered &&
+                        it.recordType == RecordType.CONTRACT_LAUNCH &&
+                        DtraTransactionPolicy.parsePayloadField(it.payload, "addr")
+                            .equals(com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_ADDRESS, ignoreCase = true)
+                }
+            }?.consensusRound
+
+    val isHashDeltaContractLive: Boolean
+        get() = hashDeltaContractLaunchRound != null
+
+    val hashDeltaProofs: List<HashDeltaProofSummary>
+        get() = blocks
+            .sortedByDescending { it.index }
+            .flatMap { block ->
+                block.records
+                    .asReversed()
+                    .filter { !it.isTampered && it.recordType == RecordType.HASH_DELTA }
+                    .map { rec ->
+                        HashDeltaProofSummary(
+                            recordId = rec.id,
+                            operationLabel = DtraTransactionPolicy.parsePayloadField(rec.payload, "op")
+                                ?.takeIf { it.isNotBlank() } ?: rec.subject.removePrefix("HashDelta: "),
+                            hashA = DtraTransactionPolicy.parsePayloadField(rec.payload, "hash_a").orEmpty(),
+                            hashB = DtraTransactionPolicy.parsePayloadField(rec.payload, "hash_b").orEmpty(),
+                            deltaXorHex = DtraTransactionPolicy.parsePayloadField(rec.payload, "delta_xor").orEmpty(),
+                            deltaRootSha3 = DtraTransactionPolicy.parsePayloadField(rec.payload, "delta_root").orEmpty(),
+                            bitDifference = DtraTransactionPolicy.parsePayloadField(rec.payload, "bit_diff")
+                                ?.toIntOrNull() ?: 0,
+                            avalanchePercent = DtraTransactionPolicy.parsePayloadField(rec.payload, "avalanche_pct")
+                                ?.takeIf { it.isNotBlank() } ?: "0.0",
+                            isExactMatch = DtraTransactionPolicy.parsePayloadField(rec.payload, "match")
+                                ?.equals("true", ignoreCase = true) == true,
+                            roundNumber = block.consensusRound,
+                            referenceRound = DtraTransactionPolicy.parsePayloadField(rec.payload, "round_ref")
+                                ?.toLongOrNull() ?: block.consensusRound,
+                            signerNodeName = rec.signerNodeName,
+                            isPrivateRingVerified = rec.isPrivate && !rec.dagRingProofJson.isNullOrBlank(),
+                            timestampMillis = rec.timestampMillis
+                        )
+                    }
+            }
 }
 
 typealias CsvParsePreviewPlaceholder = com.example.dlt.CsvParsePreview

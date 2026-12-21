@@ -900,6 +900,93 @@ class DltRepository(
         }
     }
 
+    suspend fun recordHashDeltaProof(
+        operationLabel: String,
+        baseline: String,
+        target: String,
+        signerNodeId: String,
+        txAddress: String,
+        executeZkPrivacy: Boolean,
+        ringKeyPair: com.example.crypto.DagRingSignatureEngine.DagRingKeyPair?,
+        peerRingKeys: List<com.example.crypto.DagRingSignatureEngine.DagRingMember>,
+        deployContractIfMissing: Boolean
+    ): Result<Pair<LedgerBlock, com.example.dlt.contracts.HashDeltaComputation>> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val blocks = loadCurrentBlocksAsc()
+            val lastBlock = blocks.lastOrNull()
+            val nextRound = (lastBlock?.consensusRound ?: 0L) + 1L
+            val computation = com.example.dlt.contracts.DtraHashDeltaContract.computeHashDelta(baseline, target)
+            val now = DltConsensusEngine.quantizePublicTimestamp()
+
+            val baseProofRecord = DltConsensusEngine.createHashDeltaRecord(
+                operationLabel = operationLabel,
+                contractAddress = com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_ADDRESS,
+                hashA = computation.inputASha3,
+                hashB = computation.inputBSha3,
+                deltaXorHex = computation.deltaXorHex,
+                deltaRootSha3 = computation.deltaRootSha3,
+                bitDifference = computation.bitDifference,
+                avalanchePercent = computation.avalanchePercent,
+                isExactMatch = computation.isExactMatch,
+                referenceRound = lastBlock?.consensusRound ?: 1L,
+                signerNode = signer,
+                timestampMillis = now,
+                txAddress = txAddress
+            )
+            val proofRecord = if (executeZkPrivacy && ringKeyPair != null) {
+                val ephemeralProofKeyPair = com.example.crypto.DagRingSignatureEngine.generateRingKeyPair(
+                    label = "hdlt_${now}_${nextRound}"
+                )
+                val member = com.example.crypto.DagRingSignatureEngine.DagRingMember(
+                    memberId = activeOwnerUid.ifBlank { signer.id },
+                    publicKeyBase64 = ephemeralProofKeyPair.publicKeyBase64,
+                    sourceRound = lastBlock?.consensusRound ?: 1L,
+                    dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                    isLivePeerKey = true
+                )
+                DltConsensusEngine.attachDagRingProof(
+                    record = baseProofRecord,
+                    signerKeyPair = ephemeralProofKeyPair,
+                    signerMember = member,
+                    blocks = blocks,
+                    validators = nodes,
+                    peerRingKeys = peerRingKeys,
+                    dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                    dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                    consensusRound = nextRound,
+                    amountDisplay = "${computation.bitDifference}/256",
+                    symbol = "HDLT",
+                    memo = operationLabel,
+                    ringType = com.example.crypto.RingType.ATTESTATION
+                )
+            } else {
+                baseProofRecord
+            }
+
+            val pending = buildList {
+                if (deployContractIfMissing) {
+                    add(
+                        DltConsensusEngine.createContractLaunchRecord(
+                            contractName = com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_NAME,
+                            contractAddress = com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_ADDRESS,
+                            purpose = com.example.dlt.contracts.DtraHashDeltaContract.SUMMARY,
+                            signerNode = signer,
+                            timestampMillis = now
+                        )
+                    )
+                }
+                add(proofRecord)
+            }
+            val block = settleInstantRecords(pending, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to commit HashDelta on DTRA.")
+            block to computation
+        }
+    }
+
     suspend fun launchNativeTokensSuite(
         tokensToLaunch: List<DtraNativeTokenSpec>,
         signerNodeId: String,
@@ -989,6 +1076,62 @@ class DltRepository(
             )
             settleInstantRecord(rec, signer, nodes)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint SAFETH Cash.")
+        }
+    }
+
+    suspend fun launchCustomUserOrCompanyToken(
+        spec: DtraNativeTokenSpec,
+        signerNodeId: String,
+        txAddress: String,
+        issuerPublicKeyBase64: String,
+        issuerPrivateKeyBase64: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val rec = DltConsensusEngine.createCustomTokenLaunchRecord(
+                token = spec,
+                signerNode = signer,
+                txAddress = txAddress,
+                issuerPublicKeyBase64 = issuerPublicKeyBase64,
+                issuerPrivateKeyBase64 = issuerPrivateKeyBase64
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch token on DTRA Quantum.")
+        }
+    }
+
+    suspend fun mintCustomUserOrCompanyToken(
+        spec: DtraNativeTokenSpec,
+        mintAmount: BigInteger,
+        newTotalSupply: BigInteger,
+        recipientAddress: String,
+        memo: String,
+        signerNodeId: String,
+        txAddress: String,
+        issuerPublicKeyBase64: String,
+        issuerPrivateKeyBase64: String
+    ): Result<LedgerBlock> = withContext(Dispatchers.Default) {
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline && it.sigPrivateKeyBase64.isNotBlank() }
+                ?: nodes.first()
+            val rec = DltConsensusEngine.createCustomTokenMintRecord(
+                token = spec,
+                mintAmount = mintAmount,
+                newTotalSupply = newTotalSupply,
+                recipientAddress = recipientAddress,
+                memo = memo,
+                signerNode = signer,
+                txAddress = txAddress,
+                issuerPublicKeyBase64 = issuerPublicKeyBase64,
+                issuerPrivateKeyBase64 = issuerPrivateKeyBase64
+            )
+            settleInstantRecord(rec, signer, nodes)
+                ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint ${spec.symbol}.")
         }
     }
 
@@ -1269,9 +1412,12 @@ class DltRepository(
             val reconcileTypes = setOf(
                 RecordType.TOKEN_LAUNCH,
                 RecordType.TOKEN_MINT,
+                RecordType.CUSTOM_TOKEN_LAUNCH,
+                RecordType.CUSTOM_TOKEN_MINT,
                 RecordType.TREASURY_SEND,
                 RecordType.TOKEN_TRANSFER,
                 RecordType.CONTRACT_LAUNCH,
+                RecordType.HASH_DELTA,
                 RecordType.SAFETH_TRANSFER
             )
             val recordsToReconcile = mutableListOf<LedgerRecord>()

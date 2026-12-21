@@ -25,9 +25,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Token
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -119,6 +122,9 @@ fun DappsScreen(
     onOpenWallet: () -> Unit,
     onOpenUpload: () -> Unit,
     onOpenIdentityVault: () -> Unit,
+    onOpenHashDelta: () -> Unit,
+    onOpenTokenLaunchpad: () -> Unit = {},
+    onRunHashDeltaOneClick: () -> Unit,
     onOpenWebsiteBrowser: () -> Unit,
     onLaunchAllContracts: () -> Unit,
     onDeployCustomContract: (name: String, addressSuffix: String, purpose: String) -> Unit,
@@ -183,14 +189,26 @@ fun DappsScreen(
     }
 
     val builtInDapps = remember(
+        onOpenTokenLaunchpad,
         onOpenMarket,
         onOpenMessages,
         onOpenWallet,
         onOpenUpload,
         onOpenIdentityVault,
-        onOpenWebsiteBrowser
+        onOpenWebsiteBrowser,
+        uiState.customTokenStates.size
     ) {
         listOf(
+            BuiltInDappItem(
+                id = "token_launchpad",
+                title = "DTRA Token Launchpad",
+                category = "Users & Companies • ${uiState.customTokenStates.size} Custom Live",
+                description = "Onboard users and companies onto DTRA Quantum — launch transferable tokens directly into your wallet.",
+                icon = Icons.Filled.Token,
+                accent = LatticeCyan,
+                actionLabel = "Launch",
+                onLaunch = onOpenTokenLaunchpad
+            ),
             BuiltInDappItem(
                 id = "market",
                 title = "DTRA Marketplace",
@@ -215,7 +233,7 @@ fun DappsScreen(
                 id = "wallet",
                 title = "Multi-Token Wallet",
                 category = "Treasury & DeFi",
-                description = "Hold, mint, and transfer SFT, DTRA, and SAFETH Cash with rotating one-time privacy tags.",
+                description = "Hold, mint, and transfer SFT, DTRA, SAFETH Cash, and custom tokens with rotating privacy tags.",
                 icon = Icons.Filled.AccountBalanceWallet,
                 accent = EmeraldVerified,
                 actionLabel = "Open",
@@ -273,7 +291,7 @@ fun DappsScreen(
         ) {
             item {
                 DappsHeroCard(
-                    builtInCount = builtInDapps.size,
+                    builtInCount = builtInDapps.size + 1,
                     coreLiveCount = coreLiveCount,
                     totalCoreCount = coreContractDapps.size,
                     customCount = customDapps.size
@@ -303,9 +321,17 @@ fun DappsScreen(
                     SectionHeader(
                         title = "Live Sovereign dApps",
                         subtitle = "Ready to open now on your DTRA node",
-                        badgeText = "${builtInDapps.size} LIVE",
+                        badgeText = "${builtInDapps.size + 1} LIVE",
                         badgeBg = EmeraldContainer,
                         badgeFg = EmeraldVerified
+                    )
+                }
+
+                item {
+                    HashDeltaFeaturedDappCard(
+                        uiState = uiState,
+                        onRunOneClick = onRunHashDeltaOneClick,
+                        onOpenHashDelta = onOpenHashDelta
                     )
                 }
 
@@ -902,3 +928,149 @@ private fun LaunchNewDappCard(
         }
     }
 }
+
+@Composable
+private fun HashDeltaFeaturedDappCard(
+    uiState: DltUiState,
+    onRunOneClick: () -> Unit,
+    onOpenHashDelta: () -> Unit
+) {
+    val latestProof = uiState.hashDeltaProofs.firstOrNull()
+    Card(
+        onClick = onOpenHashDelta,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.4.dp, QuantumTeal.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dapp_card_hashdelta")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = QuantumTeal.copy(alpha = 0.16f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = "HashDelta",
+                        tint = QuantumTeal,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(22.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "HashDelta",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        StatusPill(
+                            text = if (uiState.isHashDeltaContractLive) {
+                                "ON DTRA • R#${uiState.hashDeltaContractLaunchRound ?: 1L}"
+                            } else {
+                                "1-CLICK DTRA"
+                            },
+                            containerColor = EmeraldContainer,
+                            contentColor = EmeraldVerified
+                        )
+                    }
+                    Text(
+                        text = "${com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_NAME} • ${uiState.allDtraTokenStates.count { it.isLaunched }}/${uiState.allDtraTokenStates.size} Tokens Read",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = QuantumTeal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Reads all DTRA Quantum tokens & live balances directly and anchors SHA3-256 proofs in 1 click.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (latestProof != null) {
+                Text(
+                    text = "Latest Proof (Round #${latestProof.roundNumber}): ${latestProof.bitDifference}/256 bits • XOR ${latestProof.deltaXorHex.take(18)}…",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = EmeraldVerified,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (!uiState.hashDeltaFeedbackMessage.isNullOrBlank()) {
+                Text(
+                    text = uiState.hashDeltaFeedbackMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uiState.hashDeltaFeedbackIsError) AmberWarning else EmeraldVerified,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onRunOneClick,
+                    enabled = !uiState.isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("hashdelta_one_click_run_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (uiState.isBusy) "Running…" else "1-Click Run on DTRA",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenHashDelta,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("dapp_open_hashdelta_button")
+                ) {
+                    Text("Open", maxLines = 1)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

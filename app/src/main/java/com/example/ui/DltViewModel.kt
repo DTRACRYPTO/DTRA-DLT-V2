@@ -24,6 +24,8 @@ import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.COPYRIGHT_SAFETH_MINISTRIES
 import com.example.dlt.ContractCallKind
 import com.example.dlt.CsvDataProcessor
+import com.example.dlt.CustomTokenLaunchValidationResult
+import com.example.dlt.CustomTokenMintValidationResult
 import com.example.dlt.DataSourcePlatform
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraDataNft
@@ -412,6 +414,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         pinnedAdminKeySha3s = pinnedAdminKeys
                     )
                 }
+                val customTokenStates = withContext(Dispatchers.Default) {
+                    DtraTokenRegistry.deriveCustomTokenStates(
+                        blocks = blocks,
+                        validatorsById = validatorsById
+                    )
+                }
                 val treasurySends = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveRecentTreasurySends(blocks)
                 }
@@ -531,6 +539,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         contractState = syncedContract,
                         buyerPackages = buyerPkgs,
                         nativeTokenStates = tokenStates,
+                        customTokenStates = customTokenStates,
                         isPinnedTreasuryAdmin = identity.isTreasuryAdmin,
                         adminPubKeyBase64 = identity.pgpPublicKeyBase64,
                         hasAnyAdminPin = pinnedAdminKeys.isNotEmpty(),
@@ -1003,10 +1012,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     fun pinActiveIdentityAsTreasuryAdmin() {
         val state = _uiState.value
         val activeEmail = activeIdentityFlow.value.emailAlias.trim()
-        val emailMatchesAdmin = activeEmail.isBlank() ||
-            activeEmail.equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
+        val emailMatchesAdmin = activeEmail.equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
         if (!emailMatchesAdmin && DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty()) {
-            val msg = "Only the genesis admin (${DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL}) can pin the P2P treasury admin key."
+            val msg = "Only the authorized genesis admin can pin the 1x P2P treasury admin key."
             _uiState.update { it.copy(statusMessage = msg, contractDeployMessage = msg, contractDeployIsError = true) }
             return
         }
@@ -1620,12 +1628,14 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val state = _uiState.value
         val cleanRecipient = recipientAddress.trim()
-        val symbol = DtraTokenRegistry.symbolForWalletLabel(selectedTokenName)
+        val extraSpecs = state.customTokenStates.map { it.spec }
+        val symbol = DtraTokenRegistry.symbolForWalletLabel(selectedTokenName, extraSpecs)
         val tokenState = state.launchedTokenState(symbol)
+        val isCustomToken = tokenState?.spec?.isCustomOnboarded == true
         val cleanedNumberText = amountSafethText.trim().replace(",", "").replace("_", "")
         val wholeAmountNormalized = DtraTokenRegistry.parseWholeOrZeroDecimalAmount(cleanedNumberText)
 
-        if (state.isTokenAdmin) {
+        if (state.isTokenAdmin && !isCustomToken) {
             if (tokenState?.isLaunched == true && wholeAmountNormalized != null) {
                 val effectiveMemo = if (isPrivate) "[DAG-Ring-Shielded] ${memo.ifBlank { "Private $symbol distribution" }}" else memo.ifBlank { "Direct $symbol distribution" }
                 sendFromAdminTreasuryControlWallet(
@@ -1640,7 +1650,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             val receivedForSymbol = state.receivedTokenBalances[symbol] ?: BigInteger.ZERO
-            val shouldRoutePeerToken = symbol != DtraTokenRegistry.SAFETH_CASH.symbol ||
+            val shouldRoutePeerToken = isCustomToken ||
+                symbol != DtraTokenRegistry.SAFETH_CASH.symbol ||
                 (wholeAmountNormalized != null && receivedForSymbol >= wholeAmountNormalized)
             if (shouldRoutePeerToken) {
                 if (wholeAmountNormalized == null) {
@@ -2304,6 +2315,321 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * One-click HashDelta execution usable by ALL P2P users.
+     * Computes deterministic SHA3-256 XOR & bit-avalanche delta on the live DTRA DAG (or custom inputs),
+     * verifies DtraHashDeltaV1 (0.0.1464649-HDLT), and commits a signed HASH_DELTA proof onto DTRA.
+     */
+    fun runHashDeltaOnDtra(
+        baselineInput: String? = null,
+        targetInput: String? = null,
+        operationLabel: String? = null
+    ) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update {
+                    it.copy(
+                        hashDeltaFeedbackMessage = msg,
+                        hashDeltaFeedbackIsError = true,
+                        statusMessage = msg
+                    )
+                }
+                return
+            }
+
+        val sortedBlocks = state.blocks.sortedByDescending { it.index }
+        val tipBlock = sortedBlocks.firstOrNull()
+        val prevProof = state.hashDeltaProofs.firstOrNull()
+        val allTokens = state.allDtraTokenStates
+        val liveBalancesBySymbol = allTokens.associate { st ->
+            st.spec.symbol.uppercase(Locale.US) to state.displayWholeBalanceForSymbol(st.spec.symbol)
+        }
+        val liveTokensSnapshot = com.example.dlt.contracts.DtraHashDeltaContract.buildLiveTokensAndBalancesSnapshot(
+            tokenStates = allTokens,
+            balancesBySymbol = liveBalancesBySymbol,
+            walletAddress = state.walletAddress,
+            tipRound = tipBlock?.consensusRound ?: 1L,
+            tipBlockHash = tipBlock?.blockHash ?: QuantumCryptoEngine.sha3_256Hex("DTRA_TIP"),
+            microSafethFormatted = state.availableSafethExactFormatted
+        )
+        val effectiveBaseline = baselineInput?.takeIf { it.isNotEmpty() }
+            ?: if (prevProof != null) {
+                "PRIOR_PROOF|R#${prevProof.roundNumber}|HASH_B=${prevProof.hashB}|ROOT=${prevProof.deltaRootSha3}"
+            } else {
+                com.example.dlt.contracts.DtraHashDeltaContract.buildTokensGenesisBaselineSnapshot()
+            }
+        val effectiveTarget = targetInput?.takeIf { it.isNotEmpty() } ?: liveTokensSnapshot
+        val launchedCount = allTokens.count { it.isLaunched }
+        val effectiveLabel = operationLabel?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "DTRA Tokens & Balances ($launchedCount/${allTokens.size} Live)"
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    hashDeltaFeedbackMessage = "Computing HashDelta & anchoring proof on DTRA…",
+                    hashDeltaFeedbackIsError = false
+                )
+            }
+            val contractOut = withContext(Dispatchers.Default) {
+                DtraContractRegistry.hashDeltaContract.execute(
+                    ContractCallInput(
+                        callerNode = caller,
+                        method = "computeAndAnchorDelta",
+                        arguments = mapOf(
+                            "baseline" to effectiveBaseline,
+                            "target" to effectiveTarget,
+                            "operation" to effectiveLabel
+                        ),
+                        isEncrypted = true
+                    )
+                )
+            }
+            if (!contractOut.success) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        hashDeltaFeedbackMessage = contractOut.logMessage,
+                        hashDeltaFeedbackIsError = true,
+                        statusMessage = contractOut.logMessage
+                    )
+                }
+                return@launch
+            }
+
+            repository.recordHashDeltaProof(
+                operationLabel = effectiveLabel,
+                baseline = effectiveBaseline,
+                target = effectiveTarget,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                executeZkPrivacy = state.isPrivacyDefaultOn,
+                ringKeyPair = identity.toDagRingKeyPair(),
+                peerRingKeys = peerRingMembersFromState(state),
+                deployContractIfMissing = !state.isHashDeltaContractLive
+            ).onSuccess { (block, delta) ->
+                val updatedContractState = withContext(Dispatchers.Default) {
+                    contractEngine.executeEncryptedContractCall(
+                        contractAddress = com.example.dlt.contracts.DtraHashDeltaContract.CONTRACT_ADDRESS,
+                        caller = caller,
+                        operationName = "HashDelta: $effectiveLabel",
+                        encryptedPayloadDigest = delta.deltaRootSha3
+                    )
+                }
+                triggerDandelionBroadcast()
+                val pct = String.format(java.util.Locale.US, "%.1f%%", delta.avalanchePercent)
+                val okMsg = "HashDelta anchored on DTRA Round #${block.consensusRound}: " +
+                    "${delta.bitDifference}/256 bits ($pct) • XOR ${delta.deltaXorHex.take(16)}…"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        contractState = updatedContractState,
+                        hashDeltaFeedbackMessage = okMsg,
+                        hashDeltaFeedbackIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "HashDelta execution on DTRA failed"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        hashDeltaFeedbackMessage = errMsg,
+                        hashDeltaFeedbackIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Self-serve token onboarding on DTRA Quantum open to ALL users & companies.
+     * Credits the initial token supply to the creator's main DTRA-PQ wallet address,
+     * binds mint authority (if mintable) to the creator's ML-DSA-65 public key, and settles onto DTRA.
+     * Completely separate from the 1x admin genesis lock on SFT / DTRA / SAFETH.
+     */
+    fun launchCompanyOrUserToken(
+        tokenName: String,
+        companyOrIssuerName: String,
+        symbol: String,
+        initialSupplyText: String,
+        isMintable: Boolean,
+        maxSupplyText: String = "",
+        description: String = ""
+    ) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val issuerWallet = identity.mainWalletAddress.ifBlank { state.walletAddress }
+        val validation = DtraTokenRegistry.validateCustomTokenLaunchRequest(
+            tokenName = tokenName,
+            companyOrIssuerName = companyOrIssuerName.ifBlank { identity.displayAlias },
+            rawSymbol = symbol,
+            rawInitialSupplyText = initialSupplyText,
+            isMintable = isMintable,
+            rawMaxSupplyText = maxSupplyText,
+            description = description,
+            issuerWalletAddress = issuerWallet,
+            issuerPublicKeyBase64 = identity.pgpPublicKeyBase64,
+            existingCustomTokens = state.customTokenStates
+        )
+        if (validation is CustomTokenLaunchValidationResult.Rejected) {
+            _uiState.update {
+                it.copy(
+                    customTokenLaunchMessage = validation.reason,
+                    customTokenLaunchIsError = true,
+                    statusMessage = validation.reason
+                )
+            }
+            return
+        }
+        val spec = (validation as CustomTokenLaunchValidationResult.Allowed).spec
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again in a moment."
+                _uiState.update {
+                    it.copy(
+                        customTokenLaunchMessage = msg,
+                        customTokenLaunchIsError = true,
+                        statusMessage = msg
+                    )
+                }
+                return
+            }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    customTokenLaunchMessage = "Onboarding ${spec.displayName} (${spec.symbol}) onto DTRA Quantum…",
+                    customTokenLaunchIsError = false
+                )
+            }
+            repository.launchCustomUserOrCompanyToken(
+                spec = spec,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                issuerPublicKeyBase64 = identity.pgpPublicKeyBase64,
+                issuerPrivateKeyBase64 = identity.pgpPrivateKeyBase64
+            ).onSuccess { block ->
+                triggerDandelionBroadcast()
+                val supplyStr = DtraTokenRegistry.formatWholeUnits(spec.genesisSupply)
+                val okMsg = "Launched ${spec.displayName} (${spec.symbol}) for ${spec.issuerName} on DTRA Round #${block.consensusRound}: +$supplyStr ${spec.symbol} credited!"
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        customTokenLaunchMessage = okMsg,
+                        customTokenLaunchIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Could not launch token on DTRA Quantum."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        customTokenLaunchMessage = errMsg,
+                        customTokenLaunchIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
+    fun mintCompanyOrUserToken(
+        symbol: String,
+        rawAmountText: String,
+        memo: String = ""
+    ) {
+        val state = _uiState.value
+        val identity = activeIdentityFlow.value
+        val validation = DtraTokenRegistry.validateCustomTokenMintRequest(
+            symbol = symbol,
+            rawMintAmountText = rawAmountText,
+            customStates = state.customTokenStates,
+            callerPublicKeyBase64 = identity.pgpPublicKeyBase64
+        )
+        if (validation is CustomTokenMintValidationResult.Rejected) {
+            _uiState.update {
+                it.copy(
+                    customTokenLaunchMessage = validation.reason,
+                    customTokenLaunchIsError = true,
+                    statusMessage = validation.reason
+                )
+            }
+            return
+        }
+        val allowed = validation as CustomTokenMintValidationResult.Allowed
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId && it.isOnline }
+            ?: ownedLocalNodes.firstOrNull { it.isOnline }
+            ?: allLocalNodes.firstOrNull { it.isOnline }
+            ?: run {
+                val msg = "Validator nodes are still initializing — please try again."
+                _uiState.update {
+                    it.copy(
+                        customTokenLaunchMessage = msg,
+                        customTokenLaunchIsError = true,
+                        statusMessage = msg
+                    )
+                }
+                return
+            }
+
+        val recipientWallet = identity.mainWalletAddress.ifBlank { state.walletAddress }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, customTokenLaunchMessage = null, customTokenLaunchIsError = false) }
+            repository.mintCustomUserOrCompanyToken(
+                spec = allowed.spec,
+                mintAmount = allowed.mintAmount,
+                newTotalSupply = allowed.newTotalSupply,
+                recipientAddress = recipientWallet,
+                memo = memo,
+                signerNodeId = caller.id,
+                txAddress = state.activeRandomDtraAddress,
+                issuerPublicKeyBase64 = identity.pgpPublicKeyBase64,
+                issuerPrivateKeyBase64 = identity.pgpPrivateKeyBase64
+            ).onSuccess { block ->
+                triggerDandelionBroadcast()
+                val okMsg = "Minted +${DtraTokenRegistry.formatWholeUnits(allowed.mintAmount)} ${allowed.spec.symbol} (Round #${block.consensusRound})."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        activeRandomDtraAddress = rotateAndPersistRandomAddress(it.activeRandomDtraAddress),
+                        customTokenLaunchMessage = okMsg,
+                        customTokenLaunchIsError = false,
+                        statusMessage = okMsg
+                    )
+                }
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Issuer mint failed."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        customTokenLaunchMessage = errMsg,
+                        customTokenLaunchIsError = true,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+        }
+    }
+
     fun mintProductNft(category: String, productTitle: String) {
         val state = _uiState.value
         val issuer = state.validators.firstOrNull { it.isLocalDeviceNode && it.isOnline } ?: state.validators.firstOrNull() ?: return
@@ -2345,8 +2671,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     fun launchNativeTokens() {
         val state = _uiState.value
-        if (!state.isTokenAdmin) {
-            _uiState.update { it.copy(statusMessage = "Unlock Safeth Ministries Treasury alias in Identity Vault to launch genesis supply.") }
+        if (!state.isTokenAdmin || !state.isAdminEmailConfigured) {
+            _uiState.update { it.copy(statusMessage = "Only the authorized genesis admin can launch mainnet genesis tokens.") }
             return
         }
         val toLaunch = state.nativeTokenStates.filter { !it.isLaunched }.map { it.spec }
@@ -2399,11 +2725,24 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
         // Pure P2P authorization gate (zero Google login, zero Firebase):
         // - If a compile-time or local/mesh ML-DSA-65 admin pin exists, ONLY that private key may launch.
-        // - On a fresh genesis node with no pin yet, the local admin key may execute the 1x launch and permanently pin itself.
+        // - On a fresh genesis node with no pin yet, ONLY joetattooski@gmail.com may execute the 1x launch and permanently pin itself.
         val activeIdentityInitial = activeIdentityFlow.value
+        val hasAdminEmail = activeIdentityInitial.emailAlias.trim()
+            .equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
         val hasExistingPin = existingPins.isNotEmpty() || DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()
         if (hasExistingPin && !state.isTokenAdmin) {
             val errMsg = "Denied: mainnet genesis is locked to the pinned ML-DSA-65 admin key."
+            _uiState.update {
+                it.copy(
+                    statusMessage = errMsg,
+                    contractDeployMessage = errMsg,
+                    contractDeployIsError = true
+                )
+            }
+            return
+        }
+        if (!hasExistingPin && !hasAdminEmail) {
+            val errMsg = "Denied: only the authorized genesis admin can launch mainnet genesis."
             _uiState.update {
                 it.copy(
                     statusMessage = errMsg,
@@ -2652,7 +2991,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val identity = activeIdentityFlow.value
         val cleanSymbol = symbol.trim().uppercase(Locale.US)
-        val spec = DtraTokenRegistry.findBySymbol(cleanSymbol) ?: run {
+        val extraSpecs = state.customTokenStates.map { it.spec }
+        val spec = DtraTokenRegistry.findBySymbol(cleanSymbol, extraSpecs) ?: run {
             val msg = "Unknown token symbol '$cleanSymbol'."
             _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
             return
@@ -2691,7 +3031,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             rawAmountText = requestedWhole.toString(),
             fromAddress = primaryFrom,
             recipientAddress = cleanRecipient,
-            ownedBalances = mapOf(cleanSymbol to totalOwned)
+            ownedBalances = mapOf(cleanSymbol to totalOwned),
+            extraSpecs = extraSpecs
         )
         if (validation is PeerTokenSendValidationResult.Rejected) {
             _uiState.update { it.copy(walletSendMessage = validation.reason, walletSendIsError = true, statusMessage = validation.reason) }

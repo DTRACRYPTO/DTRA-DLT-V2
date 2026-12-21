@@ -39,6 +39,10 @@ enum class RecordType(val label: String) {
     TOKEN_MINT("DTRA Token Supply Mint"),
     TREASURY_SEND("Admin Treasury Token Distribution"),
     TOKEN_TRANSFER("Peer-to-Peer Token Transfer"),
+    CONTRACT_CALL("DTRA Smart Contract Execution"),
+    HASH_DELTA("HashDelta PQC State Proof"),
+    CUSTOM_TOKEN_LAUNCH("DTRA Quantum Token Launch"),
+    CUSTOM_TOKEN_MINT("DTRA Token Supply Mint (Issuer)"),
     BUYER_LICENSE("CSV Exchange Bundle"),
     KEY_ATTESTATION("Key Attestation")
 }

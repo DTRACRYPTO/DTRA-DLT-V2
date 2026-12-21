@@ -12,7 +12,11 @@ data class DtraNativeTokenSpec(
     val genesisSupply: BigInteger,
     val maxSupply: BigInteger?, // null = unlimited supply
     val isMintable: Boolean,
-    val roleSummary: String
+    val roleSummary: String,
+    val issuerName: String = "Safeth Ministries",
+    val issuerAddress: String = "",
+    val issuerPubKeySha3: String = "",
+    val isCustomOnboarded: Boolean = false
 ) {
     val isUnlimited: Boolean get() = maxSupply == null
 }
@@ -94,6 +98,24 @@ sealed interface PeerTokenSendValidationResult {
     ) : PeerTokenSendValidationResult
 
     data class Rejected(val reason: String) : PeerTokenSendValidationResult
+}
+
+sealed interface CustomTokenLaunchValidationResult {
+    data class Allowed(
+        val spec: DtraNativeTokenSpec
+    ) : CustomTokenLaunchValidationResult
+
+    data class Rejected(val reason: String) : CustomTokenLaunchValidationResult
+}
+
+sealed interface CustomTokenMintValidationResult {
+    data class Allowed(
+        val spec: DtraNativeTokenSpec,
+        val mintAmount: BigInteger,
+        val newTotalSupply: BigInteger
+    ) : CustomTokenMintValidationResult
+
+    data class Rejected(val reason: String) : CustomTokenMintValidationResult
 }
 
 /**
@@ -278,9 +300,59 @@ object DtraTokenRegistry {
     // Safety guard on single mint batch size (total supply remains unlimited for SAFETH Cash).
     val MAX_SINGLE_MINT_BATCH: BigInteger = BigInteger("1000000000000")
 
-    fun findBySymbol(symbol: String): DtraNativeTokenSpec? {
+    private const val ISSUER_AUTH_MARKER = ";issuer_pub="
+
+    fun appendIssuerAuthorization(
+        payload: String,
+        issuerPublicKeyBase64: String,
+        issuerPrivateKeyBase64: String
+    ): String {
+        val pub = issuerPublicKeyBase64.trim()
+        val priv = issuerPrivateKeyBase64.trim()
+        if (pub.isEmpty() || priv.isEmpty()) return payload
+        val basePayload = payload.substringBefore(ISSUER_AUTH_MARKER)
+        val authMsg = "DTRA_ISSUER_AUTH|$basePayload".toByteArray(Charsets.UTF_8)
+        val sig = runCatching {
+            com.example.crypto.QuantumCryptoEngine.sign(
+                algorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                privateKeyBase64 = priv,
+                message = authMsg
+            )
+        }.getOrNull().orEmpty()
+        if (sig.isEmpty()) return payload
+        return "$basePayload$ISSUER_AUTH_MARKER$pub;issuer_sig=$sig"
+    }
+
+    fun extractVerifiedEmbeddedIssuerKeySha3(payload: String): String? {
+        val markerIdx = payload.indexOf(ISSUER_AUTH_MARKER)
+        if (markerIdx <= 0) return null
+        val basePayload = payload.substring(0, markerIdx)
+        val tail = payload.substring(markerIdx + ISSUER_AUTH_MARKER.length)
+        val tailParts = tail.split(';')
+        if (tailParts.size < 2 || !tailParts[1].startsWith("issuer_sig=")) return null
+        val issuerPub = tailParts[0].trim()
+        val issuerSig = tailParts[1].removePrefix("issuer_sig=").trim()
+        if (issuerPub.isEmpty() || issuerSig.isEmpty()) return null
+        val issuerKeySha3 = computePublicKeySha3(issuerPub)
+        if (issuerKeySha3.length != 64) return null
+        val authMsg = "DTRA_ISSUER_AUTH|$basePayload".toByteArray(Charsets.UTF_8)
+        val valid = runCatching {
+            com.example.crypto.QuantumCryptoEngine.verify(
+                algorithm = PqcSignatureAlgorithm.ML_DSA_65,
+                publicKeyBase64 = issuerPub,
+                message = authMsg,
+                signatureBase64 = issuerSig
+            )
+        }.getOrDefault(false)
+        return if (valid) issuerKeySha3 else null
+    }
+
+    fun findBySymbol(
+        symbol: String,
+        extraSpecs: List<DtraNativeTokenSpec> = emptyList()
+    ): DtraNativeTokenSpec? {
         val clean = symbol.trim().uppercase(Locale.US)
-        return allSpecs.find { it.symbol.equals(clean, ignoreCase = true) }
+        return (allSpecs + extraSpecs).find { it.symbol.equals(clean, ignoreCase = true) }
     }
 
     fun formatWholeUnits(value: BigInteger): String {
@@ -364,6 +436,35 @@ object DtraTokenRegistry {
         return "symbol=${spec.symbol};contract=${spec.contractAddress};amount=$amount;" +
             "from=${fromAddress.trim()};to=${recipientAddress.trim()};memo=$safeMemo;" +
             "pqc=NIST_ML_DSA;copyright=$COPYRIGHT_SAFETH_MINISTRIES"
+    }
+
+    fun buildCustomTokenLaunchPayload(spec: DtraNativeTokenSpec): String {
+        val capStr = spec.maxSupply?.toString() ?: "UNLIMITED"
+        val cleanName = spec.displayName.trim().replace(";", ",").replace("\n", " ").take(48)
+        val cleanCompany = spec.issuerName.trim().replace(";", ",").replace("\n", " ").take(48)
+            .ifBlank { "DTRA Peer Issuer" }
+        val cleanDesc = spec.roleSummary.trim().replace(";", ",").replace("\n", " ").take(140)
+            .ifBlank { "Onboarded token on DTRA Quantum" }
+        return "symbol=${spec.symbol};name=$cleanName;company=$cleanCompany;contract=${spec.contractAddress};" +
+            "genesis_supply=${spec.genesisSupply};max_supply=$capStr;mintable=${spec.isMintable};" +
+            "desc=$cleanDesc;issuer_addr=${spec.issuerAddress.trim()};" +
+            "issuer_key_sha3=${spec.issuerPubKeySha3.trim().lowercase(Locale.US)};custom_onboard=true;" +
+            "pqc=NIST_ML_DSA;encrypted=true"
+    }
+
+    fun buildCustomTokenMintPayload(
+        spec: DtraNativeTokenSpec,
+        mintAmount: BigInteger,
+        newTotalSupply: BigInteger,
+        recipientAddress: String,
+        memo: String
+    ): String {
+        val safeMemo = memo.trim().replace(";", ",").replace("\n", " ").take(120)
+            .ifBlank { "Authorized ${spec.symbol} issuer mint" }
+        val capStr = spec.maxSupply?.toString() ?: "UNLIMITED"
+        return "symbol=${spec.symbol};contract=${spec.contractAddress};mint_amount=$mintAmount;" +
+            "new_total_supply=$newTotalSupply;max_supply=$capStr;to=${recipientAddress.trim()};" +
+            "issuer_key_sha3=${spec.issuerPubKeySha3.trim().lowercase(Locale.US)};memo=$safeMemo;pqc=NIST_ML_DSA"
     }
 
     fun parsePayloadField(payload: String, key: String): String? {
@@ -541,18 +642,130 @@ object DtraTokenRegistry {
         return items
     }
 
-    fun symbolForWalletLabel(tokenLabel: String): String {
+    fun deriveCustomTokenStates(
+        blocks: List<LedgerBlock>,
+        validatorsById: Map<String, ValidatorNode> = emptyMap()
+    ): List<LaunchedTokenState> {
+        val sortedBlocks = blocks.sortedWith(
+            compareBy<LedgerBlock> { it.index }
+                .thenBy { it.consensusTimestampMillis }
+                .thenBy { it.blockHash }
+        )
+        val reservedNativeSymbols = allSpecs.map { it.symbol.uppercase(Locale.US) }.toSet()
+        val statesBySymbol = linkedMapOf<String, LaunchedTokenState>()
+
+        for (block in sortedBlocks) {
+            for (rec in block.records.sortedBy { it.merkleIndex }) {
+                if (rec.isTampered) continue
+                when (rec.recordType) {
+                    RecordType.CUSTOM_TOKEN_LAUNCH -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.trim()?.uppercase(Locale.US) ?: continue
+                        if (symbol.isEmpty() || symbol in reservedNativeSymbols || symbol in statesBySymbol) continue
+                        val name = parsePayloadField(rec.payload, "name")?.trim().orEmpty().ifBlank { symbol }
+                        val company = parsePayloadField(rec.payload, "company")?.trim().orEmpty().ifBlank { "DTRA Issuer" }
+                        val contract = parsePayloadField(rec.payload, "contract")?.trim().orEmpty()
+                            .ifBlank { "0.0.1464649-TKN-$symbol" }
+                        val initialSupply = parsePayloadField(rec.payload, "genesis_supply")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO } ?: continue
+                        val maxSupplyRaw = parsePayloadField(rec.payload, "max_supply").orEmpty()
+                        val maxSupply = if (maxSupplyRaw.equals("UNLIMITED", ignoreCase = true) || maxSupplyRaw.isBlank()) {
+                            null
+                        } else {
+                            runCatching { BigInteger(maxSupplyRaw) }.getOrNull()?.takeIf { it >= initialSupply }
+                                ?: initialSupply
+                        }
+                        val mintable = parsePayloadField(rec.payload, "mintable")?.equals("true", ignoreCase = true) == true
+                        val desc = parsePayloadField(rec.payload, "desc")?.trim().orEmpty()
+                            .ifBlank { "Launched by $company on DTRA Quantum" }
+                        val issuerAddr = parsePayloadField(rec.payload, "issuer_addr")?.trim().orEmpty()
+                        if (!DtraTransactionPolicy.isValidDtraAddress(issuerAddr)) continue
+
+                        val embeddedKeySha3 = extractVerifiedEmbeddedIssuerKeySha3(rec.payload)
+                        val fallbackKeySha3 = parsePayloadField(rec.payload, "issuer_key_sha3")?.trim()?.lowercase(Locale.US)
+                            .orEmpty()
+                            .ifBlank {
+                                validatorsById[rec.signerNodeId]?.let { computePublicKeySha3(it.sigPublicKeyBase64) }.orEmpty()
+                            }
+                        if (rec.payload.contains(ISSUER_AUTH_MARKER) && embeddedKeySha3 == null) continue
+                        val verifiedIssuerKeySha3 = embeddedKeySha3 ?: fallbackKeySha3
+
+                        val spec = DtraNativeTokenSpec(
+                            symbol = symbol,
+                            displayName = name,
+                            contractAddress = contract,
+                            genesisSupply = initialSupply,
+                            maxSupply = maxSupply,
+                            isMintable = mintable,
+                            roleSummary = desc,
+                            issuerName = company,
+                            issuerAddress = issuerAddr,
+                            issuerPubKeySha3 = verifiedIssuerKeySha3,
+                            isCustomOnboarded = true
+                        )
+                        statesBySymbol[symbol] = LaunchedTokenState(
+                            spec = spec,
+                            isLaunched = true,
+                            launchRound = block.consensusRound,
+                            launchTimestampMillis = rec.timestampMillis,
+                            launchTxId = rec.id,
+                            currentSupply = initialSupply,
+                            mintCount = 0,
+                            distributedSupply = initialSupply,
+                            distributionCount = 1
+                        )
+                    }
+                    RecordType.CUSTOM_TOKEN_MINT -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.trim()?.uppercase(Locale.US) ?: continue
+                        val existing = statesBySymbol[symbol] ?: continue
+                        if (!existing.spec.isMintable) continue
+                        val mintAmt = parsePayloadField(rec.payload, "mint_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO } ?: continue
+                        val expectedKeySha3 = existing.spec.issuerPubKeySha3.trim().lowercase(Locale.US)
+                        val embeddedKeySha3 = extractVerifiedEmbeddedIssuerKeySha3(rec.payload)
+                        if (expectedKeySha3.isNotEmpty()) {
+                            if (embeddedKeySha3 != expectedKeySha3) continue
+                        }
+                        val nextSupply = existing.currentSupply.add(mintAmt)
+                        val maxCap = existing.spec.maxSupply
+                        if (maxCap != null && nextSupply > maxCap) continue
+                        statesBySymbol[symbol] = existing.copy(
+                            currentSupply = nextSupply,
+                            mintCount = existing.mintCount + 1,
+                            distributedSupply = existing.distributedSupply.add(mintAmt),
+                            distributionCount = existing.distributionCount + 1
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        return statesBySymbol.values.toList()
+    }
+
+    fun symbolForWalletLabel(
+        tokenLabel: String,
+        extraSpecs: List<DtraNativeTokenSpec> = emptyList()
+    ): String {
         val clean = tokenLabel.trim().uppercase(Locale.US)
+        extraSpecs.firstOrNull {
+            it.symbol.equals(clean, ignoreCase = true) ||
+                it.displayName.equals(tokenLabel.trim(), ignoreCase = true)
+        }?.let { return it.symbol }
         return when {
             clean == "SFT" || clean.contains("SAFETH TOKEN") -> SAFETH_TOKEN.symbol
             clean == "DTRA" || clean.contains("DTRA TOKEN") -> DTRA_TOKEN.symbol
-            else -> SAFETH_CASH.symbol
+            clean == "SAFETH" || clean.contains("SAFETH CASH") -> SAFETH_CASH.symbol
+            else -> clean.ifBlank { SAFETH_CASH.symbol }
         }
     }
 
     /**
      * Derives whole-unit token balances owned by [walletAddresses] by replaying the DAG
      * chronologically:
+     *  - +genesis_supply on CUSTOM_TOKEN_LAUNCH to issuer_addr (first valid launch per symbol)
+     *  - +mint_amount on CUSTOM_TOKEN_MINT (verified issuer signature)
      *  - +amount on TREASURY_SEND to any address (credits recipient)
      *  - +amount / -amount on TOKEN_TRANSFER (only applied when sender has >= amount!)
      * Prevents overspends, double-spends, and spoofed outgoing transfers.
@@ -567,8 +780,11 @@ object DtraTokenRegistry {
             .toSet()
         if (normalizedTargets.isEmpty()) return emptyMap()
 
-        // Track balances across all addresses so P2P hops (Admin -> Phone2 -> Phone3) verify cleanly.
+        // Track balances across all addresses so P2P hops (Admin/Issuer -> Phone2 -> Phone3) verify cleanly.
         val ledgerBalances = mutableMapOf<Pair<String, String>, BigInteger>()
+        val reservedNativeSymbols = allSpecs.map { it.symbol.uppercase(Locale.US) }.toSet()
+        val launchedCustomTokens = mutableMapOf<String, Triple<Boolean, BigInteger?, String>>() // symbol -> (mintable, maxCap, issuerKeySha3)
+        val totalSupplyByCustomSymbol = mutableMapOf<String, BigInteger>()
         val chronologicalBlocks = blocks.sortedWith(
             compareBy<LedgerBlock> { it.index }
                 .thenBy { it.consensusTimestampMillis }
@@ -578,6 +794,47 @@ object DtraTokenRegistry {
             for (rec in block.records.sortedBy { it.merkleIndex }) {
                 if (rec.isTampered) continue
                 when (rec.recordType) {
+                    RecordType.CUSTOM_TOKEN_LAUNCH -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.trim()?.uppercase(Locale.US) ?: continue
+                        if (symbol.isEmpty() || symbol in reservedNativeSymbols || symbol in launchedCustomTokens) continue
+                        val issuerAddr = parsePayloadField(rec.payload, "issuer_addr")?.trim()?.lowercase(Locale.US) ?: continue
+                        if (!DtraTransactionPolicy.isValidDtraAddress(issuerAddr)) continue
+                        val initialSupply = parsePayloadField(rec.payload, "genesis_supply")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO } ?: continue
+                        val embeddedKeySha3 = extractVerifiedEmbeddedIssuerKeySha3(rec.payload)
+                        if (rec.payload.contains(ISSUER_AUTH_MARKER) && embeddedKeySha3 == null) continue
+                        val keySha3 = embeddedKeySha3 ?: parsePayloadField(rec.payload, "issuer_key_sha3")?.trim()?.lowercase(Locale.US).orEmpty()
+                        val mintable = parsePayloadField(rec.payload, "mintable")?.equals("true", ignoreCase = true) == true
+                        val maxRaw = parsePayloadField(rec.payload, "max_supply").orEmpty()
+                        val maxCap = if (maxRaw.equals("UNLIMITED", ignoreCase = true) || maxRaw.isBlank()) {
+                            null
+                        } else {
+                            runCatching { BigInteger(maxRaw) }.getOrNull()?.takeIf { it >= initialSupply } ?: initialSupply
+                        }
+                        launchedCustomTokens[symbol] = Triple(mintable, maxCap, keySha3)
+                        totalSupplyByCustomSymbol[symbol] = initialSupply
+                        val key = symbol to issuerAddr
+                        ledgerBalances[key] = (ledgerBalances[key] ?: BigInteger.ZERO).add(initialSupply)
+                    }
+                    RecordType.CUSTOM_TOKEN_MINT -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.trim()?.uppercase(Locale.US) ?: continue
+                        val meta = launchedCustomTokens[symbol] ?: continue
+                        if (!meta.first) continue
+                        val embeddedKeySha3 = extractVerifiedEmbeddedIssuerKeySha3(rec.payload)
+                        if (meta.third.isNotEmpty() && embeddedKeySha3 != meta.third) continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
+                        val mintAmt = parsePayloadField(rec.payload, "mint_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                            ?.takeIf { it > BigInteger.ZERO } ?: continue
+                        val currSupply = totalSupplyByCustomSymbol[symbol] ?: BigInteger.ZERO
+                        val nextSupply = currSupply.add(mintAmt)
+                        val maxCap = meta.second
+                        if (maxCap != null && nextSupply > maxCap) continue
+                        totalSupplyByCustomSymbol[symbol] = nextSupply
+                        val key = symbol to toAddr
+                        ledgerBalances[key] = (ledgerBalances[key] ?: BigInteger.ZERO).add(mintAmt)
+                    }
                     RecordType.TREASURY_SEND -> {
                         val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
                         val toAddr = parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US) ?: continue
@@ -759,6 +1016,52 @@ object DtraTokenRegistry {
                             )
                         }
                     }
+                    RecordType.CUSTOM_TOKEN_LAUNCH -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val initialSupply = parsePayloadField(rec.payload, "genesis_supply")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (initialSupply <= BigInteger.ZERO) continue
+                        val issuerAddr = parsePayloadField(rec.payload, "issuer_addr")?.trim().orEmpty()
+                        val company = parsePayloadField(rec.payload, "company")?.trim().orEmpty().ifBlank { "DTRA Token Launchpad" }
+                        if (issuerAddr.lowercase(Locale.US) in normalizedTargets || rec.signerNodeId in ownedNodeIds) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(initialSupply),
+                                    isIncoming = true,
+                                    counterpartyAddress = company,
+                                    memo = "Token Onboarded on DTRA Quantum",
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
+                    RecordType.CUSTOM_TOKEN_MINT -> {
+                        val symbol = parsePayloadField(rec.payload, "symbol")?.uppercase(Locale.US) ?: continue
+                        val mintAmt = parsePayloadField(rec.payload, "mint_amount")
+                            ?.let { runCatching { BigInteger(it) }.getOrNull() } ?: continue
+                        if (mintAmt <= BigInteger.ZERO) continue
+                        val toAddr = parsePayloadField(rec.payload, "to")?.trim().orEmpty()
+                        val memo = parsePayloadField(rec.payload, "memo").orEmpty()
+                        if (toAddr.lowercase(Locale.US) in normalizedTargets || rec.signerNodeId in ownedNodeIds) {
+                            items.add(
+                                WalletDagActivityItem(
+                                    recordId = rec.id,
+                                    symbol = symbol,
+                                    amountFormatted = formatWholeUnits(mintAmt),
+                                    isIncoming = true,
+                                    counterpartyAddress = "Issuer Mint",
+                                    memo = memo.ifBlank { "Minted +${formatWholeUnits(mintAmt)} $symbol" },
+                                    roundNumber = block.consensusRound,
+                                    timestampMillis = rec.timestampMillis,
+                                    recordType = rec.recordType
+                                )
+                            )
+                        }
+                    }
                     else -> Unit
                 }
             }
@@ -771,9 +1074,10 @@ object DtraTokenRegistry {
         rawAmountText: String,
         fromAddress: String,
         recipientAddress: String,
-        ownedBalances: Map<String, BigInteger>
+        ownedBalances: Map<String, BigInteger>,
+        extraSpecs: List<DtraNativeTokenSpec> = emptyList()
     ): PeerTokenSendValidationResult {
-        val spec = findBySymbol(symbol)
+        val spec = findBySymbol(symbol, extraSpecs)
             ?: return PeerTokenSendValidationResult.Rejected("Unknown token symbol '$symbol'.")
         val cleanFrom = fromAddress.trim()
         val cleanRecipient = recipientAddress.trim()
@@ -800,6 +1104,120 @@ object DtraTokenRegistry {
             fromAddress = cleanFrom,
             recipientAddress = cleanRecipient,
             remainingBalance = available.subtract(amount)
+        )
+    }
+
+    fun validateCustomTokenLaunchRequest(
+        tokenName: String,
+        companyOrIssuerName: String,
+        rawSymbol: String,
+        rawInitialSupplyText: String,
+        isMintable: Boolean,
+        rawMaxSupplyText: String,
+        description: String,
+        issuerWalletAddress: String,
+        issuerPublicKeyBase64: String,
+        existingCustomTokens: List<LaunchedTokenState>
+    ): CustomTokenLaunchValidationResult {
+        val cleanName = tokenName.trim()
+        if (cleanName.length < 2) {
+            return CustomTokenLaunchValidationResult.Rejected("Enter a token name (at least 2 characters).")
+        }
+        val cleanSymbol = rawSymbol.trim().uppercase(Locale.US).filter { it.isLetterOrDigit() }
+        if (cleanSymbol.length !in 2..10 || !cleanSymbol.first().isLetter()) {
+            return CustomTokenLaunchValidationResult.Rejected("Token symbol must be 2–10 alphanumeric characters starting with a letter.")
+        }
+        if (allSpecs.any { it.symbol.equals(cleanSymbol, ignoreCase = true) }) {
+            return CustomTokenLaunchValidationResult.Rejected("Symbol '$cleanSymbol' is reserved for core DTRA genesis tokens.")
+        }
+        if (existingCustomTokens.any { it.spec.symbol.equals(cleanSymbol, ignoreCase = true) }) {
+            return CustomTokenLaunchValidationResult.Rejected("Token '$cleanSymbol' is already launched on DTRA Quantum.")
+        }
+        if (!DtraTransactionPolicy.isValidDtraAddress(issuerWalletAddress.trim())) {
+            return CustomTokenLaunchValidationResult.Rejected("Your wallet address is still initializing. Please try again.")
+        }
+        val initialSupply = parsePositiveWholeAmount(rawInitialSupplyText)
+            ?: return CustomTokenLaunchValidationResult.Rejected("Enter a positive whole number for initial supply.")
+        if (initialSupply > MAX_SINGLE_MINT_BATCH) {
+            return CustomTokenLaunchValidationResult.Rejected(
+                "Initial supply cannot exceed ${formatWholeUnits(MAX_SINGLE_MINT_BATCH)} tokens."
+            )
+        }
+        val maxSupply: BigInteger? = if (!isMintable) {
+            initialSupply
+        } else {
+            val trimmedMax = rawMaxSupplyText.trim()
+            if (trimmedMax.isEmpty() || trimmedMax.equals("UNLIMITED", ignoreCase = true)) {
+                null
+            } else {
+                val parsedMax = parsePositiveWholeAmount(trimmedMax)
+                    ?: return CustomTokenLaunchValidationResult.Rejected("Enter a valid whole number Max Supply or leave blank for Unlimited.")
+                if (parsedMax < initialSupply) {
+                    return CustomTokenLaunchValidationResult.Rejected("Max supply must be greater than or equal to initial supply.")
+                }
+                parsedMax
+            }
+        }
+        val cleanCompany = companyOrIssuerName.trim().ifBlank { "DTRA Peer Issuer" }
+        val cleanDesc = description.trim().ifBlank {
+            if (isMintable) {
+                "Launched by $cleanCompany • Mintable by issuer on DTRA Quantum"
+            } else {
+                "Launched by $cleanCompany • Fixed cap ${formatWholeUnits(initialSupply)} $cleanSymbol"
+            }
+        }
+        val issuerKeySha3 = computePublicKeySha3(issuerPublicKeyBase64)
+        val spec = DtraNativeTokenSpec(
+            symbol = cleanSymbol,
+            displayName = cleanName.take(40),
+            contractAddress = "0.0.1464649-TKN-$cleanSymbol",
+            genesisSupply = initialSupply,
+            maxSupply = maxSupply,
+            isMintable = isMintable,
+            roleSummary = cleanDesc.take(140),
+            issuerName = cleanCompany.take(48),
+            issuerAddress = issuerWalletAddress.trim(),
+            issuerPubKeySha3 = issuerKeySha3,
+            isCustomOnboarded = true
+        )
+        return CustomTokenLaunchValidationResult.Allowed(spec = spec)
+    }
+
+    fun validateCustomTokenMintRequest(
+        symbol: String,
+        rawMintAmountText: String,
+        customStates: List<LaunchedTokenState>,
+        callerPublicKeyBase64: String
+    ): CustomTokenMintValidationResult {
+        val state = customStates.find { it.spec.symbol.equals(symbol.trim(), ignoreCase = true) }
+            ?: return CustomTokenMintValidationResult.Rejected("Custom token '$symbol' not found on DTRA Quantum.")
+        if (!state.spec.isMintable) {
+            return CustomTokenMintValidationResult.Rejected("${state.spec.symbol} is fixed-cap and cannot mint additional supply.")
+        }
+        val callerKeySha3 = computePublicKeySha3(callerPublicKeyBase64)
+        if (state.spec.issuerPubKeySha3.isNotBlank() && callerKeySha3 != state.spec.issuerPubKeySha3) {
+            return CustomTokenMintValidationResult.Rejected(
+                "Only the launching issuer (${state.spec.issuerName}) holding the ML-DSA-65 creator key can mint ${state.spec.symbol}."
+            )
+        }
+        val amount = parsePositiveWholeAmount(rawMintAmountText)
+            ?: return CustomTokenMintValidationResult.Rejected("Enter a positive whole number amount to mint.")
+        if (amount > MAX_SINGLE_MINT_BATCH) {
+            return CustomTokenMintValidationResult.Rejected(
+                "Single mint batch cannot exceed ${formatWholeUnits(MAX_SINGLE_MINT_BATCH)} ${state.spec.symbol}."
+            )
+        }
+        val nextSupply = state.currentSupply.add(amount)
+        val maxCap = state.spec.maxSupply
+        if (maxCap != null && nextSupply > maxCap) {
+            return CustomTokenMintValidationResult.Rejected(
+                "Mint exceeds ${state.spec.symbol} max cap of ${formatWholeUnits(maxCap)}."
+            )
+        }
+        return CustomTokenMintValidationResult.Allowed(
+            spec = state.spec,
+            mintAmount = amount,
+            newTotalSupply = nextSupply
         )
     }
 

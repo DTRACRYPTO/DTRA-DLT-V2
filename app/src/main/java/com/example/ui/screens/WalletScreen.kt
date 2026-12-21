@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -87,6 +88,7 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LatticeCyan
+import com.example.ui.theme.LatticeCyanContainer
 import com.example.ui.theme.QuantumTeal
 
 @Composable
@@ -105,6 +107,7 @@ fun WalletScreen(
     onMintSafethCash: (amountText: String, memo: String) -> Unit,
     onSendFromTreasury: (symbol: String, amountText: String, recipientAddress: String, paymentRef: String, memo: String) -> Unit,
     onOpenIdentityVault: () -> Unit = {},
+    onOpenTokenLaunchpad: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -115,13 +118,18 @@ fun WalletScreen(
     var memo by remember { mutableStateOf("Instant DLT transfer") }
     val isZeroKnowledgePrivate = uiState.isPrivacyDefaultOn
 
-    val tokens = listOf("SAFETH Cash", "SAFETH Token", "DTRA Token")
-    val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken)
+    val customSpecs = remember(uiState.customTokenStates) { uiState.customTokenStates.map { it.spec } }
+    val tokens = remember(uiState.customTokenStates) {
+        listOf("SAFETH Cash", "SAFETH Token", "DTRA Token") + uiState.customTokenStates.map { it.spec.symbol }
+    }
+    val selectedSymbol = DtraTokenRegistry.symbolForWalletLabel(selectedToken, customSpecs)
     val selectedLaunchedState = uiState.launchedTokenState(selectedSymbol)
+    val isCustomSelected = selectedLaunchedState?.spec?.isCustomOnboarded == true
     val peerWholeBal = uiState.receivedTokenBalances[selectedSymbol] ?: java.math.BigInteger.ZERO
-    val usingAdminTreasury = uiState.isTokenAdmin && selectedLaunchedState?.isLaunched == true
-    val usingPeerTokenBalance = !uiState.isTokenAdmin &&
-        (selectedSymbol != DtraTokenRegistry.SAFETH_CASH.symbol || peerWholeBal > java.math.BigInteger.ZERO)
+    val usingAdminTreasury = uiState.isTokenAdmin && !isCustomSelected && selectedLaunchedState?.isLaunched == true
+    val usingPeerTokenBalance = isCustomSelected ||
+        (!uiState.isTokenAdmin &&
+            (selectedSymbol != DtraTokenRegistry.SAFETH_CASH.symbol || peerWholeBal > java.math.BigInteger.ZERO))
     val presets = when {
         usingAdminTreasury -> listOf("100", "1000", "10000", "100000", "1000000")
         usingPeerTokenBalance -> listOf("10", "100", "1000", "10000")
@@ -328,6 +336,29 @@ fun WalletScreen(
                                 containerColor = QuantumTeal,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
+                            uiState.customTokenStates.forEach { custom ->
+                                val customBal = uiState.displayWholeBalanceForSymbol(custom.spec.symbol)
+                                StatusPill(
+                                    text = "${custom.spec.symbol}: ${DtraTokenRegistry.formatWholeUnits(customBal)} (${custom.spec.issuerName.take(12)})",
+                                    containerColor = LatticeCyanContainer,
+                                    contentColor = LatticeCyan
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenTokenLaunchpad,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_open_launchpad_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RocketLaunch,
+                                contentDescription = "Onboard User or Company Token",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Onboard User / Company Token on DTRA (${uiState.customTokenStates.size} Live)")
                         }
                     }
                 }
@@ -344,6 +375,7 @@ fun WalletScreen(
                         },
                         totalContractCount = com.example.dlt.DtraContractModule.entries.size,
                         isBusy = uiState.isBusy,
+                        isAdminEmailConfigured = uiState.isAdminEmailConfigured,
                         contractDeployMessage = uiState.contractDeployMessage,
                         contractDeployIsError = uiState.contractDeployIsError,
                         walletSendMessage = uiState.walletSendMessage,
@@ -357,67 +389,7 @@ fun WalletScreen(
                         onSendFromTreasury = onSendFromTreasury
                     )
                 }
-            } else if (uiState.isMainnetGenesisPermanentlyLocked) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_controls_locked_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = "Mainnet genesis permanently locked",
-                                        tint = EmeraldVerified
-                                    )
-                                    Text(
-                                        text = "Mainnet Genesis Launched",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                StatusPill(
-                                    text = "1x LOCKED",
-                                    containerColor = EmeraldContainer,
-                                    contentColor = EmeraldVerified
-                                )
-                            }
-                            val roundSuffix = uiState.genesisLaunchRound
-                                ?.takeIf { it > 0L }
-                                ?.let { " (Round #$it)" }
-                                .orEmpty()
-                            Text(
-                                text = "Mainnet genesis was permanently launched once on the pure P2P mesh$roundSuffix. Re-launch is permanently locked — only the pinned ML-DSA-65 admin key controls minting and treasury sends.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedButton(
-                                onClick = onOpenIdentityVault,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("wallet_unlock_admin_button")
-                            ) {
-                                Text("Open Identity Vault to View Pinned P2P Key")
-                            }
-                        }
-                    }
-                }
-            } else if (!uiState.hasAnyAdminPin && !uiState.hasCompileTimeAdminPin && uiState.nativeTokenStates.none { it.isLaunched }) {
+            } else if (uiState.canLaunchMainnetGenesis) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -484,63 +456,6 @@ fun WalletScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (uiState.contractDeployIsError) AmberWarning else EmeraldVerified
                                 )
-                            }
-                        }
-                    }
-                }
-            } else {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_controls_locked_card")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = "Admin controls locked",
-                                        tint = AmberWarning
-                                    )
-                                    Text(
-                                        text = "Admin Token & Contract Deploy",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                StatusPill(
-                                    text = "LOCKED",
-                                    containerColor = AmberContainer,
-                                    contentColor = AmberWarning
-                                )
-                            }
-                            Text(
-                                text = "Token deployment, minting, and treasury distribution are cryptographically locked to the pinned genesis ML-DSA-65 admin key. Pure P2P — no servers, no Google login, no Firebase.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Button(
-                                onClick = onOpenIdentityVault,
-                                colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("wallet_unlock_admin_button")
-                            ) {
-                                Text("Open Identity Vault to View Pinned P2P Key")
                             }
                         }
                     }
@@ -825,10 +740,10 @@ fun WalletScreen(
                 TokenomicsLaunchCard(
                     tokenStates = uiState.nativeTokenStates,
                     isTokenAdmin = uiState.isTokenAdmin,
+                    isAdminEmailConfigured = uiState.isAdminEmailConfigured,
                     isBusy = uiState.isBusy,
                     onLaunchAllTokens = onLaunchNativeTokens,
-                    onMintSafethCash = onMintSafethCash,
-                    onOpenIdentityVault = onOpenIdentityVault
+                    onMintSafethCash = onMintSafethCash
                 )
             }
 
@@ -903,12 +818,19 @@ fun WalletScreen(
                             color = EmeraldVerified,
                             modifier = Modifier.testTag("wallet_send_available_label")
                         )
-                        val oracleUnitUsd = uiState.priceOracle.usdPriceForSymbol(selectedSymbol)
-                        val sendAmountNumeric = amountText.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-                        val sendOracleSummary = if (selectedSymbol == DtraTokenRegistry.DTRA_TOKEN.symbol) {
-                            "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / DTRA (${uiState.priceOracle.demandRegime.label}) • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                        val oracleQuote = uiState.priceOracle.quoteForSymbol(selectedSymbol)
+                        val sendOracleSummary = if (oracleQuote != null) {
+                            val oracleUnitUsd = oracleQuote.usdPrice
+                            val sendAmountNumeric = amountText.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                            if (selectedSymbol == DtraTokenRegistry.DTRA_TOKEN.symbol) {
+                                "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / DTRA (${uiState.priceOracle.demandRegime.label}) • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                            } else {
+                                "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / $selectedSymbol • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                            }
                         } else {
-                            "Oracle Rate: ${DtraPriceOracle.formatTokenUsd(oracleUnitUsd)} / $selectedSymbol • Send Est: ${DtraPriceOracle.formatUsdTotal(sendAmountNumeric * oracleUnitUsd)}"
+                            val issuer = selectedLaunchedState?.spec?.issuerName ?: "DTRA User/Company"
+                            val supplyLabel = selectedLaunchedState?.supplyFormatted ?: "0"
+                            "Onboarded DTRA Token • Issuer: $issuer • Live Supply: $supplyLabel $selectedSymbol"
                         }
                         Text(
                             text = sendOracleSummary,

@@ -11,6 +11,7 @@ object DtraContractRegistry {
     val csvSwapContract = DtraCsvSwapContract()
     val walletVaultContract = DtraWalletVaultContract()
     val confidentialPrivacyContract = DtraConfidentialPrivacyContract()
+    val hashDeltaContract = DtraHashDeltaContract()
 
     val allContracts: List<DtraSmartContract> = listOf(
         productMarketContract,
@@ -21,7 +22,11 @@ object DtraContractRegistry {
     )
 
     fun findByAddress(address: String): DtraSmartContract? {
-        return allContracts.find { it.contractAddress.equals(address.trim(), ignoreCase = true) }
+        val clean = address.trim()
+        if (hashDeltaContract.contractAddress.equals(clean, ignoreCase = true)) {
+            return hashDeltaContract
+        }
+        return allContracts.find { it.contractAddress.equals(clean, ignoreCase = true) }
     }
 
     fun findByModule(module: DtraContractModule): DtraSmartContract {

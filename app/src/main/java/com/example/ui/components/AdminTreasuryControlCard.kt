@@ -72,6 +72,7 @@ fun AdminTreasuryControlCard(
     liveContractCount: Int,
     totalContractCount: Int,
     isBusy: Boolean,
+    isAdminEmailConfigured: Boolean = false,
     contractDeployMessage: String? = null,
     contractDeployIsError: Boolean = false,
     walletSendMessage: String? = null,
@@ -253,59 +254,81 @@ fun AdminTreasuryControlCard(
                 }
             }
 
-            Button(
-                onClick = onLaunchAllTokensAndContracts,
-                enabled = !isBusy && !allLive,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (allLive) EmeraldContainer else QuantumTeal,
-                    disabledContainerColor = EmeraldContainer,
-                    disabledContentColor = EmeraldVerified
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("admin_one_click_launch_all_button")
-            ) {
-                Icon(
-                    imageVector = if (allLive) Icons.Filled.CheckCircle else Icons.Filled.RocketLaunch,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    if (!allLive) {
-                        "One-Time Launch: Key + ${tokenStates.size} Tokens + $totalContractCount Contracts"
-                    } else {
-                        "Genesis Launch Complete (1x Used • Locked)"
+            if (!allLive && isAdminEmailConfigured) {
+                Button(
+                    onClick = onLaunchAllTokensAndContracts,
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_one_click_launch_all_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.RocketLaunch,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("One-Time Launch: Key + ${tokenStates.size} Tokens + $totalContractCount Contracts")
+                }
+            } else if (allLive) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldContainer,
+                    border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_genesis_complete_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = "Mainnet genesis complete",
+                            tint = EmeraldVerified,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Genesis Launch Complete (1x Used • Permanently Locked)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EmeraldVerified
+                        )
                     }
-                )
+                }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onLaunchAllTokens,
-                    enabled = !isBusy && unlaunchedCount > 0,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("admin_control_launch_all_button")
-                ) {
-                    Icon(
-                        imageVector = if (unlaunchedCount > 0) Icons.Filled.RocketLaunch else Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = when {
-                            unlaunchedCount == tokenStates.size -> "Deploy All ${tokenStates.size} Tokens"
-                            unlaunchedCount > 0 -> "Deploy $unlaunchedCount Token(s)"
-                            else -> "${tokenStates.size}/${tokenStates.size} Tokens Live"
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (unlaunchedCount > 0 && isAdminEmailConfigured) {
+                    OutlinedButton(
+                        onClick = onLaunchAllTokens,
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("admin_control_launch_all_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.RocketLaunch,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (unlaunchedCount == tokenStates.size) {
+                                "Deploy All ${tokenStates.size} Tokens"
+                            } else {
+                                "Deploy $unlaunchedCount Token(s)"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 OutlinedButton(
