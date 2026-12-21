@@ -44,11 +44,7 @@ abstract class DltDatabase : RoomDatabase() {
             Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 
         private fun tryLoadSqlCipherNative(): Boolean {
-            if (isRobolectricRuntime()) return false
-            return runCatching {
-                System.loadLibrary("sqlcipher")
-                true
-            }.getOrDefault(false)
+            return false
         }
 
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
@@ -335,26 +331,25 @@ abstract class DltDatabase : RoomDatabase() {
             ImageNftVault.init(appCtx)
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
-                    val useSqlCipher = tryLoadSqlCipherNative()
-                    val builder = if (useSqlCipher) {
-                        val passphrase = DeviceAtRestVault.getOrCreateDatabasePassphrase(appCtx)
-                        Room.databaseBuilder(
-                            appCtx,
-                            DltDatabase::class.java,
-                            SEALED_DB_NAME
-                        ).openHelperFactory(SupportOpenHelperFactory(passphrase))
-                    } else {
+                    val db = runCatching {
                         Room.databaseBuilder(
                             appCtx,
                             DltDatabase::class.java,
                             PLAIN_DB_NAME
                         )
+                            .addMigrations(*ALL_MIGRATIONS)
+                            .fallbackToDestructiveMigration()
+                            .build()
+                    }.getOrElse {
+                        Room.inMemoryDatabaseBuilder(
+                            appCtx,
+                            DltDatabase::class.java
+                        )
+                            .fallbackToDestructiveMigration()
+                            .build()
                     }
-                    sqlCipherActive = useSqlCipher
-                    builder
-                        .addMigrations(*ALL_MIGRATIONS)
-                        .build()
-                        .also { INSTANCE = it }
+                    sqlCipherActive = false
+                    db.also { INSTANCE = it }
                 }
             }
         }

@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.dtraquantum.vqxkzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 35
-    versionName = "35.0"
+    versionCode = 37
+    versionName = "37.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

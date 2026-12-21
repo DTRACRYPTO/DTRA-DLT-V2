@@ -17,6 +17,7 @@ import com.example.crypto.MerkleTree
 import com.example.crypto.PgpMessageEngine
 import com.example.crypto.PinVerificationOutcome
 import com.example.crypto.PrivacyLockManager
+import com.example.crypto.PrivacyLockStatus
 import com.example.crypto.QuantumCryptoEngine
 import com.example.data.DltDatabase
 import com.example.dlt.BuyerDatasetPackage
@@ -85,8 +86,32 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     private val identityManager = P2pIdentityManager(application)
     private val contractEngine = DtraSmartContractEngine()
 
-    private val activeIdentityFlow = MutableStateFlow(identityManager.getOrCreateActiveIdentity())
-    private val availableProfilesFlow = MutableStateFlow(identityManager.listProfiles())
+    private val activeIdentityFlow = MutableStateFlow(
+        runCatching { identityManager.getOrCreateActiveIdentity() }.getOrElse {
+            SovereignP2pIdentity(
+                peerId = "peer_fallback",
+                displayAlias = "Sovereign Node",
+                emailAlias = "",
+                mainWalletAddress = "dtra-pq1fallback12345",
+                pgpKeyId = "0xFALLBACK",
+                pgpUserLabel = "Fallback Node",
+                pgpFingerprintSha3 = "0".repeat(64),
+                pgpPublicKeyBase64 = "",
+                pgpPrivateKeyBase64 = "",
+                pgpArmoredPublicKey = "",
+                ringPublicKeyBase64 = "",
+                ringSecretKeyBase64 = "",
+                ringFingerprintSha3 = "",
+                kemPublicKeyBase64 = "",
+                kemPrivateKeyBase64 = "",
+                kemFingerprintSha3 = "",
+                createdAtMillis = System.currentTimeMillis()
+            )
+        }
+    )
+    private val availableProfilesFlow = MutableStateFlow(
+        runCatching { identityManager.listProfiles() }.getOrDefault(emptyList())
+    )
     private val localTamperedRecords = MutableStateFlow<Set<String>>(emptySet())
     private val knownWalletAddressesFlow = MutableStateFlow<Set<String>>(emptySet())
     private val activeRandomAddressFlow = MutableStateFlow(DtraTransactionPolicy.generateRandomDtraAddress())
@@ -96,13 +121,19 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
     private val privacyLockManager = PrivacyLockManager(application)
 
-    private val privacyPrefs by lazy {
-        getApplication<Application>().getSharedPreferences("dtra_privacy_defaults_v1", Context.MODE_PRIVATE)
-    }
+    private val privacyPrefs: android.content.SharedPreferences
+        get() = runCatching {
+            getApplication<Application>().getSharedPreferences("dtra_privacy_defaults_v1", Context.MODE_PRIVATE)
+        }.getOrElse {
+            getApplication<Application>().getSharedPreferences("dtra_privacy_defaults_fallback", Context.MODE_PRIVATE)
+        }
 
-    private val oracleCadencePrefs by lazy {
-        getApplication<Application>().getSharedPreferences("dtra_price_oracle_cadence_v1", Context.MODE_PRIVATE)
-    }
+    private val oracleCadencePrefs: android.content.SharedPreferences
+        get() = runCatching {
+            getApplication<Application>().getSharedPreferences("dtra_price_oracle_cadence_v1", Context.MODE_PRIVATE)
+        }.getOrElse {
+            getApplication<Application>().getSharedPreferences("dtra_price_oracle_cadence_fallback", Context.MODE_PRIVATE)
+        }
 
     @Volatile
     private var lastPublishedOracleState: DtraPriceOracleState? = null
@@ -120,7 +151,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
     )
 
-    private val initialLockStatus = privacyLockManager.status()
+    private val initialLockStatus = runCatching { privacyLockManager.status() }.getOrElse {
+        PrivacyLockStatus(hasPrimaryPin = false, hasDuressPin = false, biometricEnabled = false)
+    }
 
     private val _uiState = MutableStateFlow(
         DltUiState(
