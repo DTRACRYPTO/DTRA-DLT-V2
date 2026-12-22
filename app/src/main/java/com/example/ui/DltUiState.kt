@@ -296,28 +296,54 @@ data class DltUiState(
             return recordFees + localPrivateFeeTenThousandths
         }
 
-    val availableSafethTenThousandths: Long
+    val microNetTenThousandths: Long
+        get() = (totalDataCredits + totalSafethReceivedMicro + releasedEscrowEarnedMicro -
+            totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
+            myMicroFeeTenThousandths
+
+    val availableSafethTenThousandthsBig: BigInteger
         get() {
-            val microNetTenThousandths =
-                (totalDataCredits + totalSafethReceivedMicro + releasedEscrowEarnedMicro -
-                    totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
-                    myMicroFeeTenThousandths
             val cashState = launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
             val wholeUnitsBig = when {
                 isTokenAdmin && cashState?.isLaunched == true -> cashState.treasuryBalance
                 isTokenAdmin -> BigInteger.ZERO
                 else -> receivedSafethWhole
             }
-            val maxWholeUnits = BigInteger.valueOf(90_000_000_000L)
-            val wholeTenThousandths = wholeUnitsBig.min(maxWholeUnits).toLong() * 10_000L
-            return (microNetTenThousandths + wholeTenThousandths).coerceAtLeast(0L)
+            val scale = BigInteger.valueOf(10_000L)
+            return wholeUnitsBig.multiply(scale)
+                .add(BigInteger.valueOf(microNetTenThousandths))
+                .max(BigInteger.ZERO)
         }
 
+    val availableSafethTenThousandths: Long
+        get() = availableSafethTenThousandthsBig.min(BigInteger.valueOf(Long.MAX_VALUE)).toLong()
+
     val availableSafethMicro: Long
-        get() = (availableSafethTenThousandths / 10L).coerceAtLeast(0L)
+        get() = availableSafethTenThousandthsBig.divide(BigInteger.TEN)
+            .min(BigInteger.valueOf(Long.MAX_VALUE))
+            .toLong()
 
     val availableSafethExactFormatted: String
-        get() = DtraTransactionPolicy.formatTenThousandths(availableSafethTenThousandths)
+        get() = DtraTransactionPolicy.formatBigTenThousandths(availableSafethTenThousandthsBig)
+
+    val availableSafethCompactFormatted: String
+        get() {
+            val totalUnits = availableSafethTenThousandthsBig
+            if (totalUnits <= BigInteger.ZERO) return "0.00"
+            val scale = BigInteger.valueOf(10_000L)
+            val whole = totalUnits.divide(scale)
+            val frac = totalUnits.remainder(scale).toInt()
+            val wholeStr = DtraTokenRegistry.formatWholeUnits(whole)
+            if (frac == 0) {
+                return if (isTokenAdmin) wholeStr else "$wholeStr.00"
+            }
+            val raw4 = String.format(Locale.US, "%04d", frac)
+            var trimEnd = 4
+            while (trimEnd > 2 && raw4[trimEnd - 1] == '0') {
+                trimEnd--
+            }
+            return "$wholeStr.${raw4.substring(0, trimEnd)}"
+        }
 
     val walletAddress: String
         get() {
@@ -406,6 +432,9 @@ data class DltUiState(
         val state = launchedTokenState(clean)
         if (state?.spec?.isCustomOnboarded == true) {
             return receivedTokenBalances[clean] ?: BigInteger.ZERO
+        }
+        if (clean == DtraTokenRegistry.SAFETH_CASH.symbol) {
+            return availableSafethTenThousandthsBig.divide(BigInteger.valueOf(10_000L))
         }
         return if (isTokenAdmin) {
             state?.takeIf { it.isLaunched }?.treasuryBalance

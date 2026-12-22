@@ -279,7 +279,7 @@ fun MarketEscrowScreen(
                         ) {
                             Text("Available SAFETH Cash", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = "${formatSafeth(uiState.availableSafethMicro)} (${uiState.priceOracle.formatSafethMicroAsUsd(uiState.availableSafethMicro)})",
+                                text = "${uiState.availableSafethCompactFormatted} SAFETH (${uiState.priceOracle.formatSafethMicroAsUsd(uiState.availableSafethMicro)})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EmeraldVerified
                             )

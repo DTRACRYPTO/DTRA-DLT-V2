@@ -301,11 +301,7 @@ fun WalletScreen(
                         val dtraUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.DTRA_TOKEN.symbol)
                         val cashUserBal = uiState.displayWholeBalanceForSymbol(DtraTokenRegistry.SAFETH_CASH.symbol)
                         val oracle = uiState.priceOracle
-                        val peerSafethText = when {
-                            uiState.availableSafethTenThousandths >= 10_000L && (uiState.availableSafethTenThousandths % 10_000L) == 0L ->
-                                "SAFETH: ${DtraTokenRegistry.formatWholeUnits(java.math.BigInteger.valueOf(uiState.availableSafethTenThousandths / 10_000L))} BAL"
-                            else -> "SAFETH: ${uiState.availableSafethExactFormatted}"
-                        }
+                        val peerSafethText = "SAFETH: ${uiState.availableSafethCompactFormatted} BAL"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -315,7 +311,7 @@ fun WalletScreen(
                             StatusPill(
                                 text = when {
                                     uiState.isTokenAdmin && cashState?.isLaunched == true ->
-                                        "SAFETH: ${DtraTokenRegistry.formatWholeUnits(cashUserBal)} AVAIL (${DtraPriceOracle.formatTokenUsd(oracle.safethCashUsd)})"
+                                        "SAFETH: ${uiState.availableSafethCompactFormatted} AVAIL (${DtraPriceOracle.formatTokenUsd(oracle.safethCashUsd)})"
                                     else -> "$peerSafethText (${DtraPriceOracle.formatTokenUsd(oracle.safethCashUsd)})"
                                 },
                                 containerColor = EmeraldContainer,
@@ -385,6 +381,7 @@ fun WalletScreen(
                         walletSendIsError = uiState.walletSendIsError,
                         peerWallets = uiState.otherPeerWallets,
                         nodeNumberProvider = { uid -> uiState.nodeNumberFor(uid) },
+                        safethAvailableFormatted = uiState.availableSafethCompactFormatted,
                         onLaunchAllTokensAndContracts = onLaunchTokensAndContracts,
                         onLaunchAllTokens = onLaunchNativeTokens,
                         onDeployAllContracts = onDeployAllContracts,
@@ -809,9 +806,11 @@ fun WalletScreen(
                         }
 
                         val activeAvailLabel = when {
+                            usingAdminTreasury && selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol ->
+                                "Available: ${uiState.availableSafethCompactFormatted} SAFETH (Control Wallet)"
                             usingAdminTreasury -> "Available: ${selectedLaunchedState?.treasuryBalanceFormatted} $selectedSymbol (Control Wallet)"
                             selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol && peerWholeBal > java.math.BigInteger.ZERO ->
-                                "Available: ${DtraTokenRegistry.formatWholeUnits(peerWholeBal)} SAFETH (Wallet) • ${uiState.availableSafethExactFormatted} micro"
+                                "Available: ${uiState.availableSafethCompactFormatted} SAFETH (Wallet)"
                             selectedSymbol == DtraTokenRegistry.SAFETH_CASH.symbol -> "Available: ${uiState.availableSafethExactFormatted} (micro-faucet)"
                             else -> "Available: ${DtraTokenRegistry.formatWholeUnits(uiState.displayWholeBalanceForSymbol(selectedSymbol))} $selectedSymbol"
                         }

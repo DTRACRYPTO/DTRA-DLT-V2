@@ -65,6 +65,16 @@ data class SovereignP2pIdentity(
         fingerprintSha3 = ringFingerprintSha3
     )
 
+    fun toEphemeralSpendRingKeyPair(
+        txNonce: String = "${System.nanoTime()}_${java.util.UUID.randomUUID()}"
+    ): DagRingSignatureEngine.DagRingKeyPair {
+        val seed = "DTRA-ONE-TIME-COIN|$peerId|$ringSecretKeyBase64|$txNonce".toByteArray(Charsets.UTF_8)
+        return DagRingSignatureEngine.generateRingKeyPair(
+            seedBytes = seed,
+            label = "coin_${txNonce.take(16)}"
+        )
+    }
+
     fun toKemKeyPairData(): KemKeyPairData = KemKeyPairData(
         publicKeyBase64 = kemPublicKeyBase64,
         privateKeyBase64 = kemPrivateKeyBase64,

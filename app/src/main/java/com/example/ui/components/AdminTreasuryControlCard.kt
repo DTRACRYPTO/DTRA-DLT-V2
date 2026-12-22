@@ -79,6 +79,7 @@ fun AdminTreasuryControlCard(
     walletSendIsError: Boolean = false,
     peerWallets: List<PeerWalletSummary> = emptyList(),
     nodeNumberProvider: (String) -> Int = { 2 },
+    safethAvailableFormatted: String? = null,
     onLaunchAllTokensAndContracts: () -> Unit,
     onLaunchAllTokens: () -> Unit,
     onDeployAllContracts: () -> Unit,
@@ -180,8 +181,13 @@ fun AdminTreasuryControlCard(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
+                                val availFormatted = if (state.spec.symbol == DtraTokenRegistry.SAFETH_CASH.symbol && !safethAvailableFormatted.isNullOrBlank()) {
+                                    safethAvailableFormatted
+                                } else {
+                                    state.treasuryBalanceFormatted
+                                }
                                 StatusPill(
-                                    text = if (state.isLaunched) "${state.treasuryBalanceFormatted} AVAIL" else "NOT LAUNCHED",
+                                    text = if (state.isLaunched) "$availFormatted AVAIL" else "NOT LAUNCHED",
                                     containerColor = if (state.isLaunched) EmeraldContainer else AmberContainer,
                                     contentColor = if (state.isLaunched) EmeraldVerified else AmberWarning
                                 )
@@ -414,10 +420,15 @@ fun AdminTreasuryControlCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tokenStates.forEach { state ->
+                    val chipAvail = if (state.spec.symbol == DtraTokenRegistry.SAFETH_CASH.symbol && !safethAvailableFormatted.isNullOrBlank()) {
+                        safethAvailableFormatted
+                    } else {
+                        state.treasuryBalanceFormatted
+                    }
                     FilterChip(
                         selected = selectedSymbol == state.spec.symbol,
                         onClick = { selectedSymbol = state.spec.symbol },
-                        label = { Text("${state.spec.symbol} (${if (state.isLaunched) state.treasuryBalanceFormatted else "—"})") },
+                        label = { Text("${state.spec.symbol} (${if (state.isLaunched) chipAvail else "—"})") },
                         modifier = Modifier.testTag("admin_send_chip_${state.spec.symbol.lowercase(Locale.US)}")
                     )
                 }

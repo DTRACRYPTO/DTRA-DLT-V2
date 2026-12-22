@@ -175,3 +175,19 @@ data class P2pPeerEntity(
     val isOnline: Boolean = true,
     val lastSeenMillis: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "wallet_balances")
+data class WalletBalanceEntity(
+    @PrimaryKey val balanceKey: String,
+    val ownerUid: String,
+    val walletAddress: String,
+    val displayName: String,
+    val symbol: String,
+    val wholeUnits: String,
+    val tenThousandthsUnits: String,
+    val formattedCompact: String,
+    val isAdminWallet: Boolean,
+    val lastLedgerRound: Long,
+    val stateRootSha3: String,
+    val updatedAtMillis: Long
+)

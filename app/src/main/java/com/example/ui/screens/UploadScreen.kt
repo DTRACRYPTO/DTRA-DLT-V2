@@ -65,8 +65,6 @@ import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.LedgerRecord
 import com.example.dlt.ValidatorNode
 import com.example.ui.DltUiState
-import java.text.NumberFormat
-import java.util.Locale
 import com.example.ui.components.MetricStatCard
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.QuantumStatusBadge
@@ -132,15 +130,9 @@ fun UploadScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val cashState = uiState.launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
-                    val safethCashDisplay = if (uiState.isTokenAdmin && cashState?.isLaunched == true) {
-                        cashState.treasuryBalanceFormatted
-                    } else {
-                        formatUploadSafethBalance(uiState.availableSafethMicro)
-                    }
                     MetricStatCard(
                         title = "SAFETH Cash",
-                        value = safethCashDisplay,
+                        value = uiState.availableSafethCompactFormatted,
                         subtitle = "0.0.1464649 • © Safeth Ministries",
                         icon = Icons.Filled.Stars,
                         accentColor = QuantumTeal,
@@ -593,13 +585,4 @@ private fun PendingRecordRow(record: LedgerRecord) {
             }
         }
     }
-}
-
-private fun formatUploadSafethBalance(microSafeth: Long): String {
-    if (microSafeth <= 0L) return "0.00"
-    val formatter = NumberFormat.getNumberInstance(Locale.US).apply {
-        minimumFractionDigits = 2
-        maximumFractionDigits = 2
-    }
-    return formatter.format(microSafeth / 1000.0)
 }

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.crypto.DagRingSignatureEngine
+import com.example.crypto.DeviceAtRestVault
 import com.example.crypto.ImageNftVault
 import com.example.crypto.PgpEscrowEngine
 import com.example.crypto.PgpStyleKeyPair
@@ -210,7 +211,9 @@ class DltRepository(
         val file = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json")
         if (!file.exists() || file.length() == 0L) return false
         return runCatching {
-            val jsonStr = file.readText(Charsets.UTF_8)
+            val rawBytes = file.readBytes()
+            val plainBytes = DeviceAtRestVault.decryptBytes(appContext, rawBytes)
+            val jsonStr = plainBytes.toString(Charsets.UTF_8)
             val dtos = json.decodeFromString<List<P2pBlockDto>>(jsonStr)
             if (dtos.isEmpty()) return false
             val domainBlocks = dtos.map { it.toDomain() }
@@ -227,17 +230,28 @@ class DltRepository(
         if (blocks.isEmpty()) return
         runCatching {
             val dtos = blocks.map { P2pBlockDto.fromDomain(it) }
-            val jsonStr = json.encodeToString(dtos)
+            val jsonBytes = json.encodeToString(dtos).toByteArray(Charsets.UTF_8)
+            val sealedBytes = DeviceAtRestVault.encryptBytes(appContext, jsonBytes)
             val file = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json")
             val tmp = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json.tmp")
-            tmp.writeText(jsonStr, Charsets.UTF_8)
+            tmp.writeBytes(sealedBytes)
             if (!tmp.renameTo(file)) {
-                file.writeText(jsonStr, Charsets.UTF_8)
+                file.writeBytes(sealedBytes)
                 tmp.delete()
             }
         }.onFailure {
             android.util.Log.e("DltRepository", "Failed to save ledger snapshot to disk: ${it.message}", it)
         }
+    }
+
+    suspend fun syncWalletBalances(balances: List<WalletBalanceEntity>) = withContext(Dispatchers.IO) {
+        if (balances.isNotEmpty()) {
+            dao.upsertWalletBalances(balances)
+        }
+    }
+
+    suspend fun getSavedWalletBalances(): List<WalletBalanceEntity> = withContext(Dispatchers.IO) {
+        dao.getWalletBalancesOnce()
     }
 
     suspend fun upsertPeerWallet(peer: PeerWalletSummary) = withContext(Dispatchers.IO) {
@@ -933,46 +947,48 @@ class DltRepository(
         peerRingKeys: List<DagRingSignatureEngine.DagRingMember> = emptyList(),
         recipientKemPublicKeyBase64: String? = null
     ): Result<Pair<LedgerRecord, LedgerBlock?>> = withContext(Dispatchers.Default) {
-        val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
-        val signer = nodes.find { it.id == signerNodeId }
-            ?: return@withContext Result.failure(IllegalArgumentException("Signer node not found"))
+        runCatching {
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val signer = nodes.find { it.id == signerNodeId }
+                ?: throw IllegalArgumentException("Signer node not found")
 
-        var record = DltConsensusEngine.createSafethTransferRecord(
-            recipientAddress = recipientAddress.trim(),
-            microSafethAmount = microSafethAmount,
-            memo = memo.trim(),
-            signerNode = signer,
-            txAddress = txAddress
-        )
-        if (isPrivate && ringKeyPair != null) {
-            val blocks = loadCurrentBlocksAsc()
-            val lastBlock = blocks.lastOrNull()
-            val member = DagRingSignatureEngine.DagRingMember(
-                memberId = activeOwnerUid.ifBlank { signer.id },
-                publicKeyBase64 = ringKeyPair.publicKeyBase64,
-                sourceRound = lastBlock?.consensusRound ?: 1L,
-                dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
-                isLivePeerKey = true
-            )
-            record = DltConsensusEngine.attachDagRingProof(
-                record = record,
-                signerKeyPair = ringKeyPair,
-                signerMember = member,
-                blocks = blocks,
-                validators = nodes,
-                peerRingKeys = peerRingKeys,
-                dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
-                dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
-                consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
-                amountDisplay = formatSafeth(microSafethAmount),
-                symbol = "SAFETH",
+            var record = DltConsensusEngine.createSafethTransferRecord(
+                recipientAddress = recipientAddress.trim(),
+                microSafethAmount = microSafethAmount,
                 memo = memo.trim(),
-                recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
-                recipientHint = recipientAddress.trim()
+                signerNode = signer,
+                txAddress = txAddress
             )
+            if (isPrivate && ringKeyPair != null) {
+                val blocks = loadCurrentBlocksAsc()
+                val lastBlock = blocks.lastOrNull()
+                val member = DagRingSignatureEngine.DagRingMember(
+                    memberId = activeOwnerUid.ifBlank { signer.id },
+                    publicKeyBase64 = ringKeyPair.publicKeyBase64,
+                    sourceRound = lastBlock?.consensusRound ?: 1L,
+                    dagVertexHash = (lastBlock?.blockHash ?: "0".repeat(24)).take(24),
+                    isLivePeerKey = true
+                )
+                record = DltConsensusEngine.attachDagRingProof(
+                    record = record,
+                    signerKeyPair = ringKeyPair,
+                    signerMember = member,
+                    blocks = blocks,
+                    validators = nodes,
+                    peerRingKeys = peerRingKeys,
+                    dagSelfParentHash = lastBlock?.blockHash ?: "0".repeat(64),
+                    dagOtherParentHash = lastBlock?.otherParentHash ?: "0".repeat(64),
+                    consensusRound = (lastBlock?.consensusRound ?: 0L) + 1L,
+                    amountDisplay = formatSafeth(microSafethAmount),
+                    symbol = "SAFETH",
+                    memo = memo.trim(),
+                    recipientKemPublicKeyBase64 = recipientKemPublicKeyBase64,
+                    recipientHint = recipientAddress.trim()
+                )
+            }
+            val sealedBlock = settleInstantRecord(record, signer, nodes)
+            record to sealedBlock
         }
-        val sealedBlock = settleInstantRecord(record, signer, nodes)
-        Result.success(record to sealedBlock)
     }
 
     suspend fun launchSmartContractsSuite(signerNodeId: String): Result<LedgerBlock> = withContext(Dispatchers.Default) {
@@ -1824,7 +1840,9 @@ class DltRepository(
             val ki = rec.keyImage
             if (ki.isNullOrBlank()) true else existingKeyImages.add(ki)
         }
-        if (dedupedBatch.isEmpty()) return@withLock null
+        if (dedupedBatch.isEmpty()) {
+            throw IllegalStateException("Duplicate DAG ring key image rejected (double-spend guard).")
+        }
 
         val lastBlock = dao.getBlocksAscOnce().maxByOrNull { it.index } ?: return@withLock null
         val proposer = if (signer.isOnline && signer.sigPrivateKeyBase64.isNotBlank()) signer else localOnline.first()

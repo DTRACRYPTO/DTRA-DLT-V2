@@ -154,6 +154,26 @@ class GenesisPersistenceRestartTest {
             vm1.uiState.value.walletSendIsError
         )
         assertEquals(BigInteger("3144999000"), vm1.uiState.value.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals("3,144,999,000", vm1.uiState.value.availableSafethCompactFormatted)
+
+        // Also verify fractional SAFETH_TRANSFER as admin updates unified balance (Upload + Wallet + Escrow)
+        vm1.submitSafethTransfer(
+            recipientAddress = recipientId.mainWalletAddress,
+            amountSafethText = "0.050",
+            memo = "Admin fractional send test",
+            isPrivate = true,
+            selectedTokenName = "SAFETH Cash"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted != "3,144,999,000" || s.walletSendIsError)
+        }
+        assertFalse(
+            "Admin fractional send failed: ${vm1.uiState.value.walletSendMessage}",
+            vm1.uiState.value.walletSendIsError
+        )
+        assertEquals("3,144,998,999.9495", vm1.uiState.value.availableSafethCompactFormatted)
+        assertEquals(BigInteger("3144998999"), vm1.uiState.value.displayWholeBalanceForSymbol("SAFETH"))
 
         val db1 = DltDatabase.getInstance(app)
         val blocksBefore = db1.dltDao().getBlocksAscOnce()
@@ -174,6 +194,19 @@ class GenesisPersistenceRestartTest {
         val blocksAfter = db2.dltDao().getBlocksAscOnce()
         val afterReopen = vm2.uiState.value
 
+        val snapshotFile = java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json")
+        assertTrue("Encrypted ledger snapshot must exist on disk", snapshotFile.exists())
+        assertTrue(
+            "Disk ledger snapshot must be AES-256-GCM encrypted (DTRA-ENC1)",
+            com.example.crypto.DeviceAtRestVault.isEncryptedBlob(snapshotFile.readBytes())
+        )
+
+        val adminDbBalances = db2.dltDao().getWalletBalancesForOwner(adminId.peerId)
+        assertEquals(
+            "3,144,998,999.9495",
+            adminDbBalances.firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+
         assertFalse("Room must NOT fall back to in-memory DB", DltDatabase.isInMemoryFallbackActive())
         assertEquals("Peer ID must persist across restart", initialPeerId, afterReopen.currentUid)
         assertEquals("Wallet address must persist across restart", initialIdentityAddr, afterReopen.walletAddress)
@@ -184,7 +217,8 @@ class GenesisPersistenceRestartTest {
         assertTrue("All 5 contracts must stay live after restart", afterReopen.areAllContractsLiveOnDag)
         assertEquals(BigInteger("21000000"), afterReopen.displayWholeBalanceForSymbol("SFT"))
         assertEquals(BigInteger("10000000"), afterReopen.displayWholeBalanceForSymbol("DTRA"))
-        assertEquals(BigInteger("3144999000"), afterReopen.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals(BigInteger("3144998999"), afterReopen.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals("3,144,998,999.9495", afterReopen.availableSafethCompactFormatted)
 
         // --- SWITCH TO BRAND-NEW WALLET B (FIRST OPEN) ---
         vm2.switchLocalIdentity(recipientId.peerId)
@@ -194,12 +228,23 @@ class GenesisPersistenceRestartTest {
         }
         val walletBState = vm2.uiState.value
         assertEquals("New wallet must receive 1,000 SAFETH", BigInteger("1000"), walletBState.displayWholeBalanceForSymbol("SAFETH"))
+        assertEquals("1,000.05", walletBState.availableSafethCompactFormatted)
+        val alert = walletBState.activeDepositAlert
         assertTrue(
-            "Brand-new wallet MUST trigger deposit alert on first arrival instead of swallowing it (got ${walletBState.activeDepositAlert})",
-            walletBState.activeDepositAlert != null &&
-                walletBState.activeDepositAlert!!.symbol == "SAFETH" &&
-                walletBState.activeDepositAlert!!.amountFormatted == "1,000"
+            "Brand-new wallet MUST trigger deposit alert on first arrival instead of swallowing it (got $alert)",
+            alert != null &&
+                alert.symbol == "SAFETH" &&
+                (alert.amountFormatted == "1,000" || alert.amountFormatted == "0.050")
         )
+        var walletBDbSafeth: String? = null
+        withTimeout(10_000L) {
+            while (walletBDbSafeth != "1,000.05") {
+                walletBDbSafeth = db2.dltDao().getWalletBalancesForOwner(recipientId.peerId)
+                    .firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+                if (walletBDbSafeth != "1,000.05") delay(50L)
+            }
+        }
+        assertEquals("1,000.05", walletBDbSafeth)
 
         invokeOnCleared(vm2)
         resetDbSingleton()

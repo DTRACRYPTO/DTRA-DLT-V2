@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import androidx.room.Database
@@ -7,9 +8,12 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.example.crypto.DeviceAtRestVault
 import com.example.crypto.ImageNftVault
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
 
 @Database(
     entities = [
@@ -20,9 +24,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EscrowEntity::class,
         NftEntity::class,
         TokenPurchaseEntity::class,
-        P2pPeerEntity::class
+        P2pPeerEntity::class,
+        WalletBalanceEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class DltDatabase : RoomDatabase() {
@@ -44,7 +49,11 @@ abstract class DltDatabase : RoomDatabase() {
             Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 
         private fun tryLoadSqlCipherNative(): Boolean {
-            return false
+            if (isRobolectricRuntime()) return false
+            return runCatching {
+                System.loadLibrary("sqlcipher")
+                true
+            }.getOrDefault(false)
         }
 
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
@@ -70,8 +79,8 @@ abstract class DltDatabase : RoomDatabase() {
         }
 
         /**
-         * Ensures every v6 table and column exists non-destructively without dropping user data,
-         * blocks, records, escrows, NFTs, token purchases, or paired P2P peers.
+         * Ensures every v7 table and column exists non-destructively without dropping user data,
+         * blocks, records, escrows, NFTs, token purchases, paired P2P peers, or wallet balances.
          */
         internal fun ensureAllV6SchemaObjects(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -299,6 +308,25 @@ abstract class DltDatabase : RoomDatabase() {
             addColumnIfMissing(db, "p2p_peers", "port", "INTEGER NOT NULL DEFAULT 0")
             addColumnIfMissing(db, "p2p_peers", "isOnline", "INTEGER NOT NULL DEFAULT 1")
             addColumnIfMissing(db, "p2p_peers", "lastSeenMillis", "INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `wallet_balances` (
+                    `balanceKey` TEXT NOT NULL PRIMARY KEY,
+                    `ownerUid` TEXT NOT NULL,
+                    `walletAddress` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `symbol` TEXT NOT NULL,
+                    `wholeUnits` TEXT NOT NULL,
+                    `tenThousandthsUnits` TEXT NOT NULL,
+                    `formattedCompact` TEXT NOT NULL,
+                    `isAdminWallet` INTEGER NOT NULL,
+                    `lastLedgerRound` INTEGER NOT NULL,
+                    `stateRootSha3` TEXT NOT NULL,
+                    `updatedAtMillis` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
         }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -316,13 +344,17 @@ abstract class DltDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) = ensureAllV6SchemaObjects(db)
         }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) = ensureAllV6SchemaObjects(db)
+        }
 
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
-            MIGRATION_5_6
+            MIGRATION_5_6,
+            MIGRATION_6_7
         )
 
         @Volatile
@@ -330,36 +362,156 @@ abstract class DltDatabase : RoomDatabase() {
 
         fun isInMemoryFallbackActive(): Boolean = inMemoryFallbackActive
 
+        private fun copyAllTablesFromPlaintext(
+            appCtx: Context,
+            plainDbFile: File,
+            destDb: SupportSQLiteDatabase
+        ) {
+            if (!plainDbFile.exists() || plainDbFile.length() == 0L) return
+            val srcHelper = FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(appCtx)
+                    .name(plainDbFile.absolutePath)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                        override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    })
+                    .build()
+            )
+            try {
+                val srcDb = srcHelper.readableDatabase
+                ensureAllV6SchemaObjects(destDb)
+                val tables = listOf(
+                    "validators",
+                    "blocks",
+                    "records",
+                    "marketplace_items",
+                    "escrow_transactions",
+                    "dtra_nfts",
+                    "token_purchases",
+                    "p2p_peers",
+                    "wallet_balances"
+                )
+                destDb.beginTransaction()
+                try {
+                    for (table in tables) {
+                        val hasSrcTable = srcDb.query(
+                            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                            arrayOf(table)
+                        ).use { it.moveToFirst() }
+                        if (!hasSrcTable) continue
+
+                        val destCols = buildSet {
+                            destDb.query("PRAGMA table_info(`$table`)").use { c ->
+                                val idx = c.getColumnIndex("name")
+                                while (idx >= 0 && c.moveToNext()) add(c.getString(idx))
+                            }
+                        }
+                        srcDb.query("SELECT * FROM `$table`").use { cursor ->
+                            val colNames = cursor.columnNames
+                            while (cursor.moveToNext()) {
+                                val values = ContentValues()
+                                for (i in colNames.indices) {
+                                    val name = colNames[i]
+                                    if (name !in destCols) continue
+                                    when (cursor.getType(i)) {
+                                        android.database.Cursor.FIELD_TYPE_NULL -> values.putNull(name)
+                                        android.database.Cursor.FIELD_TYPE_INTEGER -> values.put(name, cursor.getLong(i))
+                                        android.database.Cursor.FIELD_TYPE_FLOAT -> values.put(name, cursor.getDouble(i))
+                                        android.database.Cursor.FIELD_TYPE_BLOB -> values.put(name, cursor.getBlob(i))
+                                        else -> values.put(name, cursor.getString(i))
+                                    }
+                                }
+                                if (values.size() > 0) {
+                                    destDb.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, values)
+                                }
+                            }
+                        }
+                    }
+                    destDb.setTransactionSuccessful()
+                } finally {
+                    destDb.endTransaction()
+                }
+            } finally {
+                runCatching { srcHelper.close() }
+            }
+        }
+
         fun getInstance(context: Context): DltDatabase {
             val appCtx = context.applicationContext
             DeviceAtRestVault.init(appCtx)
             ImageNftVault.init(appCtx)
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
-                    val db = runCatching {
-                        Room.databaseBuilder(
-                            appCtx,
-                            DltDatabase::class.java,
-                            PLAIN_DB_NAME
-                        )
-                            .addMigrations(*ALL_MIGRATIONS)
-                            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                            .build().also { inMemoryFallbackActive = false }
-                    }.getOrElse { err ->
-                        android.util.Log.e(
-                            "DltDatabase",
-                            "Persistent Room DB failed to open — falling back to in-memory DB: ${err.message}",
-                            err
-                        )
-                        inMemoryFallbackActive = true
-                        Room.inMemoryDatabaseBuilder(
-                            appCtx,
-                            DltDatabase::class.java
-                        )
-                            .fallbackToDestructiveMigration()
-                            .build()
+                    val sqlCipherReady = tryLoadSqlCipherNative()
+                    val plainFile = appCtx.getDatabasePath(PLAIN_DB_NAME)
+                    val sealedFile = appCtx.getDatabasePath(SEALED_DB_NAME)
+                    val needsPlainToSealedCopy = sqlCipherReady && plainFile.exists() && !sealedFile.exists()
+
+                    val db = if (sqlCipherReady) {
+                        runCatching {
+                            val passphrase = DeviceAtRestVault.getOrCreateDatabasePassphrase(appCtx)
+                            val cipherFactory = SupportOpenHelperFactory(passphrase)
+                            Room.databaseBuilder(
+                                appCtx,
+                                DltDatabase::class.java,
+                                SEALED_DB_NAME
+                            )
+                                .openHelperFactory(cipherFactory)
+                                .addMigrations(*ALL_MIGRATIONS)
+                                .addCallback(object : Callback() {
+                                    override fun onOpen(db: SupportSQLiteDatabase) {
+                                        super.onOpen(db)
+                                        ensureAllV6SchemaObjects(db)
+                                        if (needsPlainToSealedCopy && plainFile.exists()) {
+                                            val alreadyHasBlocks = db.query("SELECT COUNT(*) FROM `blocks`").use {
+                                                it.moveToFirst() && it.getLong(0) > 0L
+                                            }
+                                            if (!alreadyHasBlocks) {
+                                                runCatching {
+                                                    copyAllTablesFromPlaintext(appCtx, plainFile, db)
+                                                    val bak = File(plainFile.parentFile, "$PLAIN_DB_NAME.migrated.bak")
+                                                    plainFile.renameTo(bak)
+                                                }.onFailure { err ->
+                                                    android.util.Log.w("DltDatabase", "Plaintext->SQLCipher copy skipped: ${err.message}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                })
+                                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                                .build().also {
+                                    sqlCipherActive = true
+                                    inMemoryFallbackActive = false
+                                }
+                        }.getOrNull()
+                    } else {
+                        null
+                    } ?: run {
+                        sqlCipherActive = false
+                        runCatching {
+                            Room.databaseBuilder(
+                                appCtx,
+                                DltDatabase::class.java,
+                                PLAIN_DB_NAME
+                            )
+                                .addMigrations(*ALL_MIGRATIONS)
+                                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                                .build().also { inMemoryFallbackActive = false }
+                        }.getOrElse { err ->
+                            android.util.Log.e(
+                                "DltDatabase",
+                                "Persistent Room DB failed to open — falling back to in-memory DB: ${err.message}",
+                                err
+                            )
+                            inMemoryFallbackActive = true
+                            Room.inMemoryDatabaseBuilder(
+                                appCtx,
+                                DltDatabase::class.java
+                            )
+                                .fallbackToDestructiveMigration()
+                                .build()
+                        }
                     }
-                    sqlCipherActive = false
                     db.also { INSTANCE = it }
                 }
             }

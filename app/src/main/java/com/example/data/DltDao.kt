@@ -164,4 +164,16 @@ interface DltDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTokenPurchase(purchase: TokenPurchaseEntity)
+
+    @Query("SELECT * FROM wallet_balances ORDER BY updatedAtMillis DESC")
+    fun observeWalletBalances(): Flow<List<WalletBalanceEntity>>
+
+    @Query("SELECT * FROM wallet_balances ORDER BY updatedAtMillis DESC")
+    suspend fun getWalletBalancesOnce(): List<WalletBalanceEntity>
+
+    @Query("SELECT * FROM wallet_balances WHERE ownerUid = :ownerUid ORDER BY symbol ASC")
+    suspend fun getWalletBalancesForOwner(ownerUid: String): List<WalletBalanceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWalletBalances(balances: List<WalletBalanceEntity>)
 }

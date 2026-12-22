@@ -94,6 +94,8 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = com.example.data.DltRepository(localDao, application)
     private val identityManager = P2pIdentityManager(application)
     private val contractEngine = DtraSmartContractEngine()
+    @Volatile
+    private var lastPersistedBalanceSignature: String = ""
 
     private val activeIdentityFlow = MutableStateFlow(
         runCatching { identityManager.getOrCreateActiveIdentity() }.getOrElse {
@@ -483,14 +485,71 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     lastPublishedOracleState ?: candidateOracle
                 }
+                val safethComputedState = DltUiState(
+                    currentUid = identity.peerId,
+                    validators = validators,
+                    blocks = blocks,
+                    escrows = escrows,
+                    nativeTokenStates = tokenStates,
+                    customTokenStates = customTokenStates,
+                    receivedTokenBalances = receivedBalances,
+                    cloudWalletAddress = identity.mainWalletAddress,
+                    activeRandomDtraAddress = activeRandomAddressFlow.value,
+                    knownWalletAddresses = latestKnown,
+                    isPinnedTreasuryAdmin = isAdmin,
+                    adminPubKeyBase64 = identity.pgpPublicKeyBase64
+                )
                 val apiWalletBalances = allTokenStates.associate { st ->
                     val sym = st.spec.symbol.uppercase(Locale.US)
-                    val bal = when {
-                        st.spec.isCustomOnboarded -> receivedBalances[sym] ?: BigInteger.ZERO
-                        isAdmin && st.isLaunched -> st.treasuryBalance
-                        else -> receivedBalances[sym] ?: BigInteger.ZERO
+                    val bal = if (sym == DtraTokenRegistry.SAFETH_CASH.symbol) {
+                        safethComputedState.availableSafethTenThousandthsBig.divide(BigInteger.valueOf(10_000L))
+                    } else if (st.spec.isCustomOnboarded) {
+                        receivedBalances[sym] ?: BigInteger.ZERO
+                    } else if (isAdmin && st.isLaunched) {
+                        st.treasuryBalance
+                    } else {
+                        receivedBalances[sym] ?: BigInteger.ZERO
                     }
                     sym to bal
+                }
+                val tipRound = blocks.maxOfOrNull { it.consensusRound } ?: 0L
+                val tipHash = blocks.maxByOrNull { it.index }?.blockHash.orEmpty()
+                val safethTenThousandthsStr = safethComputedState.availableSafethTenThousandthsBig.toString()
+                val balanceSignature = "${identity.peerId}|$tipRound|$tipHash|$safethTenThousandthsStr|" +
+                    apiWalletBalances.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+                if (balanceSignature != lastPersistedBalanceSignature) {
+                    lastPersistedBalanceSignature = balanceSignature
+                    val nowMs = System.currentTimeMillis()
+                    val balanceRows = allTokenStates.map { st ->
+                        val sym = st.spec.symbol.uppercase(Locale.US)
+                        val wholeUnits = apiWalletBalances[sym] ?: BigInteger.ZERO
+                        val tenThousandths = if (sym == DtraTokenRegistry.SAFETH_CASH.symbol) {
+                            safethTenThousandthsStr
+                        } else {
+                            wholeUnits.multiply(BigInteger.valueOf(10_000L)).toString()
+                        }
+                        val formattedCompact = if (sym == DtraTokenRegistry.SAFETH_CASH.symbol) {
+                            safethComputedState.availableSafethCompactFormatted
+                        } else {
+                            DtraTokenRegistry.formatWholeUnits(wholeUnits)
+                        }
+                        com.example.data.WalletBalanceEntity(
+                            balanceKey = "${identity.peerId}|$sym",
+                            ownerUid = identity.peerId,
+                            walletAddress = identity.mainWalletAddress,
+                            displayName = identity.displayAlias,
+                            symbol = sym,
+                            wholeUnits = wholeUnits.toString(),
+                            tenThousandthsUnits = tenThousandths,
+                            formattedCompact = formattedCompact,
+                            isAdminWallet = isAdmin,
+                            lastLedgerRound = tipRound,
+                            stateRootSha3 = QuantumCryptoEngine.sha3_256Hex("${identity.peerId}|$sym|$tenThousandths|$tipHash"),
+                            updatedAtMillis = nowMs
+                        )
+                    }
+                    runCatching { repository.syncWalletBalances(balanceRows) }
+                        .onFailure { android.util.Log.w("DltViewModel", "Balance DB sync failed: ${it.message}") }
                 }
                 runCatching {
                     priceOracleApiServer.updateOracleState(liveOracle)
@@ -1521,7 +1580,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     signerNodeId = caller.id,
                     txAddress = state.activeRandomDtraAddress,
                     executeZkPrivacy = state.isPrivacyDefaultOn,
-                    ringKeyPair = identity.toDagRingKeyPair(),
+                    ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                     peerRingKeys = peerRingMembersFromState(state),
                     recipientKemPublicKeyBase64 = findRecipientKemKey(teamAddress, state.peerWallets),
                     adminPublicKeyBase64 = identity.pgpPublicKeyBase64,
@@ -1536,7 +1595,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     signerNodeId = caller.id,
                     txAddress = state.activeRandomDtraAddress,
                     executeZkPrivacy = state.isPrivacyDefaultOn,
-                    ringKeyPair = identity.toDagRingKeyPair(),
+                    ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                     peerRingKeys = peerRingMembersFromState(state),
                     recipientKemPublicKeyBase64 = findRecipientKemKey(teamAddress, state.peerWallets)
                 )
@@ -1657,7 +1716,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 signerNodeId = signerNode.id,
                 txAddress = txAddr,
                 isPrivate = state.isPrivacyDefaultOn,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state)
             )
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
@@ -1777,7 +1836,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 signerNodeId = signerNode.id,
                 txAddress = txAddr,
                 isPrivate = isPrivate,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
                 recipientKemPublicKeyBase64 = recipientKem
             )
@@ -1980,7 +2039,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 sellerUid = identity.peerId,
                 isAnonymous = isAnonymous,
                 txAddress = txAddr,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(_uiState.value)
             )
             res.onSuccess { (item, nft, blk) ->
@@ -2047,7 +2106,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 buyerPgpKey = identity.toPgpStyleKeyPair(),
                 signerNodeId = signerNode.id,
                 buyerUid = identity.peerId,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
                 isPrivate = state.isPrivacyDefaultOn
             )
@@ -2103,7 +2162,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 buyerPgpKey = identity.toPgpStyleKeyPair(),
                 signerNodeId = signerNode.id,
                 isPrivate = state.isPrivacyDefaultOn,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state)
             )
             res.onSuccess { (settled, _) ->
@@ -2487,7 +2546,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 signerNodeId = caller.id,
                 txAddress = state.activeRandomDtraAddress,
                 executeZkPrivacy = state.isPrivacyDefaultOn,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
                 deployContractIfMissing = !state.isHashDeltaContractLive
             ).onSuccess { (block, delta) ->
@@ -3348,7 +3407,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 signerNodeId = caller.id,
                 txAddress = state.activeRandomDtraAddress,
                 executeZkPrivacy = executeZkPrivacy,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
                 recipientKemPublicKeyBase64 = findRecipientKemKey(allowed.recipientAddress, state.peerWallets),
                 adminPublicKeyBase64 = identity.pgpPublicKeyBase64,
@@ -3452,7 +3511,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 signerNodeId = caller.id,
                 txAddress = state.activeRandomDtraAddress,
                 executeZkPrivacy = executeZkPrivacy,
-                ringKeyPair = identity.toDagRingKeyPair(),
+                ringKeyPair = identity.toEphemeralSpendRingKeyPair(),
                 peerRingKeys = peerRingMembersFromState(state),
                 recipientKemPublicKeyBase64 = findRecipientKemKey(cleanRecipient, state.peerWallets)
             )

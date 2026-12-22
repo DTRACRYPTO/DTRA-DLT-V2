@@ -527,9 +527,12 @@ class MainnetHardeningSecurityTest {
                 assertEquals(0, c.getInt(2))
                 assertTrue(c.isNull(3))
             }
-            // Verify newly created v6 tables exist
+            // Verify newly created v6/v7 tables exist
             db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='p2p_peers'").use { c ->
                 assertTrue("p2p_peers table must be created during migration", c.moveToFirst())
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='wallet_balances'").use { c ->
+                assertTrue("wallet_balances table must be created during migration", c.moveToFirst())
             }
         } finally {
             helper.close()
