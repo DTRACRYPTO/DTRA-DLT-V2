@@ -130,7 +130,10 @@ class DltRepository(
                 if (myLocalNodes.size < 4) {
                     val existingBlocks = dao.getBlocksAscOnce()
                     if (existingBlocks.isEmpty()) {
-                        seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        val restored = tryRestoreLedgerSnapshotFromDisk()
+                        if (!restored) {
+                            seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        }
                     } else {
                         val suffix = activeOwnerUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
                         val generated = create4Validators(prefix = "${suffix}_node_", ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
@@ -144,13 +147,96 @@ class DltRepository(
                 }
 
                 if (dao.getBlocksAscOnce().isEmpty()) {
-                    seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                    val restored = tryRestoreLedgerSnapshotFromDisk()
+                    if (!restored) {
+                        seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                    }
+                } else {
+                    ensureGenesisTokensPresent()
                 }
+                // Keep ledger snapshot synchronized on disk
+                saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
+
                 // Remove any legacy pre-seeded demo listings/NFTs that are not in escrow or user-created.
                 dao.deleteSeededMarketplaceItems()
                 dao.deleteSeededProductNfts()
                 dao.upsertP2pPeer(ownPeerSummary.toEntity())
             }
+        }
+    }
+
+    private suspend fun ensureGenesisTokensPresent() {
+        val allBlocks = dao.getBlocksAscOnce()
+        if (allBlocks.isEmpty()) return
+        val allRecs = dao.getAllRecordsOnce()
+        val hasTokenLaunch = allRecs.any { it.recordType == RecordType.TOKEN_LAUNCH.name }
+        if (!hasTokenLaunch) {
+            val lastBlock = allBlocks.maxByOrNull { it.index } ?: return
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val alpha = nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline } ?: nodes.firstOrNull() ?: return
+            val now = System.currentTimeMillis()
+            val tokenRecords = DtraTokenRegistry.allSpecs.map { spec ->
+                DltConsensusEngine.createTokenLaunchRecord(
+                    token = spec,
+                    signerNode = alpha,
+                    timestampMillis = now - 2_000L
+                )
+            }
+            val contractRecords = DtraContractModule.entries.map { mod ->
+                DltConsensusEngine.createContractLaunchRecord(
+                    contractName = mod.contractName,
+                    contractAddress = mod.contractAddress,
+                    purpose = mod.summary,
+                    signerNode = alpha,
+                    timestampMillis = now - 2_000L
+                )
+            }
+            val sealed = DltConsensusEngine.sealConsensusRound(
+                nextIndex = lastBlock.index + 1,
+                previousHash = lastBlock.blockHash,
+                otherParentHash = QuantumCryptoEngine.sha3_256Hex("${alpha.sigFingerprint}|AutoGenesisTokenLaunch"),
+                pendingRecords = tokenRecords + contractRecords,
+                proposer = alpha,
+                allNodes = nodes,
+                timestampMillis = now - 1_000L
+            ).getOrNull()
+            if (sealed != null) {
+                dao.insertBlockWithRecords(sealed.toEntity(), sealed.records.map { it.toEntity() })
+            }
+        }
+    }
+
+    private suspend fun tryRestoreLedgerSnapshotFromDisk(): Boolean {
+        val file = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json")
+        if (!file.exists() || file.length() == 0L) return false
+        return runCatching {
+            val jsonStr = file.readText(Charsets.UTF_8)
+            val dtos = json.decodeFromString<List<P2pBlockDto>>(jsonStr)
+            if (dtos.isEmpty()) return false
+            val domainBlocks = dtos.map { it.toDomain() }
+            for (blk in domainBlocks.sortedBy { it.index }) {
+                dao.insertBlockWithRecords(blk.toEntity(), blk.records.map { it.toEntity() })
+            }
+            true
+        }.onFailure {
+            android.util.Log.e("DltRepository", "Failed to restore ledger snapshot from disk: ${it.message}", it)
+        }.getOrDefault(false)
+    }
+
+    private fun saveLedgerSnapshotToDisk(blocks: List<LedgerBlock>) {
+        if (blocks.isEmpty()) return
+        runCatching {
+            val dtos = blocks.map { P2pBlockDto.fromDomain(it) }
+            val jsonStr = json.encodeToString(dtos)
+            val file = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json")
+            val tmp = java.io.File(appContext.filesDir, "dtra_dag_ledger_snapshot.json.tmp")
+            tmp.writeText(jsonStr, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(jsonStr, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }.onFailure {
+            android.util.Log.e("DltRepository", "Failed to save ledger snapshot to disk: ${it.message}", it)
         }
     }
 
@@ -307,9 +393,37 @@ class DltRepository(
             timestampMillis = now - 8_000L
         ).getOrThrow()
 
+        val tokenRecords = DtraTokenRegistry.allSpecs.map { spec ->
+            DltConsensusEngine.createTokenLaunchRecord(
+                token = spec,
+                signerNode = alpha,
+                timestampMillis = now - 5_000L
+            )
+        }
+        val contractRecords = DtraContractModule.entries.map { mod ->
+            DltConsensusEngine.createContractLaunchRecord(
+                contractName = mod.contractName,
+                contractAddress = mod.contractAddress,
+                purpose = mod.summary,
+                signerNode = alpha,
+                timestampMillis = now - 5_000L
+            )
+        }
+        val round4Block = DltConsensusEngine.sealConsensusRound(
+            nextIndex = 3,
+            previousHash = round3Block.blockHash,
+            otherParentHash = QuantumCryptoEngine.sha3_256Hex("${alpha.sigFingerprint}|${gamma.sigFingerprint}|GenesisMainnetLaunch"),
+            pendingRecords = tokenRecords + contractRecords,
+            proposer = alpha,
+            allNodes = nodes,
+            timestampMillis = now - 4_000L
+        ).getOrThrow()
+
         dao.insertBlockWithRecords(genesisBlock.toEntity(), genesisBlock.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round2Block.toEntity(), round2Block.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round3Block.toEntity(), round3Block.records.map { it.toEntity() })
+        dao.insertBlockWithRecords(round4Block.toEntity(), round4Block.records.map { it.toEntity() })
+        saveLedgerSnapshotToDisk(listOf(genesisBlock, round2Block, round3Block, round4Block))
         // Marketplace starts empty — only user-created listings and product NFTs fill it.
     }
 
@@ -1734,6 +1848,7 @@ class DltRepository(
         }
 
         dao.insertBlockWithRecords(sealed.toEntity(), sealed.records.map { it.toEntity() })
+        saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
         return@withLock sealed
     }
 
@@ -1765,6 +1880,7 @@ class DltRepository(
             )
             sealedResult.onSuccess { blk ->
                 dao.insertBlockWithRecords(blk.toEntity(), blk.records.map { it.toEntity() })
+                saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
             }
             sealedResult
         }

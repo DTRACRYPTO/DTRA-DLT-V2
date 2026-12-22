@@ -54,6 +54,7 @@ class GenesisPersistenceRestartTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
 
         // Clear any leftover deposit alert and wallet address prefs from earlier runs
@@ -68,7 +69,7 @@ class GenesisPersistenceRestartTest {
         val recipientId = idMgr.createNewProfile("NewWalletB", "")
         idMgr.switchProfile(adminId.peerId)
 
-        // --- SESSION 1 (PURE P2P GENESIS LAUNCH) ---
+        // --- SESSION 1 (PURE P2P GENESIS STATE & TRANSFERS) ---
         val vm1 = DltViewModel(app)
         waitUntil {
             val s = vm1.uiState.value
@@ -77,77 +78,53 @@ class GenesisPersistenceRestartTest {
         val initialIdentityAddr = vm1.uiState.value.walletAddress
         val initialPeerId = vm1.uiState.value.currentUid
 
-        // Before joetattooski@gmail.com is entered, genesis launch button MUST stay hidden & blocked
+        // Genesis tokens and smart contracts are permanently sealed at genesis on the DAG
+        assertTrue(
+            "Genesis tokens must start already launched and live from genesis block",
+            vm1.uiState.value.nativeTokenStates.all { it.isLaunched }
+        )
+        assertTrue(
+            "All smart contracts must start preinstalled on the DAG",
+            vm1.uiState.value.areAllContractsLiveOnDag
+        )
         assertFalse(
-            "Genesis launch button must stay hidden before admin email is configured",
+            "Genesis launch button must be permanently hidden since genesis is already sealed",
             vm1.uiState.value.canLaunchMainnetGenesis
         )
-        vm1.pinActiveIdentityAsTreasuryAdmin()
+
+        // Before joetattooski@gmail.com is configured, node is not recognized as treasury admin
         assertFalse(
-            "Blank email must NOT be allowed to pin genesis admin key",
-            vm1.uiState.value.hasAnyAdminPin
-        )
-        vm1.launchAllTokensAndContracts()
-        delay(150L)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(
-            "Blank email must NOT launch genesis tokens",
-            vm1.uiState.value.nativeTokenStates.none { it.isLaunched }
+            "Unconfigured identity must NOT be treasury admin",
+            vm1.uiState.value.isTokenAdmin
         )
 
-        // Non-admin email ("she@example.com") must ALSO keep genesis launch button hidden & blocked
+        // Non-admin email ("she@example.com") must keep isTokenAdmin = false
         vm1.updateActiveIdentityAlias(adminId.displayAlias, "she@example.com")
         waitUntil { vm1.uiState.value.userEmail == "she@example.com" }
         assertFalse(
-            "Non-admin user must NOT see genesis launch button",
-            vm1.uiState.value.canLaunchMainnetGenesis
-        )
-        vm1.launchAllTokensAndContracts()
-        delay(150L)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(
-            "Non-admin email must NOT launch genesis tokens",
-            vm1.uiState.value.nativeTokenStates.none { it.isLaunched }
+            "Non-admin user must NOT become treasury admin",
+            vm1.uiState.value.isTokenAdmin
         )
 
-        // Once admin enters joetattooski@gmail.com, the 1x genesis launch button appears once
+        // Once admin enters joetattooski@gmail.com, sovereign ML-DSA key is bound as admin
         vm1.updateActiveIdentityAlias(adminId.displayAlias, "joetattooski@gmail.com")
-        waitUntil { vm1.uiState.value.isAdminEmailConfigured }
-        assertTrue(
-            "Admin joetattooski@gmail.com must see 1x genesis launch button once email is added",
-            vm1.uiState.value.canLaunchMainnetGenesis
-        )
+        waitUntil { vm1.uiState.value.isAdminEmailConfigured && vm1.uiState.value.isTokenAdmin }
 
-        vm1.launchAllTokensAndContracts()
-        waitUntil {
-            val s = vm1.uiState.value
-            !s.isBusy && s.nativeTokenStates.all { it.isLaunched } && s.areAllContractsLiveOnDag
-        }
-        val afterLaunch = vm1.uiState.value
-        assertTrue("Expected admin after pure P2P genesis launch", afterLaunch.isTokenAdmin)
-        assertTrue("Expected pin after pure P2P genesis launch", afterLaunch.hasAnyAdminPin)
-        assertFalse(
-            "1x genesis launch button must disappear permanently after 1x launch",
-            afterLaunch.canLaunchMainnetGenesis
-        )
-        assertEquals(BigInteger("21000000"), afterLaunch.displayWholeBalanceForSymbol("SFT"))
-        assertEquals(BigInteger("10000000"), afterLaunch.displayWholeBalanceForSymbol("DTRA"))
-        assertEquals(BigInteger("3140000000"), afterLaunch.displayWholeBalanceForSymbol("SAFETH"))
+        val afterAdminSet = vm1.uiState.value
+        assertTrue("Expected admin after configuring joetattooski@gmail.com", afterAdminSet.isTokenAdmin)
+        assertTrue("Expected pin after genesis admin binding", afterAdminSet.hasAnyAdminPin)
+        assertEquals(BigInteger("21000000"), afterAdminSet.displayWholeBalanceForSymbol("SFT"))
+        assertEquals(BigInteger("10000000"), afterAdminSet.displayWholeBalanceForSymbol("DTRA"))
+        assertEquals(BigInteger("3140000000"), afterAdminSet.displayWholeBalanceForSymbol("SAFETH"))
 
-        // Non-admin Wallet B must never see the launch button or become admin — even if she types the admin email
+        // Non-admin Wallet B must never become admin — even if she enters the admin email
         vm1.switchLocalIdentity(recipientId.peerId)
         waitUntil { vm1.uiState.value.currentUid == recipientId.peerId }
         assertFalse("Non-admin wallet must NOT become admin", vm1.uiState.value.isTokenAdmin)
         assertFalse("Non-admin wallet must NOT see genesis launch button", vm1.uiState.value.canLaunchMainnetGenesis)
         vm1.updateActiveIdentityAlias(recipientId.displayAlias, "joetattooski@gmail.com")
         waitUntil { vm1.uiState.value.userEmail == "joetattooski@gmail.com" }
-        assertFalse("Typing admin email on Wallet B after genesis launch must NOT grant admin", vm1.uiState.value.isTokenAdmin)
-        assertFalse("Typing admin email on Wallet B after genesis launch must NOT reveal 1x launch", vm1.uiState.value.canLaunchMainnetGenesis)
-        val blocksBeforeDenied = vm1.uiState.value.blocks.size
-        vm1.launchAllTokensAndContracts()
-        delay(150L)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals("Non-admin wallet must NOT add blocks", blocksBeforeDenied, vm1.uiState.value.blocks.size)
+        assertFalse("Typing admin email on Wallet B must NOT grant admin rights", vm1.uiState.value.isTokenAdmin)
 
         // Switch back to Admin for mint + 1,000 SAFETH send
         vm1.switchLocalIdentity(adminId.peerId)
@@ -209,13 +186,6 @@ class GenesisPersistenceRestartTest {
         assertEquals(BigInteger("10000000"), afterReopen.displayWholeBalanceForSymbol("DTRA"))
         assertEquals(BigInteger("3144999000"), afterReopen.displayWholeBalanceForSymbol("SAFETH"))
 
-        // Re-running one-time genesis launch after reopen must stay permanently locked
-        val blocksCountBeforeRetry = vm2.uiState.value.blocks.size
-        vm2.launchAllTokensAndContracts()
-        delay(200L)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals("Genesis re-launch must NOT add new blocks after reopen", blocksCountBeforeRetry, vm2.uiState.value.blocks.size)
-
         // --- SWITCH TO BRAND-NEW WALLET B (FIRST OPEN) ---
         vm2.switchLocalIdentity(recipientId.peerId)
         waitUntil {
@@ -240,6 +210,7 @@ class GenesisPersistenceRestartTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         val prefs = app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
 
@@ -255,14 +226,6 @@ class GenesisPersistenceRestartTest {
             ownerUid = id1.peerId,
             ownerLabel = id1.displayAlias,
             ownPeerSummary = PeerWalletSummary(id1.peerId, id1.displayAlias, id1.mainWalletAddress, id1.pgpKeyId, id1.pgpPublicKeyBase64, id1.kemPublicKeyBase64, id1.ringPublicKeyBase64)
-        ).getOrThrow()
-
-        val signer = db1.dltDao().getValidatorsOnce().first()
-        repo1.launchTokensAndContractsOneClick(
-            tokensToLaunch = DtraTokenRegistry.allSpecs,
-            signerNodeId = signer.id,
-            adminPublicKeyBase64 = id1.pgpPublicKeyBase64,
-            adminPrivateKeyBase64 = id1.pgpPrivateKeyBase64
         ).getOrThrow()
 
         // Corrupt the encrypted identity blob (simulating transient Keystore loss)

@@ -66,6 +66,7 @@ class HashDeltaDtraTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
 
         val vm1 = DltViewModel(app)
@@ -146,6 +147,7 @@ class HashDeltaDtraTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
 
         val vm1 = DltViewModel(app)
@@ -333,6 +335,7 @@ class HashDeltaDtraTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         resetDbSingleton()
         app.deleteDatabase("dtra_quantum_dlt.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
 
         val vm1 = DltViewModel(app)
@@ -341,18 +344,13 @@ class HashDeltaDtraTest {
             !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty() && s.isPriceApiRunning && s.priceApiPort > 0
         }
 
-        // 1. Setup Genesis Admin (so buyer has SAFETH Cash to settle a fill) + launch mainnet genesis
+        // 1. Setup Genesis Admin (so buyer has SAFETH Cash to settle a fill)
         val buyerId = vm1.uiState.value.currentUid
         vm1.updateActiveIdentityAlias(
             displayAlias = "Genesis Buyer",
             emailAlias = com.example.dlt.DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL
         )
-        waitUntil { vm1.uiState.value.canLaunchMainnetGenesis }
-        vm1.launchAllTokensAndContracts()
-        waitUntil {
-            val s = vm1.uiState.value
-            !s.isBusy && s.nativeTokenStates.all { it.isLaunched }
-        }
+        waitUntil { vm1.uiState.value.isTokenAdmin && vm1.uiState.value.nativeTokenStates.all { it.isLaunched } }
         val buyerAddr = vm1.uiState.value.walletAddress
 
         // 2. Create Seller identity ("Acme Treasury") and send some SAFETH + launch custom token ACME

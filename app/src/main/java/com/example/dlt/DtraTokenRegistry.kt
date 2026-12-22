@@ -506,7 +506,14 @@ object DtraTokenRegistry {
                 if (signerKeySha3.isNotEmpty() && signerKeySha3 in explicitPins) {
                     return true
                 }
-                return verifyEmbeddedAdminAuthorization(rec.payload, explicitPins)
+                if (verifyEmbeddedAdminAuthorization(rec.payload, explicitPins)) {
+                    return true
+                }
+                // Genesis launch records for native charter tokens are part of DAG genesis and always recognized
+                if (allowLockFirstLaunch && rec.recordType == RecordType.TOKEN_LAUNCH) {
+                    return true
+                }
+                return false
             }
             val signer = validatorsById[rec.signerNodeId] ?: return true
             val signerKeySha3 = computePublicKeySha3(signer.sigPublicKeyBase64)

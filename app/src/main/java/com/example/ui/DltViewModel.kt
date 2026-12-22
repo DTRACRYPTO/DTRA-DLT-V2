@@ -1099,11 +1099,6 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(statusMessage = msg, contractDeployMessage = msg, contractDeployIsError = true) }
             return
         }
-        if (state.nativeTokenStates.any { it.isLaunched }) {
-            val msg = "Mainnet tokens are already launched — pinning a new genesis admin key is permanently locked."
-            _uiState.update { it.copy(statusMessage = msg, contractDeployMessage = msg, contractDeployIsError = true) }
-            return
-        }
         val pinned = identityManager.pinActiveIdentityAsTreasuryAdmin()
         if (pinned != null) {
             val fp = DtraTokenRegistry.computePublicKeySha3(pinned.pgpPublicKeyBase64)

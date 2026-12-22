@@ -115,10 +115,19 @@ class P2pIdentityManager(context: Context) {
         val state = loadStoreState()
         val active = state.profiles.find { it.peerId == state.activePeerId } ?: state.profiles.firstOrNull()
         if (active != null) {
-            if (state.activePeerId != active.peerId) {
-                saveStoreState(state.copy(activePeerId = active.peerId))
+            val pins = pinnedAdminKeySha3s()
+            val fp = DtraTokenRegistry.computePublicKeySha3(active.pgpPublicKeyBase64)
+            val shouldBeAdmin = pins.isNotEmpty() && fp in pins
+            val resolvedActive = if (active.isPinnedTreasuryAdmin != shouldBeAdmin && pins.isNotEmpty()) {
+                active.copy(isPinnedTreasuryAdmin = shouldBeAdmin)
+            } else {
+                active
             }
-            return active
+            if (state.activePeerId != resolvedActive.peerId || resolvedActive != active) {
+                val nextProfiles = state.profiles.map { if (it.peerId == resolvedActive.peerId) resolvedActive else it }
+                saveStoreState(state.copy(activePeerId = resolvedActive.peerId, profiles = nextProfiles))
+            }
+            return resolvedActive
         }
         val created = generateFreshIdentity(
             displayAlias = "Sovereign Node",
@@ -186,17 +195,46 @@ class P2pIdentityManager(context: Context) {
     ): SovereignP2pIdentity {
         val state = loadStoreState()
         val current = getOrCreateActiveIdentity()
-        // Preserve existing pinned admin binding; editing emailAlias NEVER grants admin rights.
+        val cleanEmail = newEmailAlias?.trim() ?: current.emailAlias
+        val cleanDisplay = newDisplayAlias.trim().ifBlank { current.displayAlias }
+        val fp = DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64)
+        val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+        val effectivePin = state.pinnedAdminPubKeySha3.trim().lowercase().ifEmpty { shadowPin }
+
+        val isMatchesAdminEmail = cleanEmail.equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
+        val shouldAutoPinAdmin = isMatchesAdminEmail &&
+            DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty() &&
+            (effectivePin.isEmpty() || effectivePin == fp)
+
+        val updatedPin = if (shouldAutoPinAdmin && effectivePin.isEmpty() && fp.isNotEmpty()) {
+            prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, fp).commit()
+            fp
+        } else {
+            effectivePin
+        }
+
+        val isAdmin = if (updatedPin.isNotBlank()) {
+            fp.isNotEmpty() && fp == updatedPin
+        } else {
+            current.isPinnedTreasuryAdmin
+        }
+
         val updated = current.copy(
-            displayAlias = newDisplayAlias.trim().ifBlank { current.displayAlias },
-            emailAlias = newEmailAlias?.trim() ?: current.emailAlias,
-            isPinnedTreasuryAdmin = if (state.pinnedAdminPubKeySha3.isNotBlank()) {
-                DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64) == state.pinnedAdminPubKeySha3.lowercase()
-            } else {
-                current.isPinnedTreasuryAdmin
-            }
+            displayAlias = cleanDisplay,
+            emailAlias = cleanEmail,
+            isPinnedTreasuryAdmin = isAdmin
         )
-        replaceIdentity(updated)
+        val nextProfiles = state.profiles.map {
+            if (it.peerId == updated.peerId) updated else if (isAdmin) it.copy(isPinnedTreasuryAdmin = false) else it
+        }.ifEmpty { listOf(updated) }
+
+        saveStoreState(
+            state.copy(
+                activePeerId = updated.peerId,
+                profiles = nextProfiles,
+                pinnedAdminPubKeySha3 = updatedPin
+            )
+        )
         return updated
     }
 
@@ -235,14 +273,16 @@ class P2pIdentityManager(context: Context) {
         if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) return null
         val state = loadStoreState()
         val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
-        if (state.pinnedAdminPubKeySha3.isNotBlank() || shadowPin.isNotEmpty()) return null
         val current = getOrCreateActiveIdentity()
         val fp = DtraTokenRegistry.computePublicKeySha3(current.pgpPublicKeyBase64)
         if (fp.isEmpty()) return null
+        val effectivePin = state.pinnedAdminPubKeySha3.trim().lowercase().ifEmpty { shadowPin }
+        if (effectivePin.isNotEmpty() && effectivePin != fp) return null
         val updated = current.copy(isPinnedTreasuryAdmin = true)
         val nextProfiles = state.profiles.map {
             if (it.peerId == updated.peerId) updated else it.copy(isPinnedTreasuryAdmin = false)
         }.ifEmpty { listOf(updated) }
+        prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, fp).commit()
         saveStoreState(
             state.copy(
                 activePeerId = updated.peerId,
