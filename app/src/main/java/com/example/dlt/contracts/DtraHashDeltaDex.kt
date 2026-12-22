@@ -102,7 +102,7 @@ sealed interface DexFillValidationResult {
 
 object DtraHashDeltaDex {
     const val GITHUB_REPO_URL = "https://github.com/DTRACRYPTO/Hashdelta"
-    const val GITHUB_PAGES_DEX_URL = "https://dtracrypto.github.io/Hashdelta/"
+    const val GITHUB_PAGES_DEX_URL = "https://hashdelta-project.netlify.app/"
     const val DEX_CONTRACT_ADDRESS = "0.0.1464649-HDLT"
 
     fun generateOrderId(symbol: String): String {

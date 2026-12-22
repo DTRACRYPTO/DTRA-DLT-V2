@@ -1193,7 +1193,7 @@ private fun HashDeltaGithubWebPane(
             FilterChip(
                 selected = activeWebUrl == DtraHashDeltaDex.GITHUB_PAGES_DEX_URL,
                 onClick = { onLoadUrl(DtraHashDeltaDex.GITHUB_PAGES_DEX_URL) },
-                label = { Text("GitHub Pages DEX") },
+                label = { Text("Netlify DEX") },
                 modifier = Modifier.testTag("github_dex_preset_pages")
             )
             FilterChip(
