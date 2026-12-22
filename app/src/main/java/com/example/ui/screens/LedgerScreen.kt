@@ -611,14 +611,30 @@ private fun DagRoundCard(
                                             containerColor = LatticeCyanContainer,
                                             contentColor = LatticeCyan
                                         )
+                                        val isGhostTx = rec.isPrivate && rec.recordType in setOf(
+                                            RecordType.TREASURY_SEND,
+                                            RecordType.TOKEN_TRANSFER,
+                                            RecordType.SAFETH_TRANSFER
+                                        )
                                         Text(
-                                            text = rec.subject,
+                                            text = if (isGhostTx) "ZK-Shielded Ghost TX" else rec.subject,
                                             style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (rec.contributionCredits > 0) {
+                                    val isGhostTxPill = rec.isPrivate && rec.recordType in setOf(
+                                        RecordType.TREASURY_SEND,
+                                        RecordType.TOKEN_TRANSFER,
+                                        RecordType.SAFETH_TRANSFER
+                                    )
+                                    if (isGhostTxPill) {
+                                        StatusPill(
+                                            text = "SHIELDED",
+                                            containerColor = EmeraldContainer,
+                                            contentColor = EmeraldVerified
+                                        )
+                                    } else if (rec.contributionCredits > 0) {
                                         val formattedAmount = "%.2f".format(rec.safethAmount)
                                         val pillText = when (rec.recordType) {
                                             RecordType.CSV_CONTRIBUTION -> "+$formattedAmount SAFETH"
@@ -636,6 +652,11 @@ private fun DagRoundCard(
                                         )
                                     }
                                 }
+                                val isGhostTxMeta = rec.isPrivate && rec.recordType in setOf(
+                                    RecordType.TREASURY_SEND,
+                                    RecordType.TOKEN_TRANSFER,
+                                    RecordType.SAFETH_TRANSFER
+                                )
                                 Text(
                                     text = "${rec.rowCount} rows • ${formatBytes(rec.dataBytes)} • ${rec.pqcAlgorithm.displayName}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -644,7 +665,7 @@ private fun DagRoundCard(
                                 val feeUnits = com.example.dlt.DtraTransactionPolicy.parseTeamFeeUnits(rec)
                                 val txAddr = com.example.dlt.DtraTransactionPolicy.parseTxAddress(rec)
                                 val hasRingProof = !rec.dagRingProofJson.isNullOrBlank() || !rec.keyImage.isNullOrBlank()
-                                if (feeUnits > 0L || txAddr != null || hasRingProof) {
+                                if (feeUnits > 0L || (txAddr != null && !isGhostTxMeta) || hasRingProof) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -664,7 +685,7 @@ private fun DagRoundCard(
                                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                         }
-                                        if (txAddr != null) {
+                                        if (txAddr != null && !isGhostTxMeta) {
                                             Text(
                                                 text = "TX: ${txAddr.take(18)}…",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -674,7 +695,11 @@ private fun DagRoundCard(
                                     }
                                 }
                                 Text(
-                                    text = rec.payload,
+                                    text = if (isGhostTxMeta && !rec.isTampered) {
+                                        "Encrypted in local SQLCipher database • Ghosted from public ledger • SHA3: ${rec.payloadSha3.take(16)}…"
+                                    } else {
+                                        rec.payload
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (rec.isTampered) CrimsonTamper else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,

@@ -81,6 +81,7 @@ fun WalletRecoveryCard(
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var showPhraseDialog by remember { mutableStateOf(false) }
     var exportPassphrase by remember { mutableStateOf("") }
     var exportError by remember { mutableStateOf<String?>(null) }
     var isBuildingKey by remember { mutableStateOf(false) }
@@ -149,10 +150,29 @@ fun WalletRecoveryCard(
             }
 
             Text(
-                text = "Save your recovery key or .dtrabak file before uninstalling. Paste it or open the file after reinstalling to restore your wallet keys, paired peers, and exact verified balance offline.",
+                text = "Save your 24-word keystore phrase, private key, or .dtrabak backup to migrate balances to future versions or restore your wallet after reinstalling.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (uiState.walletRecoveryPhrase.isNotBlank() || uiState.walletExportablePrivateKey.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { showPhraseDialog = true },
+                    border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_view_keystore_phrase_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Key,
+                        contentDescription = null,
+                        tint = EmeraldVerified,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("View Keystore Phrase & Private Key", color = EmeraldVerified, maxLines = 1)
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -400,14 +420,14 @@ fun WalletRecoveryCard(
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "Paste your saved DTRA recovery key (DTRA-KEY-V1 / DTRA-ENC-V1), Identity Backup JSON, or open a saved .dtrabak file to restore your wallet and balance after reinstalling.",
+                        text = "Enter your 24-word keystore phrase, DTRA-PRIV-V1 private key, DTRA-KEY-V1 / DTRA-ENC-V1 recovery key, Backup JSON, or open a saved .dtrabak file to migrate or restore your wallet and balance.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = restoreKeyInput,
                         onValueChange = { restoreKeyInput = it },
-                        label = { Text("Recovery Key or Backup JSON") },
+                        label = { Text("24-Word Phrase, Private Key, or Recovery Key") },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier
@@ -484,6 +504,117 @@ fun WalletRecoveryCard(
             dismissButton = {
                 TextButton(onClick = { showRestoreDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showPhraseDialog) {
+        val phraseWords = remember(uiState.walletRecoveryPhrase) {
+            uiState.walletRecoveryPhrase.trim().split(" ").filter { it.isNotBlank() }
+        }
+        AlertDialog(
+            onDismissRequest = { showPhraseDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.Key, contentDescription = null, tint = EmeraldVerified)
+                    Text("Keystore Phrase & Key")
+                }
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AmberContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Never share these keys. Anyone with your 24-word phrase or private key controls this wallet and its balances.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberWarning,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    if (phraseWords.isNotEmpty()) {
+                        Text("24-Word Keystore Phrase", style = MaterialTheme.typography.labelLarge, color = EmeraldVerified)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            phraseWords.chunked(3).forEachIndexed { rowIdx, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    row.forEachIndexed { colIdx, w ->
+                                        val idx = rowIdx * 3 + colIdx + 1
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = "$idx. $w",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Keystore Phrase", uiState.walletRecoveryPhrase))
+                                Toast.makeText(context, "Keystore phrase copied!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("copy_keystore_phrase_dialog_button")
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy 24-Word Phrase")
+                        }
+                    }
+                    if (uiState.walletExportablePrivateKey.isNotBlank()) {
+                        Text("Private Key", style = MaterialTheme.typography.labelLarge, color = QuantumTeal)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = uiState.walletExportablePrivateKey,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("DTRA Private Key", uiState.walletExportablePrivateKey))
+                                Toast.makeText(context, "Private key copied!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("copy_private_key_dialog_button")
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy Private Key")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPhraseDialog = false }) {
+                    Text("Done")
                 }
             }
         )

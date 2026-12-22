@@ -22,9 +22,10 @@ object PgpEscrowEngine {
 
     private val random = SecureRandom()
 
-    fun generatePgpStyleKeyPair(userLabel: String): PgpStyleKeyPair {
+    fun generatePgpStyleKeyPair(userLabel: String, seedBytes: ByteArray? = null): PgpStyleKeyPair {
+        val rng = if (seedBytes != null) QuantumCryptoEngine.deterministicSecureRandom(seedBytes) else random
         val gen = MLDSAKeyPairGenerator()
-        gen.init(MLDSAKeyGenerationParameters(random, MLDSAParameters.ml_dsa_65))
+        gen.init(MLDSAKeyGenerationParameters(rng, MLDSAParameters.ml_dsa_65))
         val pair = gen.generateKeyPair()
         val pub = (pair.public as MLDSAPublicKeyParameters).encoded
         val priv = (pair.private as MLDSAPrivateKeyParameters).encoded

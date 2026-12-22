@@ -216,9 +216,38 @@ object WalletRecoveryEngine {
                 }
             }
 
+            trimmed.startsWith(KeystorePhraseEngine.PRIVATE_KEY_PREFIX, ignoreCase = true) -> {
+                val seed = KeystorePhraseEngine.decodePrivateKey(trimmed).getOrThrow()
+                val id = KeystorePhraseEngine.deriveIdentityFromMasterSeed(
+                    masterSeedBytes = seed,
+                    displayAlias = "Sovereign Node",
+                    recoveryPhrase = ""
+                )
+                verifyIdentityKeypair(id)
+                DecodedRecoveryPayload.IdentityOnly(id)
+            }
+
+            KeystorePhraseEngine.isLikelyKeystorePhrase(trimmed) -> {
+                val validPhrase = KeystorePhraseEngine.validatePhrase(trimmed).getOrThrow()
+                val seed = KeystorePhraseEngine.deriveMasterSeedFromPhrase(validPhrase)
+                val id = KeystorePhraseEngine.deriveIdentityFromMasterSeed(
+                    masterSeedBytes = seed,
+                    displayAlias = "Sovereign Node",
+                    recoveryPhrase = validPhrase
+                )
+                verifyIdentityKeypair(id)
+                DecodedRecoveryPayload.IdentityOnly(id)
+            }
+
             else -> {
+                // If user typed something resembling a multi-word phrase, give a specific validation error
+                val wordCount = KeystorePhraseEngine.normalizePhrase(trimmed).split(" ").count { it.isNotEmpty() }
+                if (wordCount >= 12 && !trimmed.contains("{") && !trimmed.startsWith("DTRA-", ignoreCase = true)) {
+                    val err = KeystorePhraseEngine.validatePhrase(trimmed).exceptionOrNull()
+                    if (err != null) throw err
+                }
                 throw IllegalArgumentException(
-                    "Unrecognized key format. Paste a DTRA-KEY-V1 / DTRA-ENC-V1 recovery key, Identity Backup JSON, or open a .dtrabak file."
+                    "Unrecognized format. Enter a 24-word Keystore Phrase, DTRA-PRIV-V1 private key, DTRA-KEY-V1 / DTRA-ENC-V1 recovery key, Backup JSON, or open a .dtrabak file."
                 )
             }
         }

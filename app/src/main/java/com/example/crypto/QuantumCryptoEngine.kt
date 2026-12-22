@@ -95,7 +95,51 @@ object QuantumCryptoEngine {
         return out
     }
 
-    fun generateSignatureKeyPair(algorithm: PqcSignatureAlgorithm): PqcKeyPairData {
+    fun deterministicSecureRandom(seedBytes: ByteArray): SecureRandom {
+        return object : SecureRandom() {
+            private var counter: Long = 0L
+            private var buffer: ByteArray = ByteArray(0)
+            private var offset: Int = 0
+
+            private fun refill() {
+                val shake = SHAKEDigest(256)
+                shake.update(seedBytes, 0, seedBytes.size)
+                val ctr = ByteArray(8)
+                var v = counter++
+                for (i in 7 downTo 0) {
+                    ctr[i] = (v and 0xFFL).toByte()
+                    v = v ushr 8
+                }
+                shake.update(ctr, 0, ctr.size)
+                buffer = ByteArray(256)
+                shake.doFinal(buffer, 0, buffer.size)
+                offset = 0
+            }
+
+            override fun nextBytes(bytes: ByteArray) {
+                var written = 0
+                while (written < bytes.size) {
+                    if (offset >= buffer.size) refill()
+                    val toCopy = minOf(bytes.size - written, buffer.size - offset)
+                    System.arraycopy(buffer, offset, bytes, written, toCopy)
+                    offset += toCopy
+                    written += toCopy
+                }
+            }
+
+            override fun generateSeed(numBytes: Int): ByteArray {
+                val out = ByteArray(numBytes)
+                nextBytes(out)
+                return out
+            }
+        }
+    }
+
+    fun generateSignatureKeyPair(
+        algorithm: PqcSignatureAlgorithm,
+        seedBytes: ByteArray? = null
+    ): PqcKeyPairData {
+        val rng: SecureRandom = if (seedBytes != null) deterministicSecureRandom(seedBytes) else random
         return when (algorithm) {
             PqcSignatureAlgorithm.ML_DSA_65, PqcSignatureAlgorithm.ML_DSA_87 -> {
                 val params = if (algorithm == PqcSignatureAlgorithm.ML_DSA_65) {
@@ -104,7 +148,7 @@ object QuantumCryptoEngine {
                     MLDSAParameters.ml_dsa_87
                 }
                 val generator = MLDSAKeyPairGenerator()
-                generator.init(MLDSAKeyGenerationParameters(random, params))
+                generator.init(MLDSAKeyGenerationParameters(rng, params))
                 val pair = generator.generateKeyPair()
                 val pub = (pair.public as MLDSAPublicKeyParameters).encoded
                 val priv = (pair.private as MLDSAPrivateKeyParameters).encoded
@@ -117,7 +161,7 @@ object QuantumCryptoEngine {
             }
             PqcSignatureAlgorithm.SLH_DSA_128F -> {
                 val generator = SLHDSAKeyPairGenerator()
-                generator.init(SLHDSAKeyGenerationParameters(random, SLHDSAParameters.sha2_128f))
+                generator.init(SLHDSAKeyGenerationParameters(rng, SLHDSAParameters.sha2_128f))
                 val pair = generator.generateKeyPair()
                 val pub = (pair.public as SLHDSAPublicKeyParameters).encoded
                 val priv = (pair.private as SLHDSAPrivateKeyParameters).encoded
@@ -194,9 +238,10 @@ object QuantumCryptoEngine {
         }
     }
 
-    fun generateKemKeyPair(): KemKeyPairData {
+    fun generateKemKeyPair(seedBytes: ByteArray? = null): KemKeyPairData {
+        val rng: SecureRandom = if (seedBytes != null) deterministicSecureRandom(seedBytes) else random
         val generator = MLKEMKeyPairGenerator()
-        generator.init(MLKEMKeyGenerationParameters(random, MLKEMParameters.ml_kem_768))
+        generator.init(MLKEMKeyGenerationParameters(rng, MLKEMParameters.ml_kem_768))
         val pair = generator.generateKeyPair()
         val pub = (pair.public as MLKEMPublicKeyParameters).encoded
         val priv = (pair.private as MLKEMPrivateKeyParameters).encoded

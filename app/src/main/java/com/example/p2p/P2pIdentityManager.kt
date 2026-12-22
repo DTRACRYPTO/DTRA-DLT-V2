@@ -47,7 +47,10 @@ data class SovereignP2pIdentity(
     // P3-11: Opt-in view-key delegation defaults strictly OFF so incoming transfers stay private
     val viewKeyDelegationEnabled: Boolean = false,
     // Mainnet hardening: treasury admin authority is bound to a pinned PQC public key, never a mutable email alias
-    val isPinnedTreasuryAdmin: Boolean = false
+    val isPinnedTreasuryAdmin: Boolean = false,
+    // HashPack / MetaMask-style deterministic keystore phrase & private key (encrypted inside Android Keystore vault)
+    val recoveryPhrase: String = "",
+    val exportablePrivateKey: String = ""
 ) {
     fun toPgpStyleKeyPair(): PgpStyleKeyPair = PgpStyleKeyPair(
         keyId = pgpKeyId,
@@ -143,11 +146,44 @@ class P2pIdentityManager(context: Context) {
             displayAlias = "Sovereign Node",
             emailAlias = ""
         )
+        // Fresh install / reinstall detected: require Create New Wallet vs Import Old Keys choice on first screen
+        prefs.edit().putBoolean(KEY_WALLET_SETUP_COMPLETED, false).commit()
         saveStoreState(
             P2pIdentityStoreState(
                 activePeerId = created.peerId,
                 profiles = listOf(created),
                 pinnedAdminPubKeySha3 = state.pinnedAdminPubKeySha3
+            )
+        )
+        return created
+    }
+
+    @Synchronized
+    fun isWalletSetupCompleted(): Boolean {
+        if (prefs.contains(KEY_WALLET_SETUP_COMPLETED)) {
+            return prefs.getBoolean(KEY_WALLET_SETUP_COMPLETED, false)
+        }
+        // Existing upgrades that already had a saved wallet vault skip forced onboarding
+        return prefs.contains(KEY_STORE_JSON)
+    }
+
+    @Synchronized
+    fun markWalletSetupCompleted() {
+        prefs.edit().putBoolean(KEY_WALLET_SETUP_COMPLETED, true).commit()
+    }
+
+    @Synchronized
+    fun regenerateInitialWalletForOnboarding(): SovereignP2pIdentity {
+        val state = loadStoreState()
+        val created = generateFreshIdentity(
+            displayAlias = "Sovereign Node",
+            emailAlias = ""
+        )
+        val remaining = if (state.profiles.size <= 1) emptyList() else state.profiles.dropLast(1)
+        saveStoreState(
+            state.copy(
+                activePeerId = created.peerId,
+                profiles = remaining + created
             )
         )
         return created
@@ -412,7 +448,25 @@ class P2pIdentityManager(context: Context) {
             else -> false
         }
 
-        val restored = identity.copy(isPinnedTreasuryAdmin = resolvedAdmin)
+        val existingMatch = state.profiles.firstOrNull {
+            it.peerId == identity.peerId ||
+                it.mainWalletAddress.equals(identity.mainWalletAddress, ignoreCase = true)
+        }
+        val effectiveAlias = if (identity.displayAlias == "Sovereign Node" && existingMatch != null && existingMatch.displayAlias.isNotBlank()) {
+            existingMatch.displayAlias
+        } else {
+            identity.displayAlias
+        }
+        val effectiveEmail = identity.emailAlias.ifBlank { existingMatch?.emailAlias.orEmpty() }
+        val effectivePhrase = identity.recoveryPhrase.ifBlank { existingMatch?.recoveryPhrase.orEmpty() }
+        val effectivePrivKey = identity.exportablePrivateKey.ifBlank { existingMatch?.exportablePrivateKey.orEmpty() }
+        val restored = identity.copy(
+            displayAlias = effectiveAlias,
+            emailAlias = effectiveEmail,
+            recoveryPhrase = effectivePhrase,
+            exportablePrivateKey = effectivePrivKey,
+            isPinnedTreasuryAdmin = resolvedAdmin
+        )
         val nextProfiles = if (state.profiles.any { it.peerId == restored.peerId }) {
             state.profiles.map {
                 when {
@@ -430,6 +484,7 @@ class P2pIdentityManager(context: Context) {
             existingAdjusted + restored
         }
 
+        prefs.edit().putBoolean(KEY_WALLET_SETUP_COMPLETED, true).commit()
         saveStoreState(
             state.copy(
                 activePeerId = restored.peerId,
@@ -631,31 +686,12 @@ class P2pIdentityManager(context: Context) {
         displayAlias: String,
         emailAlias: String
     ): SovereignP2pIdentity {
-        val pgp = PgpEscrowEngine.generatePgpStyleKeyPair(displayAlias)
-        val ringKp = DagRingSignatureEngine.generateRingKeyPair()
-        val kemKp = QuantumCryptoEngine.generateKemKeyPair()
-        val seedHex = QuantumCryptoEngine.sha3_256Hex(
-            "${pgp.fingerprintSha3}|${ringKp.fingerprintSha3}|${UUID.randomUUID()}"
-        )
-        val peerId = "peer_${seedHex.take(16)}"
-        val mainAddress = "dtra-pq1${seedHex.take(18)}"
-        return SovereignP2pIdentity(
-            peerId = peerId,
+        val seed = KeystorePhraseEngine.generateNewKeystoreSeed()
+        return KeystorePhraseEngine.deriveIdentityFromMasterSeed(
+            masterSeedBytes = seed.masterSeedBytes,
             displayAlias = displayAlias,
             emailAlias = emailAlias,
-            mainWalletAddress = mainAddress,
-            pgpKeyId = pgp.keyId,
-            pgpUserLabel = pgp.userLabel,
-            pgpFingerprintSha3 = pgp.fingerprintSha3,
-            pgpPublicKeyBase64 = pgp.publicKeyBase64,
-            pgpPrivateKeyBase64 = pgp.privateKeyBase64,
-            pgpArmoredPublicKey = pgp.armoredPublicKey,
-            ringPublicKeyBase64 = ringKp.publicKeyBase64,
-            ringSecretKeyBase64 = ringKp.secretKeyBase64,
-            ringFingerprintSha3 = ringKp.fingerprintSha3,
-            kemPublicKeyBase64 = kemKp.publicKeyBase64,
-            kemPrivateKeyBase64 = kemKp.privateKeyBase64,
-            kemFingerprintSha3 = kemKp.fingerprintSha3,
+            recoveryPhrase = seed.phrase,
             createdAtMillis = System.currentTimeMillis()
         )
     }
@@ -667,6 +703,7 @@ class P2pIdentityManager(context: Context) {
         private const val KEY_FALLBACK_WRAP = "vault_wrap_key_sw"
         private const val KEY_WRAP_MODE = "vault_wrap_mode"
         private const val KEY_PINNED_ADMIN_FP_SHADOW = "pinned_admin_fp_shadow"
+        private const val KEY_WALLET_SETUP_COMPLETED = "wallet_setup_completed_v1"
         private const val WRAP_MODE_KEYSTORE = "ks"
         private const val WRAP_MODE_SOFTWARE = "sw"
         private const val KEYSTORE_ALIAS = "dtra_sovereign_identity_aes256"

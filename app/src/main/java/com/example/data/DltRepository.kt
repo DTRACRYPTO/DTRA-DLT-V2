@@ -289,12 +289,21 @@ class DltRepository(
         dao.getWalletBalancesOnce()
     }
 
-    suspend fun recomputeAndPersistAllBalances() = withContext(Dispatchers.IO) {
+    data class SyncedBalanceSnapshot(
+        val computation: DltBalanceEngine.ComputationResult,
+        val blocks: List<LedgerBlock>,
+        val pendingRecords: List<LedgerRecord>
+    )
+
+    suspend fun recomputeAndPersistAllBalances(): Result<DltBalanceEngine.ComputationResult> =
+        recomputeAndPersistAllBalancesWithSnapshot().map { it.computation }
+
+    suspend fun recomputeAndPersistAllBalancesWithSnapshot(): Result<SyncedBalanceSnapshot> = withContext(Dispatchers.IO) {
         balanceSyncMutex.withLock {
             runCatching {
                 val idManager = P2pIdentityManager(appContext)
-                val profiles = runCatching { idManager.listProfiles() }.getOrDefault(emptyList())
-                val pinnedKeys = runCatching { idManager.pinnedAdminKeySha3s() }.getOrDefault(emptySet())
+                val profiles = idManager.listProfiles()
+                val pinnedKeys = idManager.pinnedAdminKeySha3s()
                 val blocks = loadCurrentBlocksAsc()
                 val pending = dao.getPendingRecordsOnce().map { it.toDomain() }
                 val validators = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
@@ -314,8 +323,13 @@ class DltRepository(
                     balances = computed.walletBalances,
                     entries = computed.ledgerEntries
                 )
+                SyncedBalanceSnapshot(
+                    computation = computed,
+                    blocks = blocks,
+                    pendingRecords = pending
+                )
             }.onFailure { err ->
-                android.util.Log.w("DltRepository", "recomputeAndPersistAllBalances skipped: ${err.message}")
+                android.util.Log.e("DltRepository", "recomputeAndPersistAllBalances failed: ${err.message}", err)
             }
         }
     }
@@ -1477,6 +1491,15 @@ class DltRepository(
                 adminPublicKeyBase64 = adminPublicKeyBase64,
                 adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
+            val idManager = P2pIdentityManager(appContext)
+            val activePins = idManager.pinnedAdminKeySha3s()
+            val signerMatchesPin = activePins.isNotEmpty() &&
+                DtraTokenRegistry.computePublicKeySha3(signer.sigPublicKeyBase64) in activePins
+            val embeddedMatchesPin = activePins.isNotEmpty() &&
+                DtraTokenRegistry.verifyEmbeddedAdminAuthorization(rec.payload, activePins)
+            if (activePins.isNotEmpty() && !signerMatchesPin && !embeddedMatchesPin) {
+                error("Treasury send rejected: admin ML-DSA-65 authorization signature missing or does not match pinned admin key.")
+            }
             if (executeZkPrivacy && ringKeyPair != null) {
                 val blocks = loadCurrentBlocksAsc()
                 val lastBlock = blocks.lastOrNull()
@@ -1949,7 +1972,7 @@ class DltRepository(
             val existingAllRecords = dao.getAllRecordsOnce()
             val knownRecordIds = existingAllRecords.map { it.id }.toMutableSet()
             val existingKeyImages = existingAllRecords
-                .filter { it.blockIndex >= 0 && !it.keyImage.isNullOrBlank() }
+                .filter { !it.keyImage.isNullOrBlank() }
                 .mapNotNull { it.keyImage }
                 .toMutableSet()
             val allNodesDomain = dao.getValidatorsOnce().map { it.toDomain(localPeerId) }
@@ -2111,7 +2134,7 @@ class DltRepository(
         recomputeAndPersistAllBalances()
     }
 
-    private suspend fun loadCurrentBlocksAsc(): List<LedgerBlock> {
+    internal suspend fun loadCurrentBlocksAsc(): List<LedgerBlock> {
         val blocks = dao.getBlocksAscOnce()
         val allRecs = dao.getAllRecordsOnce().filter { it.blockIndex >= 0 }.groupBy { it.blockIndex }
         return blocks.map { blk ->
@@ -2142,9 +2165,9 @@ class DltRepository(
             return@withLock null
         }
 
-        // P0-1: Enforce global key-image uniqueness before committing any round
+        // P0-1: Enforce global key-image uniqueness across confirmed AND pending mempool before committing any round
         val existingKeyImages = dao.getAllRecordsOnce()
-            .filter { it.blockIndex >= 0 && !it.keyImage.isNullOrBlank() }
+            .filter { !it.keyImage.isNullOrBlank() }
             .mapNotNull { it.keyImage }
             .toMutableSet()
         val dedupedBatch = records.filter { rec ->

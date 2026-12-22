@@ -179,9 +179,14 @@ data class DltUiState(
     // Encrypted SQLCipher relational balance & ledger-entry tables across all profiles and peers
     val dbWalletBalances: List<WalletBalanceEntity> = emptyList(),
     val balanceLedgerEntries: List<BalanceLedgerEntryEntity> = emptyList(),
+    val isDbBalancesSynced: Boolean = false,
     // Uninstall/reinstall private key & full balance recovery feedback
     val recoveryFeedbackMessage: String? = null,
-    val recoveryFeedbackIsError: Boolean = false
+    val recoveryFeedbackIsError: Boolean = false,
+    // HashPack / MetaMask-style keystore phrase, private key & first-open setup screen
+    val walletRecoveryPhrase: String = "",
+    val walletExportablePrivateKey: String = "",
+    val showWalletOnboarding: Boolean = false
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
@@ -344,11 +349,15 @@ data class DltUiState(
 
     val availableSafethTenThousandthsBig: BigInteger
         get() {
-            if (blocks.isEmpty() && pendingRecords.isEmpty()) {
+            if (isDbBalancesSynced || (blocks.isEmpty() && pendingRecords.isEmpty())) {
                 val persisted = dbBalanceRowFor(DtraTokenRegistry.SAFETH_CASH.symbol)
                     ?.tenThousandthsUnits
                     ?.let { runCatching { BigInteger(it) }.getOrNull() }
-                if (persisted != null) return persisted.max(BigInteger.ZERO)
+                if (persisted != null) {
+                    return persisted
+                        .subtract(BigInteger.valueOf(localPrivateFeeTenThousandths))
+                        .max(BigInteger.ZERO)
+                }
             }
             val cashState = launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
             val wholeUnitsBig = when {
@@ -476,7 +485,18 @@ data class DltUiState(
 
     fun displayWholeBalanceForSymbol(symbol: String): BigInteger {
         val clean = symbol.trim().uppercase(Locale.US)
-        if (blocks.isEmpty() && pendingRecords.isEmpty()) {
+        if (clean == DtraTokenRegistry.SAFETH_CASH.symbol && (isDbBalancesSynced || (blocks.isEmpty() && pendingRecords.isEmpty()))) {
+            val persisted = dbBalanceRowFor(clean)
+                ?.tenThousandthsUnits
+                ?.let { runCatching { BigInteger(it) }.getOrNull() }
+            if (persisted != null) {
+                return persisted
+                    .subtract(BigInteger.valueOf(localPrivateFeeTenThousandths))
+                    .max(BigInteger.ZERO)
+                    .divide(BigInteger.valueOf(10_000L))
+            }
+        }
+        if (isDbBalancesSynced || (blocks.isEmpty() && pendingRecords.isEmpty())) {
             val persistedWhole = dbBalanceRowFor(clean)
                 ?.wholeUnits
                 ?.let { runCatching { BigInteger(it) }.getOrNull() }

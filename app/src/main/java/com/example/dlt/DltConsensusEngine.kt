@@ -1270,7 +1270,9 @@ object DltConsensusEngine {
         val pqcAlgorithm: String,
         val signaturePrefix: String,
         val merkleIndex: Int,
-        val timestampMillis: Long
+        val timestampMillis: Long,
+        val isPrivate: Boolean = false,
+        val keyImagePrefix: String? = null
     )
 
     @Serializable
@@ -1329,20 +1331,27 @@ object DltConsensusEngine {
                     quorumVotesCount = blk.quorumVotes.size,
                     consensusTimestampMillis = blk.consensusTimestampMillis,
                     records = blk.records.map { rec ->
+                        val isGhostTx = rec.isPrivate && rec.recordType in setOf(
+                            RecordType.TREASURY_SEND,
+                            RecordType.TOKEN_TRANSFER,
+                            RecordType.SAFETH_TRANSFER
+                        )
                         ExportRecordDto(
                             id = rec.id,
                             type = rec.recordType.name,
                             dataSource = rec.dataSource.displayName,
-                            subject = rec.subject,
+                            subject = if (isGhostTx) "ZK-Shielded Ghost TX" else rec.subject,
                             rowCount = rec.rowCount,
                             dataBytes = rec.dataBytes,
-                            contributionCredits = rec.contributionCredits,
+                            contributionCredits = if (isGhostTx) 0L else rec.contributionCredits,
                             payloadSha3 = rec.payloadSha3,
                             signerNodeId = rec.signerNodeId,
                             pqcAlgorithm = rec.pqcAlgorithm.displayName,
                             signaturePrefix = rec.signatureBase64.take(48) + "...",
                             merkleIndex = rec.merkleIndex,
-                            timestampMillis = rec.timestampMillis
+                            timestampMillis = rec.timestampMillis,
+                            isPrivate = rec.isPrivate,
+                            keyImagePrefix = rec.keyImage?.take(12)
                         )
                     }
                 )

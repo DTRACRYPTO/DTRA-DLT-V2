@@ -102,6 +102,7 @@ import com.example.ui.components.MerkleProofDialog
 import com.example.ui.components.PrivacyLockGate
 import com.example.ui.components.ProtectedImageNftDialog
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WalletOnboardingScreen
 import com.example.ui.screens.AuditScreen
 import com.example.ui.screens.DappsScreen
 import com.example.ui.screens.HashDeltaScreen
@@ -265,7 +266,7 @@ fun DtraQuantumApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
     val isMessagesScreen = currentDest?.hasRoute(MessagesRoute::class) == true
-    val needsSecureScreen = isMessagesScreen || uiState.activeProtectedNft != null || uiState.isAppLocked
+    val needsSecureScreen = isMessagesScreen || uiState.activeProtectedNft != null || uiState.isAppLocked || uiState.showWalletOnboarding
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, needsSecureScreen) {
@@ -660,6 +661,17 @@ fun DtraQuantumApp(
                     onDismiss = viewModel::dismissDepositAlert
                 )
             }
+        }
+
+        if (!uiState.isInitializing && uiState.showWalletOnboarding && !uiState.isAppLocked) {
+            WalletOnboardingScreen(
+                uiState = uiState,
+                onConfirmNewWallet = viewModel::completeWalletOnboarding,
+                onRegenerateKeys = viewModel::regenerateOnboardingWallet,
+                onRestoreFromKey = viewModel::restoreWalletFromRecoveryKey,
+                onRestoreFromFile = viewModel::restoreWalletFromFile,
+                onClearFeedback = viewModel::clearRecoveryFeedback
+            )
         }
 
         if (uiState.isAppLocked) {

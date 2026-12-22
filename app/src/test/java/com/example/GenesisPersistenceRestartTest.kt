@@ -495,4 +495,218 @@ class GenesisPersistenceRestartTest {
             ctx.deleteDatabase(dbName)
         }
     }
+
+    @Test
+    fun sendOneSafethZkGhost_deductsDbAndUi_ghostsExport_andBlocksDoubleSpends() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        resetDbSingleton()
+        app.deleteDatabase("dtra_quantum_dlt.db")
+        app.deleteDatabase("dtra_quantum_dlt_sealed.db")
+        app.getSharedPreferences("dtra_p2p_identity_v1", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
+
+        val node2Addr = "dtra-pq156380d9d29d488b2fb"
+        val vm1 = DltViewModel(app)
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty()
+        }
+
+        val db1 = DltDatabase.getInstance(app)
+        val repo1 = DltRepository(db1.dltDao(), app)
+        repo1.upsertPeerWallet(
+            com.example.p2p.PeerWalletSummary(
+                userId = "peer_sovereign_node_2",
+                displayName = "Sovereign Node 2",
+                walletAddress = node2Addr,
+                pgpKeyId = "0xNODE2",
+                isOnline = true
+            )
+        )
+        vm1.updateActiveIdentityAlias("Sovereign Node", "joetattooski@gmail.com")
+        waitUntil {
+            val s = vm1.uiState.value
+            s.isTokenAdmin && s.isDbBalancesSynced && s.availableSafethCompactFormatted == "3,140,000,000"
+        }
+        val adminUid = vm1.uiState.value.currentUid
+
+        // Send 1 SAFETH Cash via ZK ghost send to Sovereign Node 2
+        vm1.submitSafethTransfer(
+            recipientAddress = node2Addr,
+            amountSafethText = "1",
+            memo = "ZK Ghost 1 SAFETH",
+            isPrivate = true,
+            selectedTokenName = "SAFETH Cash"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted == "3,139,999,999" || s.walletSendIsError)
+        }
+        assertFalse("ZK send failed: ${vm1.uiState.value.walletSendMessage}", vm1.uiState.value.walletSendIsError)
+        assertTrue("UI must be synced directly from encrypted DB", vm1.uiState.value.isDbBalancesSynced)
+        assertEquals("3,139,999,999", vm1.uiState.value.availableSafethCompactFormatted)
+
+        // Verify SQL database balances & ledger entries for BOTH accounts
+        val adminDbRow = db1.dltDao().getWalletBalancesForOwner(adminUid).firstOrNull { it.symbol == "SAFETH" }
+        val node2DbRow = db1.dltDao().getWalletBalancesByAddress(node2Addr).firstOrNull { it.symbol == "SAFETH" }
+        assertEquals("3,139,999,999", adminDbRow?.formattedCompact)
+        assertEquals("1.00", node2DbRow?.formattedCompact)
+        assertEquals(
+            "UI must match DB row exactly",
+            adminDbRow?.formattedCompact,
+            vm1.uiState.value.availableSafethCompactFormatted
+        )
+
+        // Verify public ledger JSON export ghosts the ZK transaction while preserving SHA3 & keyImagePrefix
+        val exportJson = com.example.dlt.DltConsensusEngine.exportLedgerSnapshotJson(
+            vm1.uiState.value.blocks,
+            vm1.uiState.value.validators
+        )
+        assertTrue("Export must ghost ZK tx subject", exportJson.contains("ZK-Shielded Ghost TX"))
+        assertFalse("Export must NOT leak ghost tx recipient address", exportJson.contains(node2Addr))
+
+        // Verify ZK double-spend guard in DltBalanceEngine ignores duplicate keyImage replay
+        val lastBlk = vm1.uiState.value.blocks.maxByOrNull { it.index }!!
+        val zkRec = lastBlk.records.first { it.recordType == com.example.dlt.RecordType.TREASURY_SEND && it.isPrivate }
+        assertFalse("ZK send must carry a keyImage", zkRec.keyImage.isNullOrBlank())
+        val dupRec = zkRec.copy(id = "dup_${zkRec.id}")
+        val replayResult = com.example.data.DltBalanceEngine.computeAllAccounts(
+            appContext = app,
+            blocks = vm1.uiState.value.blocks,
+            pendingRecords = listOf(dupRec),
+            validators = vm1.uiState.value.validators,
+            localProfiles = com.example.p2p.P2pIdentityManager(app).listProfiles(),
+            peers = vm1.uiState.value.peerWallets,
+            escrows = vm1.uiState.value.escrows,
+            pinnedAdminKeySha3s = com.example.p2p.P2pIdentityManager(app).pinnedAdminKeySha3s()
+        )
+        val node2AfterDup = replayResult.walletBalances
+            .firstOrNull { it.walletAddress.equals(node2Addr, ignoreCase = true) && it.symbol == "SAFETH" }
+        assertEquals("Duplicate keyImage MUST NOT double-credit recipient", "1.00", node2AfterDup?.formattedCompact)
+
+        // Cold restart — exact balances must persist
+        invokeOnCleared(vm1)
+        resetDbSingleton()
+        val vm2 = DltViewModel(app)
+        waitUntil { !vm2.uiState.value.isInitializing && vm2.uiState.value.isDbBalancesSynced }
+        assertEquals("3,139,999,999", vm2.uiState.value.availableSafethCompactFormatted)
+        val db2 = DltDatabase.getInstance(app)
+        assertEquals(
+            "1.00",
+            db2.dltDao().getWalletBalancesByAddress(node2Addr).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+
+        invokeOnCleared(vm2)
+        resetDbSingleton()
+    }
+
+    @Test
+    fun nonAdminPeer_sendOneSafethTokenAndMicro_deductsInDbAndUi() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        resetDbSingleton()
+        app.deleteDatabase("dtra_quantum_dlt.db")
+        app.deleteDatabase("dtra_quantum_dlt_sealed.db")
+        app.getSharedPreferences("dtra_p2p_identity_v1", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
+
+        val node2Addr = "dtra-pq156380d9d29d488b2fb"
+        val vm = DltViewModel(app)
+        waitUntil {
+            val s = vm.uiState.value
+            !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty()
+        }
+
+        // Set up admin, fund a non-admin Sovereign Node profile with 5 SAFETH Cash, then switch to it
+        vm.updateActiveIdentityAlias("Admin Vault", "joetattooski@gmail.com")
+        waitUntil { vm.uiState.value.isTokenAdmin && vm.uiState.value.availableSafethCompactFormatted == "3,140,000,000" }
+        val db = DltDatabase.getInstance(app)
+        val repo = DltRepository(db.dltDao(), app)
+        repo.upsertPeerWallet(
+            com.example.p2p.PeerWalletSummary(
+                userId = "peer_sovereign_node_2",
+                displayName = "Sovereign Node 2",
+                walletAddress = node2Addr,
+                pgpKeyId = "0xNODE2",
+                isOnline = true
+            )
+        )
+
+        vm.createLocalIdentity("Sovereign Node")
+        waitUntil { !vm.uiState.value.isTokenAdmin && vm.uiState.value.userDisplayName == "Sovereign Node" }
+        val peerProfileId = vm.uiState.value.currentUid
+        val peerAddr = vm.uiState.value.walletAddress
+
+        // Switch back to admin to send 5 SAFETH Cash to Sovereign Node
+        val adminProfile = vm.uiState.value.availableProfiles.first { it.displayAlias == "Admin Vault" }
+        vm.switchLocalIdentity(adminProfile.peerId)
+        waitUntil { vm.uiState.value.isTokenAdmin && vm.uiState.value.currentUid == adminProfile.peerId }
+        vm.submitSafethTransfer(peerAddr, "5", "Seed Sovereign Node", isPrivate = true, selectedTokenName = "SAFETH Cash")
+        waitUntil { !vm.uiState.value.isBusy && vm.uiState.value.availableSafethCompactFormatted == "3,139,999,995" }
+
+        // Switch to non-admin Sovereign Node and send 1 SAFETH Cash via ZK TOKEN_TRANSFER
+        vm.switchLocalIdentity(peerProfileId)
+        waitUntil {
+            val s = vm.uiState.value
+            !s.isTokenAdmin && s.currentUid == peerProfileId && s.isDbBalancesSynced && s.availableSafethCompactFormatted == "5.00"
+        }
+        vm.submitSafethTransfer(node2Addr, "1", "Peer ZK 1 SAFETH", isPrivate = true, selectedTokenName = "SAFETH Cash")
+        waitUntil {
+            val s = vm.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted == "3.9995" || s.walletSendIsError)
+        }
+        assertFalse("Peer send failed: ${vm.uiState.value.walletSendMessage}", vm.uiState.value.walletSendIsError)
+        assertEquals("3.9995", vm.uiState.value.availableSafethCompactFormatted)
+        assertEquals(
+            "3.9995",
+            db.dltDao().getWalletBalancesForOwner(peerProfileId).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+        assertEquals(
+            "1.00",
+            db.dltDao().getWalletBalancesByAddress(node2Addr).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+
+        // Now test micro-SAFETH path (SAFETH_TRANSFER) by crediting 2.500 micro-SAFETH via CSV upload record
+        val signer = vm.uiState.value.validators.first { it.isLocalDeviceNode && it.ownerUid == peerProfileId }
+        val preview = com.example.dlt.CsvParsePreview(
+            fileName = "micro_seed.csv",
+            platform = com.example.dlt.DataSourcePlatform.AMAZON,
+            rowCount = 25,
+            columnCount = 2,
+            dataBytes = 1024L,
+            headers = listOf("order_id", "amount"),
+            redactedPiiColumns = emptyList(),
+            estimatedCredits = 2_500L, // 2.500 SAFETH
+            payloadSha3 = com.example.crypto.QuantumCryptoEngine.sha3_256Hex("rows=25;platform=AMAZON"),
+            sanitizedSummaryPayload = "rows=25;platform=AMAZON"
+        )
+        val csvRes = repo.submitAndSettleCsvInstant(
+            preview = preview,
+            signerNodeId = signer.id,
+            txAddress = peerAddr,
+            isPrivate = true
+        ).getOrThrow()
+        assertTrue("CSV upload should settle immediately", csvRes.second != null)
+        // Wait for VM to reflect 3.9995 + 2.500 - 0.0005 fee = 6.499
+        waitUntil { vm.uiState.value.availableSafethCompactFormatted == "6.499" }
+
+        // Send 0.5 SAFETH (routes to SAFETH_TRANSFER micro path) via ZK send
+        vm.submitSafethTransfer(node2Addr, "0.5", "Peer ZK micro 0.5", isPrivate = true, selectedTokenName = "SAFETH Cash")
+        waitUntil {
+            val s = vm.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted == "5.9985" || s.walletSendIsError)
+        }
+        assertFalse("Micro send failed: ${vm.uiState.value.walletSendMessage}", vm.uiState.value.walletSendIsError)
+        assertEquals("5.9985", vm.uiState.value.availableSafethCompactFormatted)
+        assertEquals(
+            "5.9985",
+            db.dltDao().getWalletBalancesForOwner(peerProfileId).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+        assertEquals(
+            "1.50",
+            db.dltDao().getWalletBalancesByAddress(node2Addr).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+
+        invokeOnCleared(vm)
+        resetDbSingleton()
+    }
 }
