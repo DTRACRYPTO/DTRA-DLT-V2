@@ -5,7 +5,9 @@ import com.example.crypto.EphemeralPlaintextBuffer
 import com.example.crypto.MerkleProof
 import com.example.crypto.PgpStyleKeyPair
 import com.example.crypto.SealedNftImage
+import com.example.data.BalanceLedgerEntryEntity
 import com.example.data.TokenPurchaseEntity
+import com.example.data.WalletBalanceEntity
 import com.example.dlt.AdaptiveContractState
 import com.example.dlt.BuyerDatasetPackage
 import com.example.dlt.BuyerEncryptedBundleResult
@@ -173,10 +175,32 @@ data class DltUiState(
     // HashDelta DEX Order Book
     val dexOrders: List<DexOrderListing> = emptyList(),
     val dexFeedbackMessage: String? = null,
-    val dexFeedbackIsError: Boolean = false
+    val dexFeedbackIsError: Boolean = false,
+    // Encrypted SQLCipher relational balance & ledger-entry tables across all profiles and peers
+    val dbWalletBalances: List<WalletBalanceEntity> = emptyList(),
+    val balanceLedgerEntries: List<BalanceLedgerEntryEntity> = emptyList(),
+    // Uninstall/reinstall private key & full balance recovery feedback
+    val recoveryFeedbackMessage: String? = null,
+    val recoveryFeedbackIsError: Boolean = false
 ) {
     private fun isSeededGenesisRecord(rec: LedgerRecord): Boolean {
         return rec.blockIndex in 1..2 || rec.payload.contains("seeded_genesis=true")
+    }
+
+    private fun isOwnedByMe(
+        rec: LedgerRecord,
+        nodes: Set<String>,
+        addresses: Set<String>
+    ): Boolean {
+        if (rec.signerNodeId in nodes) return true
+        val txAddr = DtraTransactionPolicy.parseTxAddress(rec)?.trim()?.lowercase(Locale.US)
+        if (!txAddr.isNullOrEmpty() && txAddr in addresses) {
+            val signerOwner = validators.firstOrNull { it.id == rec.signerNodeId }?.ownerUid?.trim().orEmpty()
+            if (signerOwner.isEmpty() || signerOwner == currentUid || signerOwner == "local_peer") {
+                return true
+            }
+        }
+        return false
     }
 
     val unreadChatCount: Int
@@ -203,11 +227,12 @@ data class DltUiState(
     val totalDataCredits: Long
         get() {
             val nodes = myNodeIds
+            val addrs = myWalletAddresses
             val confirmed = blocks.flatMap { it.records }
                 .filter {
                     !it.isTampered &&
                         it.recordType == RecordType.CSV_CONTRIBUTION &&
-                        it.signerNodeId in nodes &&
+                        isOwnedByMe(it, nodes, addrs) &&
                         !isSeededGenesisRecord(it)
                 }
                 .sumOf { it.contributionCredits }
@@ -215,7 +240,7 @@ data class DltUiState(
                 .filter {
                     !it.isTampered &&
                         it.recordType == RecordType.CSV_CONTRIBUTION &&
-                        it.signerNodeId in nodes &&
+                        isOwnedByMe(it, nodes, addrs) &&
                         !isSeededGenesisRecord(it)
                 }
                 .sumOf { it.contributionCredits }
@@ -228,11 +253,12 @@ data class DltUiState(
     val totalSafethTransferredOut: Long
         get() {
             val nodes = myNodeIds
+            val addrs = myWalletAddresses
             return (blocks.flatMap { it.records } + pendingRecords)
                 .filter {
                     !it.isTampered &&
                         it.recordType == RecordType.SAFETH_TRANSFER &&
-                        it.signerNodeId in nodes
+                        isOwnedByMe(it, nodes, addrs)
                 }
                 .sumOf { it.contributionCredits }
         }
@@ -245,7 +271,7 @@ data class DltUiState(
             return (blocks.flatMap { it.records } + pendingRecords)
                 .filter { rec ->
                     if (rec.isTampered || rec.recordType != RecordType.SAFETH_TRANSFER) return@filter false
-                    if (rec.signerNodeId in nodes) return@filter false
+                    if (isOwnedByMe(rec, nodes, targets)) return@filter false
                     val toAddr = DtraTokenRegistry.parsePayloadField(rec.payload, "to")?.trim()?.lowercase(Locale.US)
                     toAddr != null && toAddr in targets
                 }
@@ -274,10 +300,11 @@ data class DltUiState(
     val myMicroFeeTenThousandths: Long
         get() {
             val nodes = myNodeIds
+            val addrs = myWalletAddresses
             val recordFees = (blocks.flatMap { it.records } + pendingRecords)
                 .filter { rec ->
                     !rec.isTampered &&
-                        rec.signerNodeId in nodes &&
+                        isOwnedByMe(rec, nodes, addrs) &&
                         !isSeededGenesisRecord(rec) &&
                         rec.recordType in setOf(
                             RecordType.CSV_CONTRIBUTION,
@@ -301,8 +328,28 @@ data class DltUiState(
             totalSafethTransferredOut - lockedInEscrowMicro - releasedEscrowSpentMicro) * 10L -
             myMicroFeeTenThousandths
 
+    fun dbBalanceRowFor(symbol: String, accountId: String = currentUid): WalletBalanceEntity? {
+        if (accountId.isBlank()) return null
+        val cleanSym = symbol.trim().uppercase(Locale.US)
+        return dbWalletBalances.firstOrNull {
+            it.ownerUid == accountId && it.symbol.equals(cleanSym, ignoreCase = true)
+        }
+    }
+
+    val myDbWalletBalances: List<WalletBalanceEntity>
+        get() = if (currentUid.isBlank()) emptyList() else dbWalletBalances.filter { it.ownerUid == currentUid }
+
+    val recentAccountLedgerEntries: List<BalanceLedgerEntryEntity>
+        get() = if (currentUid.isBlank()) emptyList() else balanceLedgerEntries.filter { it.accountId == currentUid }
+
     val availableSafethTenThousandthsBig: BigInteger
         get() {
+            if (blocks.isEmpty() && pendingRecords.isEmpty()) {
+                val persisted = dbBalanceRowFor(DtraTokenRegistry.SAFETH_CASH.symbol)
+                    ?.tenThousandthsUnits
+                    ?.let { runCatching { BigInteger(it) }.getOrNull() }
+                if (persisted != null) return persisted.max(BigInteger.ZERO)
+            }
             val cashState = launchedTokenState(DtraTokenRegistry.SAFETH_CASH.symbol)
             val wholeUnitsBig = when {
                 isTokenAdmin && cashState?.isLaunched == true -> cashState.treasuryBalance
@@ -429,6 +476,12 @@ data class DltUiState(
 
     fun displayWholeBalanceForSymbol(symbol: String): BigInteger {
         val clean = symbol.trim().uppercase(Locale.US)
+        if (blocks.isEmpty() && pendingRecords.isEmpty()) {
+            val persistedWhole = dbBalanceRowFor(clean)
+                ?.wholeUnits
+                ?.let { runCatching { BigInteger(it) }.getOrNull() }
+            if (persistedWhole != null) return persistedWhole.max(BigInteger.ZERO)
+        }
         val state = launchedTokenState(clean)
         if (state?.spec?.isCustomOnboarded == true) {
             return receivedTokenBalances[clean] ?: BigInteger.ZERO

@@ -234,7 +234,7 @@ def main():
         with open("WHITEPAPER.md", "r", encoding="utf-8") as f:
             wp_text = f.read()
         wp_elements = layout_markdown(wp_text)
-        wp_streams = paginate(wp_elements, "DTRA Quantum Technical White Paper v18.0 (Protocol v3 | Contracts v2.1.0 | App v35.0)")
+        wp_streams = paginate(wp_elements, "DTRA Quantum Technical White Paper v19.0 (Protocol v3 | Contracts v2.1.0 | App v47.0)")
         build_pdf(wp_streams, "WHITEPAPER.pdf")
         
     # 2. Generate DTRA_QUANTUM_ARTICLE.pdf

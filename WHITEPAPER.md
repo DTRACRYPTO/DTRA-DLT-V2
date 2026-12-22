@@ -1,10 +1,10 @@
 # DTRA Quantum: Sovereign P2P Post-Quantum DAG Ledger, Primary SHA3 Hash-Ring, LaBRADOR Lattice Range Proofs, Dynamic Ring Scaling (16–128), Smart Contracts v2.1.0, and Zero-Trace Ephemeral Commerce
 
-**Technical White Paper — Version 18.0 (Protocol v3 • Contracts v2.1.0 • App v35.0)**  
+**Technical White Paper — Version 19.0 (Protocol v3 • Contracts v2.1.0 • App v47.0)**  
 **Author:** Rev. Joseph W. Lathus (`JoeTattooski@gmail.com`)  
 **Organization:** Safeth Ministries  
 **Copyright:** © 2026 Safeth Ministries. All Rights Reserved.  
-**Date:** December 20, 2026  
+**Date:** December 22, 2026  
 **Repository Identifier:** `com.aistudio.dtraquantum.vqxkzm` (`dtra-pqc-p2p-mainnet-v1`)  
 **Platform Anchor:** `SAFETH Cash (0.0.1464649)` • `SAFETH Token (SFT)` • `DTRA Token (DTRA)`  
 **Audit Status:** **In-House Audits Completed** ([`docs/IN_HOUSE_AUDIT_REPORT.md`](docs/IN_HOUSE_AUDIT_REPORT.md)) • External Review Open (**IACR Cryptology ePrint** & **NIST PQC Forum**, [`docs/EXTERNAL_AUDIT_PACKET.md`](docs/EXTERNAL_AUDIT_PACKET.md))
@@ -36,9 +36,16 @@
 
 ## 1. Executive Summary
 
-**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 35`, `versionName = "35.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build scripts, automated **GitHub Releases** APK/AAB + `SHA256SUMS.txt` publishing, and step-by-step installation docs ([`INSTALL.md`](INSTALL.md)).
+**DTRA Quantum** is a sovereign, peer-to-peer, post-quantum distributed ledger platform built in Kotlin and Jetpack Compose Material Design 3 by **Safeth Ministries** (`com.aistudio.dtraquantum.vqxkzm`, **`versionCode = 47`, `versionName = "47.0"`**, smart contract suite **`v2.1.0`**), with reproducible **Android (`build-android.sh`)** and **Windows (`build-windows.bat`)** build scripts, automated **GitHub Releases** APK/AAB + `SHA256SUMS.txt` publishing, step-by-step installation docs ([`INSTALL.md`](INSTALL.md)), and the live web companion at **`https://hashdelta-project.netlify.app/`**.
 
 **Why DTRA Quantum Is More Private Than Monero:** Where Monero remains tied to classical elliptic-curve cryptography (`Ed25519` / `CLSAG`, vulnerable to future Shor-based retroactive de-anonymization), a fixed 16-member ring size, a currency-only ledger with no native confidential commerce or messaging layer, and wallet-file view-key exposure, DTRA Quantum defends user privacy across **every layer—cryptography, ring construction, network routing, governance, commerce, and messaging**. It pairs **NIST post-quantum cryptography (`ML-DSA-65/87`, `SLH-DSA-128f`, `ML-KEM-768`, `SHA3-256`)** with a **primary first-principles SHA3-256 hash-ring**, **zero-knowledge SIS bit-range & balance proofs (`DTRA-PQ-BITRANGE-SIS-V1`)**, **dynamic ring scaling (16 → 32 → 48 → 64 → 96 → 128)**, **canonical per-coin nullifiers**, **mutually authenticated PQ-encrypted P2P sockets (`DTRA-P2P-PQCHAN-V1`)**, **hardened origin-free Dandelion++ with an explicit `STEM-CAPTURE UPPER_BOUND`**, **Orbot/Tor RFC 1928 SOCKS5 + private LAN bypass**, **cross-device 3-of-4 PQC threshold governance**, **Default-ON anonymous marketplace listings with per-trade ephemeral keys**, **salted tracking commitments that auto-delete on positive feedback**, **`FLAG_SECURE` Image NFTs**, and **RAM-only `ML-KEM-768` + `ML-DSA-65` PGP chat with zero SQLite tables**. See [Section 13.1](#131-why-dtra-quantum-is-more-private-than-monero) for the full threat-vector comparison and honest operational caveats (`PENDING_POOL`, `PENDING_TRANSPORT`, `INHERITED_MONERO_PRIOR`, and external third-party review status).
+
+**Version 19.0 (`App v47.0`) Encrypted Balance Persistence, Cross-Tab Sync & Uninstall Recovery:**
+
+1. **Encrypted Multi-User Balance Database (`DltBalanceEngine` / Room `v8` + SQLCipher):** Adds indexed `wallet_balances` and `balance_ledger_entries` tables (`MIGRATION_7_8`) inside the SQLCipher-encrypted database so balances for every local profile, paired P2P peer, and external `dtra-pq1...` address survive restarts and APK upgrades accurately.
+2. **Cross-Tab SAFETH Cash Deduction & Quorum-Safe Settlement (`DltRepository`):** Synchronizes deductions (including pending mempool transfers) consistently across Upload, Wallet, and Admin Control Wallet, publishes reactive validator ownership (`activeOwnerUidFlow` / `activeOwnerLabelFlow`) only after profile validators exist, and sets `queueOnNoQuorum = false` across all 14 quorum-required callers so failed BFT quorum calls never leave phantom pending deductions behind.
+3. **Hardened At-Rest Key Vault (`DeviceAtRestVault` & `P2pIdentityManager`):** Persists wrap mode (`ks` / `sw`) with synchronous `.commit()`, supports cross-fallback decryption, quarantines unreadable wrapped SQLCipher key blobs (`wrapped_sqlcipher_pass_quarantine_v1`) instead of deleting keys silently, and uses TEE-backed Android Keystore (avoiding StrongBox invalidation across app updates).
+4. **Uninstall / Reinstall Private Key & Balance Recovery (`WalletRecoveryEngine` & `WalletRecoveryCard`):** Exports signed full wallet-and-balance recovery keys (`DTRA-KEY-V1:`), password-protected encrypted keys (`DTRA-ENC-V1:`, `PBKDF2WithHmacSHA256` 120,000 rounds + `AES-256-GCM` over GZIP), and zero-permission SAF `.dtrabak` files, plus legacy `SovereignP2pIdentity` / `EncryptedIdentityBackup` JSON restore—verifying SHA3-256 digests, `ML-DSA-65` signatures, keypair self-tests, and admin-key pinning on import.
 
 **Version 18.0 (`App v35.0`) Mainnet Readiness Milestones:**
 
@@ -46,11 +53,11 @@
 2. **Mutually Authenticated PQ P2P Channel (`P2pSecureChannel` / `DTRA-P2P-PQCHAN-V1`):** Secures all P2P TCP sockets with ephemeral `ML-KEM-768` forward secrecy, mutual `ML-DSA` transcript authentication binding `peerId` to signing key, directional `AES-256-GCM` framing with monotonic 64-bit sequence nonces + AAD, and an 8 MiB frame cap.
 3. **Orbot / Tor RFC 1928 SOCKS5 Connectivity + LAN Bypass (`OrbotHelper` & `DtraP2pMeshEngine`):** Performs real RFC 1928 `0x05 0x01 0x00` SOCKS5 handshake probes across `127.0.0.1:9050`, `[::1]:9050`, `:9150`, and I2P `:4447`, auto-reprobes in the background and on `ON_RESUME`, bypasses Tor automatically for private RFC1918 Wi-Fi LAN peers so local mesh sync never stalls, uses unresolved DNS over SOCKS5 to prevent DNS leaks, and exposes one-tap **Connect Orbot / Re-check** buttons on the Audit and Nodes screens.
 4. **Exchange Price Oracle HTTP API (`PriceOracleApiServer` & `docs/PRICE_ORACLE_API.md`):** Adds an on-device read-only HTTP/1.1 JSON server on port `8787` (`/api/v1/prices`, `/api/v1/prices/{symbol}`, `/api/v1/ticker`, `/api/v1/health`, CORS-enabled) plus static `docs/api/v1/prices.json` so exchanges can read **`SAFETH` ($0.10)**, **`SFT` ($1.00)**, and dynamic **`DTRA` ($10.00 base)** prices directly.
-5. **Pinned PQC Treasury Admin, 1x Mainnet Genesis Launch, Non-Destructive Room Migrations & Permanent QR:** Enforces SHA3-256 pinned `ML-DSA` keys across consensus replay, adds a single **1x-use Genesis Launch** action that pins the genesis key + launches all 3 tokens + deploys all 5 contracts before locking permanently, upgrades Room SQLite (`v1..v6`) non-destructively, enables release R8 minification, adds expandable tiny QR badges + CameraX QR scanning, and completes the internal in-house audit (`docs/IN_HOUSE_AUDIT_REPORT.md`, Item #9 `IN-HOUSE DONE`).
+5. **Pinned PQC Treasury Admin, 1x Mainnet Genesis Launch, Non-Destructive Room Migrations & Permanent QR:** Enforces SHA3-256 pinned `ML-DSA` keys across consensus replay, adds a single **1x-use Genesis Launch** action that pins the genesis key + launches all 3 tokens + deploys all 5 contracts before locking permanently, upgrades Room SQLite/SQLCipher (`v1..v8`) non-destructively, enables release R8 minification, adds expandable tiny QR badges + CameraX QR scanning, and completes the internal in-house audit (`docs/IN_HOUSE_AUDIT_REPORT.md`, Item #9 `IN-HOUSE DONE`).
 
 Every centralized cloud backend—including Firebase, Cloud Firestore, and Google Sign-In—remains completely removed in favor of a **zero-server Sovereign P2P TCP + LAN NSD + hardened Dandelion++ mesh**. Every participating device operates **four active post-quantum validator nodes** (`ML-DSA-65`, `ML-DSA-65`, `ML-DSA-87`, and `SLH-DSA-128f`, each paired with `ML-KEM-768`) over `dtra-pqc-p2p-mainnet-v1`.
 
-Verified build health (**December 20, 2026**): **80 / 80 automated unit & Robolectric tests across 17 suites**, **0 Android Lint errors** (API 24+ verified), and clean R8-minified **APK (8.7 MB)** and **AAB (13 MB)** release builds.
+Verified build health (**December 22, 2026**): **103 / 103 automated unit & Robolectric tests across 22 suites**, **0 Android Lint errors** (API 24+ verified), and clean compiled Android APK/AAB release packaging.
 
 ---
 
@@ -111,9 +118,10 @@ DTRA Quantum uses a modular MVVM + Repository architecture on Android (`minSdk =
        +----------------------+-----------------------+
                               v
 +-----------------------------------------------------------------------------+
-|                     LOCAL PERSISTENCE (Room SQLite v6)                      |
+|                LOCAL PERSISTENCE (Room SQLite / SQLCipher v8)               |
 |  DltDatabase: validators, blocks, records, marketplace_items, escrows,      |
-|               nfts, token_purchases, p2p_peers                              |
+|               nfts, token_purchases, p2p_peers,                             |
+|               wallet_balances, balance_ledger_entries                       |
 |  (Zero SQLite/disk chat tables • Tracking wiped on positive feedback)       |
 +-----------------------------------------------------------------------------+
 ```
@@ -254,7 +262,7 @@ Inside **Wallet → One-Time Mainnet Genesis Launch & Admin Control Wallet** (`A
 ### 8.2 Native On-Device Execution & Upgrade Semantics (Zero Redeployment Required on Upgrade)
 
 A fundamental architectural distinction of DTRA Quantum is that smart contracts execute natively on-device as compiled Kotlin code inside `DtraSmartContractEngine` and `DtraContractRegistry`:
-1. **Immediate Execution Upon App Update:** Installing this build (`App v35.0`) immediately activates all updated contract logic across all five contracts (`DtraProductMarketV1`, `DtraEscrowTrackFeedbackV1`, `DtraCsvSafethSwapV1`, `DtraWalletVaultV1`, `DtraConfidentialPrivacyV1`). Room SQLite (`v1..v6`) executes non-destructive migrations (`MIGRATION_1_2` .. `MIGRATION_5_6`) so stored blocks, escrows, NFTs, and peers are preserved across upgrades.
+1. **Immediate Execution Upon App Update:** Installing this build (`App v47.0`) immediately activates all updated contract logic across all five contracts (`DtraProductMarketV1`, `DtraEscrowTrackFeedbackV1`, `DtraCsvSafethSwapV1`, `DtraWalletVaultV1`, `DtraConfidentialPrivacyV1`). Room SQLite/SQLCipher (`v1..v8`) executes non-destructive migrations (`MIGRATION_1_2` .. `MIGRATION_7_8`) so stored blocks, escrows, NFTs, peers, and multi-user balance tables are preserved accurately across upgrades.
 2. **Role of the Threshold Reset Action:** The "Threshold Reset & Redeploy 5 SC (3/4 Devices)" button in the Admin Control Wallet is strictly an administrative maintenance mechanism used only if validators need to wipe runtime caches under 3-of-4 PQ-authenticated peer consensus. It is **not** required for smart contract upgrades.
 
 ---
@@ -285,6 +293,36 @@ To allow cryptocurrency exchanges, aggregators, and external dashboards to read 
 
 - **Strictly Read-Only & Zero Secrets:** Supports `GET`, `HEAD`, and `OPTIONS` (CORS `Access-Control-Allow-Origin: *`, `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=15`); returns `405 Method Not Allowed` on writes and never exposes private keys, wallet addresses, or balances.
 - **24/7 Public HTTPS Exchange Distribution:** For external exchanges unable to dial a mobile phone behind NAT, the repository also publishes the canonical baseline snapshot at [`docs/api/v1/prices.json`](docs/api/v1/prices.json) (servable via GitHub Pages HTTPS) alongside TLS reverse-proxy guidance in [`docs/PRICE_ORACLE_API.md`](docs/PRICE_ORACLE_API.md) for live dynamic `DTRA` quotes.
+
+### 9.2 Encrypted Multi-User Balance Database & Quorum-Safe Sync (`Room v8` / SQLCipher)
+
+To guarantee exact balance fidelity across APK version upgrades, profile switches, and cross-tab views, `DltDatabase` (`version = 8`, encrypted at rest via SQLCipher) introduces two indexed relational balance tables via non-destructive **`MIGRATION_7_8`**:
+
+- **`wallet_balances`:** Indexed by `ownerUid`, `walletAddress`, and `symbol`; stores the authoritative computed balance snapshot for every local profile, paired P2P peer, and external `dtra-pq1...` address (including pending mempool adjustments).
+- **`balance_ledger_entries`:** Indexed by `accountId`, `walletAddress`, `recordId`, and `symbol`; records the full double-entry style credit/debit history derived deterministically from sealed DAG blocks and pending records so every balance change is auditable.
+
+**Deterministic Reconciliation & Cross-Tab Fixes:**
+- **`DltBalanceEngine`:** Replays sealed DAG blocks and pending mempool records uniformly using integer `BigInteger` units (ten-thousandths of a `SAFETH` for `0.0005` reserve precision), registering profile addresses, paired peer addresses, and external recipient addresses automatically. Upload, Wallet, and Admin Control Wallet screens all read from the same reconciled balance state so outgoing sends (for example, sending `10 SAFETH Cash` to a paired peer such as Sovereign Node 2) deduct immediately across every tab.
+- **Quorum-Failure Phantom-Record Guard (`queueOnNoQuorum = false`):** Previously, when a quorum-required treasury send failed to achieve BFT quorum, `settleInstantRecords` could still insert a pending record that deducted balances locally without sealing. All **14** quorum-required callers in `DltRepository.kt` now pass `queueOnNoQuorum = false`, preventing phantom pending deductions on failed consensus rounds.
+- **Reactive Validator Ownership Ordering:** When switching active local profiles inside `ensureSharedNetworkInitialized(...)`, `activeOwnerUidFlow` and `activeOwnerLabelFlow` are now published *after* the profile's four local validators are created or claimed, preventing transient initialization races during profile switches and token onboarding.
+- **Plaintext-to-SQLCipher Migration Safety:** `DltDatabase` migrates legacy plaintext SQLite databases into SQLCipher safely inside `runCatching`, force-opening the encrypted database immediately so key/cipher mismatches surface deterministically rather than failing lazily during UI writes.
+
+### 9.3 Key Vault Hardening & Uninstall/Reinstall Full Wallet Recovery
+
+Because Android deletes app-private SQLCipher storage and Keystore keys on uninstall, DTRA Quantum v19.0 pairs hardened at-rest key management with a verifiable, zero-permission **Uninstall / Reinstall Private Key & Balance Recovery** system (`WalletRecoveryEngine.kt` + `WalletRecoveryCard.kt` on both **Wallet** and **Identity Vault** screens):
+
+1. **At-Rest Key Vault Hardening (`DeviceAtRestVault.kt` & `P2pIdentityManager.kt`):**
+   - Explicitly tracks the active wrap mode (`vault_wrap_mode_v1`: `ks` for TEE AndroidKeyStore vs. `sw` for software AES-256-GCM) with synchronous `.commit()` writes and cross-mode decryption fallback.
+   - Avoids StrongBox key invalidation quirks across OS/app updates by preferring TEE-backed AndroidKeyStore.
+   - **Quarantines instead of deleting:** If a wrapped SQLCipher passphrase blob ever fails to decrypt, it is moved to `wrapped_sqlcipher_pass_quarantine_v1` rather than silently erased, preserving recoverability.
+2. **Signed & Encrypted Recovery Formats (`WalletRecoveryEngine.kt`):**
+   - **`DTRA-KEY-V1:`** — GZIP-compressed full recovery bundle containing the user's PQ identity keys, optional validator key DTOs (`RecoveryValidatorKeyDto`), ledger records/blocks, and balances, protected by a `SHA3-256` integrity digest and `ML-DSA-65` signature.
+   - **`DTRA-ENC-V1:`** — Same compressed signed bundle wrapped with **`PBKDF2WithHmacSHA256` (`120,000` iterations)** + **`AES-256-GCM`** when a user passphrase is supplied.
+   - **`.dtrabak` Backup Files (Zero Storage Permissions):** Exported and imported through Android's Storage Access Framework (`CreateDocument` / `OpenDocument`) with zero broad storage permissions required.
+   - **Legacy Compatibility:** `decodeRecoveryInput(...)` also restores legacy `EncryptedIdentityBackup` and `SovereignP2pIdentity` JSON payloads seamlessly.
+3. **Import Verification & Safe Chain Restoration (`DltRepository.restoreFromRecoveryBundle`):**
+   - Runs a live `ML-DSA-65` sign/verify keypair self-test, verifies `SHA3-256` bundle integrity and signature (rejecting tampered keys or wrong passphrases unconditionally), and validates pinned admin keys (`importRestoredIdentity(..., verifiedAdminPinSha3)`).
+   - **Fresh Install vs. Active Ledger:** On a fresh auto-seeded reinstall (`isFreshAutoSeededChain`), the restored chain safely replaces the empty placeholder genesis state so old balances, admin authority, and paired peer records return immediately; on an already-active device ledger, recovery merges non-destructively while preserving other local profiles.
 
 ---
 
@@ -381,7 +419,7 @@ A rigorous comparison highlights **where DTRA Quantum is more private and struct
 | **Reset / Upgrade Governance** | Hardfork / community consensus | **Cross-device 3-of-4 PQ-authenticated quorum (`DTRA-THRESHOLD-RESET-V2`)** + pinned PQC treasury keys + 1x genesis launch | **DTRA Stronger** |
 | **Zero-Trace Marketplace & Escrow** | Currency layer only (external third-party markets leak metadata) | Native **Default-ON anonymous listings**, per-trade ephemeral keys, **2-of-3 HTLC escrow**, salted `SHA3-256` tracking commitments, **auto-delete on positive feedback**, `FLAG_SECURE` NFTs | **DTRA Stronger** |
 | **Ephemeral Private Messaging** | None built in | Native **RAM-only `ML-KEM-768` + `ML-DSA-65` PGP chat** (`CharArray` zero-fill, TTL/burn-after-read, `FLAG_SECURE`, zero SQLite tables) | **DTRA Stronger** |
-| **Key Vault & View-Key Hygiene** | Encrypted wallet file; view keys often shared with light servers | **Android Keystore/StrongBox `AES-256-GCM` vault**, `PBKDF2WithHmacSHA256` backups, view-key delegation strictly **OFF** by default | **DTRA Stronger** |
+| **Key Vault & Uninstall Recovery** | Encrypted wallet file; view keys often shared with light servers | **TEE Keystore `AES-256-GCM` vault** (wrap-mode + quarantine), **`DTRA-KEY-V1` / `DTRA-ENC-V1` (120k PBKDF2)** `.dtrabak` full recovery, view-key **OFF** | **DTRA Stronger** |
 | **Live On-Device Parity Auditing** | External explorers / third-party docs | Built-in **10-point `MoneroParityGate`** + completed in-house audit (`docs/IN_HOUSE_AUDIT_REPORT.md`) + `AuditScreen` | **DTRA Stronger** |
 | **Pool Depth (Operational Today)** | **~10^8 UTXOs** | Fresh genesis (`< 2,000` outputs/asset, amber bootstrapping banner, strictly honest `PENDING_POOL`) | **Monero Ahead Today (Operational)** |
 | **External Cryptanalysis History** | **Years of public CLSAG, Bulletproofs+ & Dandelion++ review** | **In-house audits completed** (`IN-HOUSE DONE`); independent external IACR ePrint / NIST PQC Forum review still open | **Monero Ahead Today (External Longevity)** |
@@ -427,30 +465,35 @@ Exact runtime mapping from `MoneroParityGate.evaluate(...)` in `DagPrivacyPrimit
 - **Windows (`build-windows.bat [debug|release]`):** PowerShell keystore restoration + Windows Gradle debug/release builds.
 - **GitHub Actions (`.github/workflows/build.yml`):** Dual-runner CI (`ubuntu-latest` + `windows-latest`) running unit tests, `lintDebug`, R8 release packaging, and automatic **GitHub Releases** publishing on `v*` tags.
 
-### 14.3 Verified Automated Test Suite Breakdown (**80 / 80 Tests** Across 17 Suites)
+### 14.3 Verified Automated Test Suite Breakdown (**103 / 103 Tests** Across 22 Suites)
 
-Suite counts verified against `@Test` annotations in `app/src/test/java/com/example/*.kt` (**80 / 80 passing**, **0 Android Lint errors** in the December 20, 2026 run):
+Suite counts verified against `@Test` annotations in `app/src/test/java/com/example/*.kt` (**103 / 103 passing** in `./gradlew :app:testDebugUnitTest`, **December 22, 2026**):
 
 | Test Suite | Tests | Passed | Coverage Summary |
 |---|---|---|---|
-| `DagRingSignatureTest` | `1` | `1` | `>= 16` decoy ring, canonical nullifier invariance, `ML-LSAG v2` sign/verify, Key Image double-spend check, `ML-KEM-768` stealth scan |
-| `MainnetHardeningSecurityTest` | `4` | `4` | Real ZK `DTRA-PQ-BITRANGE-SIS-V1` proof & tamper/legacy rejection, pinned PQC admin enforcement & spoofed-email rejection, `DTRA-P2P-PQCHAN-V1` handshake/tamper rejection, non-destructive Room migrations (`v1..v6`) |
-| `OrbotSocks5ProxyTest` | `3` | `3` | RFC 1928 SOCKS5 handshake acceptance, non-SOCKS5 listener rejection, private LAN/loopback proxy bypass rules |
-| `PriceOracleApiServerTest` | `3` | `3` | HTTP `/api/v1/prices`, `/api/v1/prices/{symbol}`, `/api/v1/ticker`, `/api/v1/health`, CORS `OPTIONS`, `404` unknown symbol, read-only `405` enforcement |
-| `PrivacyHardeningP0ToP3Test` | `14` | `14` | Spoofed nonce & `samplerVersion` mismatch rejection, gamma replay determinism, bucket conservation, stem-capture `UPPER_BOUND`, per-bucket `GammaCalibrationTool` gate, `PENDING_TRANSPORT` vs `PASS`, cross-device 3/4 PQ quorum, hybrid-network LAN sync, tracking auto-delete, `PqRangeProofEngine` contract output, dynamic ring scaling (16–128), SHA3-256 primary ring, 10-point parity gate |
-| `QrCodeUtilsTest` | `4` | `4` | Permanent `dtra-pq1...` & `dtra-peer://` QR encoding/decoding & validation |
-| `SmartContractV2AndOneClickLaunchTest` | `6` | `6` | All 5 v2.1.0 contracts, one-click launch, anonymous market listings, optional ring proof rejection |
-| `EphemeralPgpChatTest` | `3` | `3` | `ML-KEM-768 + ML-DSA-65` PGP seal/open, TTL expiry, `CharArray` zero-fill, zero Room chat tables, live TCP chat + `ChatWipeSignal` |
-| `P2pMeshTest` | `1` | `1` | `.onion` invite URI (no raw IP leak), LAN rendezvous, dual-peer loopback encrypted TCP handshake & Dandelion++ Room sync |
-| `PlatformStressTest` | `5` | `5` | 16-node cluster, 24 KEM handshakes, 70 burst calls, 20 exploit waves, 20-round/100-record audit, E2E ZK listing & escrow |
+| `DagRingSignatureTest` | `1` | `1` | `>= 16` decoy ring, canonical nullifier invariance, `ML-LSAG v2` sign/verify, Key Image double-spend, stealth scan |
 | `DltQuantumTest` | `7` | `7` | `ML-DSA`, `SLH-DSA`, `ML-KEM-768`, CSV PII redaction, contract registry, PGP/HTLC verification, Image NFT vault |
-| `DtraTokenRegistryTest` | `10` | `10` | `SAFETH`, `SFT` (`21M`), `DTRA` (`10M`) caps, pinned PQC & minter authorization, treasury sends & conservation |
 | `DtraPriceOracleTest` | `3` | `3` | `$0.10` / `$1.00` pegs, dynamic DTRA upward demand & surplus valuation |
+| `DtraTokenRegistryTest` | `10` | `10` | `SAFETH`, `SFT` (`21M`), `DTRA` (`10M`) caps, pinned PQC & minter auth, treasury sends & conservation |
 | `DtraTransactionPolicyTest` | `5` | `5` | CSPRNG `dtra-pq1...` rotation, `0.0005 SAFETH` BigInteger reserve math |
-| `TokenPurchaseManagerTest` | `9` | `9` | Cash App `$Safeth`, BTC/HBAR/ETH public chain matching, MoonPay rails |
+| `EndToEndSystemVerificationTest` | `5` | `5` | Full multi-component PQC ledger, escrow, smart contract, and balance flow verification |
+| `EphemeralPgpChatTest` | `5` | `5` | `ML-KEM-768 + ML-DSA-65` PGP seal/open, TTL expiry, `CharArray` zero-fill, zero chat tables, live TCP + wipe |
 | `ExampleRobolectricTest` | `1` | `1` | Android app context & string resources |
 | `ExampleUnitTest` | `1` | `1` | JVM baseline smoke check |
-| **Total** | **`80`** | **`80`** | **100% Pass** — clean R8 release APK (`8.7 MB`), AAB (`13 MB`), and `0` Lint errors |
+| `GenesisPersistenceRestartTest` | `4` | `4` | Cross-restart SQLCipher persistence, SAFETH send deduction, pending-empty check on failed quorum |
+| `HashDeltaDtraTest` | `4` | `4` | Company/user token onboarding, live balance reads across restart, HashDelta Netlify integration |
+| `MainnetHardeningSecurityTest` | `5` | `5` | `DTRA-PQ-BITRANGE-SIS-V1` proof/tamper rejection, pinned admin enforcement, PQ channel auth, Room migrations |
+| `MainnetPrivacyUpgradesTest` | `4` | `4` | Mainnet privacy hardening checks across range proofs, stealth envelopes, and relay metadata |
+| `OrbotSocks5ProxyTest` | `4` | `4` | RFC 1928 SOCKS5 handshake acceptance, non-SOCKS5 rejection, private LAN/loopback proxy bypass rules |
+| `P2pMeshTest` | `1` | `1` | `.onion` invite URI (no raw IP leak), LAN rendezvous, dual-peer loopback PQ TCP & Dandelion++ Room sync |
+| `PlatformStressTest` | `5` | `5` | 16-node cluster, 24 KEM handshakes, 70 burst calls, 20 exploit waves, 20-round/100-record audit, ZK escrow |
+| `PriceOracleApiServerTest` | `3` | `3` | HTTP `/api/v1/prices`, `/{symbol}`, `/ticker`, `/health`, CORS `OPTIONS`, `404` / read-only `405` |
+| `PrivacyHardeningP0ToP3Test` | `14` | `14` | Nullifier/sampler mismatch rejection, gamma replay, bucket conservation, stem bound, 3/4 quorum, parity gate |
+| `QrCodeUtilsTest` | `4` | `4` | Permanent `dtra-pq1...` & `dtra-peer://` QR encoding/decoding & validation |
+| `SmartContractV2AndOneClickLaunchTest` | `6` | `6` | All 5 v2.1.0 contracts, one-click launch, anonymous market listings, optional ring proof rejection |
+| `TokenPurchaseManagerTest` | `9` | `9` | Cash App `$Safeth`, BTC/HBAR/ETH public chain matching, MoonPay rails |
+| `WalletUninstallRecoveryTest` | `2` | `2` | Encrypted `DTRA-ENC-V1` full wipe/reinstall recovery, wrong-pass & tamper rejection, legacy JSON restore |
+| **Total** | **`103`** | **`103`** | **100% Pass** — clean compilation and R8-ready release packaging |
 
 ---
 
@@ -460,8 +503,8 @@ Suite counts verified against `@Test` annotations in `app/src/test/java/com/exam
 /
 ├── README.md                                  # Repository overview, API & release guide
 ├── INSTALL.md                                 # End-user & maintainer Android install instructions
-├── WHITEPAPER.md                              # Technical White Paper v18.0 (App v35.0)
-├── WHITEPAPER.pdf                             # Synchronized PDF White Paper
+├── WHITEPAPER.md                              # Technical White Paper v19.0 (App v47.0)
+├── WHITEPAPER.pdf                             # Synchronized PDF White Paper (mirrored to netlify-site/docs/)
 ├── DTRA_QUANTUM_ARTICLE.md                    # Protocol Overview Article
 ├── DTRA_QUANTUM_ARTICLE.pdf                   # Synchronized PDF Article
 ├── docs/
@@ -485,9 +528,11 @@ Suite counts verified against `@Test` annotations in `app/src/test/java/com/exam
     │   │   ├── P2pSecureChannel.kt            # DTRA-P2P-PQCHAN-V1 (ML-KEM-768 + ML-DSA + AES-256-GCM)
     │   │   ├── DtraP2pMeshEngine.kt           # TCP, NSD, RFC 1928 Orbot/I2P probe + LAN bypass, Dandelion++
     │   │   ├── OrbotHelper.kt                 # Zero-permission Tor/I2P detection & Orbot START wake-up
-    │   │   ├── P2pIdentityManager.kt          # Keystore AES-GCM vault, PQC admin key pinning, PBKDF2 backup
+    │   │   ├── P2pIdentityManager.kt          # Keystore AES-GCM vault, PQC admin key pinning, restored import
+    │   │   ├── WalletRecoveryEngine.kt        # DTRA-KEY-V1 / DTRA-ENC-V1 (120k PBKDF2) + .dtrabak recovery
     │   │   └── P2pProtocol.kt                 # Onion invites, tracking-stripped escrow DTOs
     │   ├── crypto/
+    │   │   ├── DeviceAtRestVault.kt           # SQLCipher key wrap-mode (ks/sw), cross-fallback & quarantine
     │   │   ├── QuantumCryptoEngine.kt         # ML-KEM-768, ML-DSA-65/87, SLH-DSA-128f, SHA3/SHAKE
     │   │   ├── PqRangeProofEngine.kt          # DTRA-PQ-BITRANGE-SIS-V1 64-bit OR-proof + balance Sigma
     │   │   ├── DagRingSignatureEngine.kt      # Canonical nullifiers, dynamic 16–128 rings, GAMMA-AGE-V1
@@ -505,13 +550,15 @@ Suite counts verified against `@Test` annotations in `app/src/test/java/com/exam
     │   │   ├── DtraSmartContractEngine.kt     # v2.1.0 runtime, 3/4 PQ-authenticated threshold reset quorum
     │   │   └── contracts/                     # 5 v2.1.0 contracts + DtraContractRegistry
     │   ├── data/
-    │   │   ├── DltDatabase.kt / DltDao.kt     # Room v6 + non-destructive MIGRATION_1_2..5_6 + purge queries
-    │   │   └── DltRepository.kt               # P2P merge, auto-delete tracking on positive feedback
+    │   │   ├── DltDatabase.kt / DltDao.kt     # SQLCipher Room v8 + MIGRATION_1_2..7_8 + purge queries
+    │   │   ├── DltEntities.kt                 # Incl. wallet_balances & balance_ledger_entries
+    │   │   ├── DltBalanceEngine.kt            # Deterministic multi-user balance & ledger reconciliation
+    │   │   └── DltRepository.kt               # P2P merge, quorum-safe writes, full recovery export/import
     │   └── ui/
-    │       ├── DltViewModel.kt                # StateFlow orchestration, 1x genesis launch, Price API & Orbot
+    │       ├── DltViewModel.kt                # StateFlow orchestration, 1x genesis, recovery, Price API
     │       ├── screens/                       # Upload, MarketEscrow, Ledger, Wallet, Audit, Nodes, Messages, IdentityVault
-    │       └── components/                    # ExpandableTinyQrCode, QrScannerDialog, AdminTreasuryControlCard, BuyTokensCard
-    └── test/java/com/example/                 # 17 test suites (80/80 passing)
+    │       └── components/                    # WalletRecoveryCard, ExpandableTinyQrCode, QrScannerDialog, AdminTreasuryControlCard, BuyTokensCard
+    └── test/java/com/example/                 # 22 test suites (103/103 passing)
 ```
 
 ---
@@ -523,7 +570,7 @@ Suite counts verified against `@Test` annotations in `app/src/test/java/com/exam
 3. **Unvalidated Gamma Prior:** `GAMMA-AGE-V1` constants (`19.28` / `1.61`) are inherited from Monero and remain labeled `INHERITED_MONERO_PRIOR_UNVALIDATED_ON_DTRA` until re-fitted on `>= 500` global / `>= 200` per-bucket real DTRA testnet spends.
 4. **Stem-Capture Bound Assumptions:** `STEM-CAPTURE UPPER_BOUND ≤ 1 - (1 - k/N)^h` covers **stem-hop capture only** under independent uniform stem selection; it does **not** bound timing correlation (120–650 ms hop delay is a mitigation, not a proven bound), fluff-phase correlation, or non-uniform graph topologies.
 5. **Real-World Pool & Network Diversity:** Fresh genesis nodes accurately display `PENDING_POOL` (`< 2,000` spend outputs; `< 4` `/24` subnets).
-6. **Hardware Keystore vs. JVM CI:** Physical Android devices use StrongBox/TEE-backed Android Keystore AES-256-GCM; non-Keystore JVM test hosts fall back gracefully to software AES-256-GCM.
+6. **Hardware Keystore, Uninstall Scope & JVM CI:** Physical Android devices use TEE-backed Android Keystore AES-256-GCM (avoiding StrongBox invalidation quirks across updates), while non-Keystore JVM test hosts fall back gracefully to software AES-256-GCM (`sw` wrap mode). Because Android removes app-private databases and Keystore keys upon uninstall, users must export a `DTRA-KEY-V1` / `DTRA-ENC-V1` recovery key or `.dtrabak` backup before uninstalling to restore balances and keys on reinstall.
 7. **Compact SIS Range Proof Parameters (`PqRangeProofEngine`):** `DTRA-PQ-BITRANGE-SIS-V1` executes real 64-bit CDS 1-out-of-2 OR-proofs and balance Sigma proofs (`$Q = 2^{127}-1, N=16, K=3$`) rather than simulated norms, using compact ring dimensions for mobile speed (~305 ms prove / ~120 ms verify) and awaiting external cryptographic peer review.
 8. **Exchange Price API Availability:** Port `8787` on a mobile device reaches LAN/VPN/tunnel callers while the app is open; always-on public HTTPS consumption by external exchanges requires either GitHub Pages serving [`docs/api/v1/prices.json`](docs/api/v1/prices.json) or an always-on TLS reverse proxy in front of a dedicated node.
 9. **Least-Privilege Permissions:** Only `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`, `POST_NOTIFICATIONS`, and optional `CAMERA` (`android:required="false"`) are declared; broad storage permissions are omitted in favor of zero-permission Android pickers.

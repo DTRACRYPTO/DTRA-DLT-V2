@@ -25,9 +25,10 @@ import java.io.File
         NftEntity::class,
         TokenPurchaseEntity::class,
         P2pPeerEntity::class,
-        WalletBalanceEntity::class
+        WalletBalanceEntity::class,
+        BalanceLedgerEntryEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class DltDatabase : RoomDatabase() {
@@ -327,6 +328,34 @@ abstract class DltDatabase : RoomDatabase() {
                 )
                 """.trimIndent()
             )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_wallet_balances_owner_uid` ON `wallet_balances` (`ownerUid`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_wallet_balances_wallet_address` ON `wallet_balances` (`walletAddress`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_wallet_balances_symbol` ON `wallet_balances` (`symbol`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `balance_ledger_entries` (
+                    `entryId` TEXT NOT NULL PRIMARY KEY,
+                    `recordId` TEXT NOT NULL,
+                    `blockIndex` INTEGER NOT NULL,
+                    `consensusRound` INTEGER NOT NULL,
+                    `accountId` TEXT NOT NULL,
+                    `walletAddress` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `symbol` TEXT NOT NULL,
+                    `deltaTenThousandths` TEXT NOT NULL,
+                    `balanceAfterTenThousandths` TEXT NOT NULL,
+                    `counterpartyAddress` TEXT NOT NULL,
+                    `entryType` TEXT NOT NULL,
+                    `memo` TEXT NOT NULL,
+                    `timestampMillis` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_ledger_entries_account_id` ON `balance_ledger_entries` (`accountId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_ledger_entries_wallet_address` ON `balance_ledger_entries` (`walletAddress`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_ledger_entries_record_id` ON `balance_ledger_entries` (`recordId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_ledger_entries_symbol` ON `balance_ledger_entries` (`symbol`)")
         }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -347,6 +376,9 @@ abstract class DltDatabase : RoomDatabase() {
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) = ensureAllV6SchemaObjects(db)
         }
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) = ensureAllV6SchemaObjects(db)
+        }
 
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
@@ -354,7 +386,8 @@ abstract class DltDatabase : RoomDatabase() {
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
         )
 
         @Volatile
@@ -371,7 +404,7 @@ abstract class DltDatabase : RoomDatabase() {
             val srcHelper = FrameworkSQLiteOpenHelperFactory().create(
                 SupportSQLiteOpenHelper.Configuration.builder(appCtx)
                     .name(plainDbFile.absolutePath)
-                    .callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                    .callback(object : SupportSQLiteOpenHelper.Callback(8) {
                         override fun onCreate(db: SupportSQLiteDatabase) = Unit
                         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                     })
@@ -389,7 +422,8 @@ abstract class DltDatabase : RoomDatabase() {
                     "dtra_nfts",
                     "token_purchases",
                     "p2p_peers",
-                    "wallet_balances"
+                    "wallet_balances",
+                    "balance_ledger_entries"
                 )
                 destDb.beginTransaction()
                 try {
@@ -444,14 +478,12 @@ abstract class DltDatabase : RoomDatabase() {
                 INSTANCE ?: run {
                     val sqlCipherReady = tryLoadSqlCipherNative()
                     val plainFile = appCtx.getDatabasePath(PLAIN_DB_NAME)
-                    val sealedFile = appCtx.getDatabasePath(SEALED_DB_NAME)
-                    val needsPlainToSealedCopy = sqlCipherReady && plainFile.exists() && !sealedFile.exists()
 
                     val db = if (sqlCipherReady) {
                         runCatching {
                             val passphrase = DeviceAtRestVault.getOrCreateDatabasePassphrase(appCtx)
                             val cipherFactory = SupportOpenHelperFactory(passphrase)
-                            Room.databaseBuilder(
+                            val candidate = Room.databaseBuilder(
                                 appCtx,
                                 DltDatabase::class.java,
                                 SEALED_DB_NAME
@@ -459,10 +491,15 @@ abstract class DltDatabase : RoomDatabase() {
                                 .openHelperFactory(cipherFactory)
                                 .addMigrations(*ALL_MIGRATIONS)
                                 .addCallback(object : Callback() {
+                                    override fun onCreate(db: SupportSQLiteDatabase) {
+                                        super.onCreate(db)
+                                        ensureAllV6SchemaObjects(db)
+                                    }
+
                                     override fun onOpen(db: SupportSQLiteDatabase) {
                                         super.onOpen(db)
                                         ensureAllV6SchemaObjects(db)
-                                        if (needsPlainToSealedCopy && plainFile.exists()) {
+                                        if (plainFile.exists() && plainFile.length() > 0L) {
                                             val alreadyHasBlocks = db.query("SELECT COUNT(*) FROM `blocks`").use {
                                                 it.moveToFirst() && it.getLong(0) > 0L
                                             }
@@ -479,24 +516,42 @@ abstract class DltDatabase : RoomDatabase() {
                                     }
                                 })
                                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                                .build().also {
-                                    sqlCipherActive = true
-                                    inMemoryFallbackActive = false
-                                }
+                                .build()
+                            // Force-open SQLCipher DB inside runCatching so key/cipher mismatches cannot fail lazily later.
+                            candidate.openHelper.writableDatabase
+                            sqlCipherActive = true
+                            inMemoryFallbackActive = false
+                            candidate
+                        }.onFailure { err ->
+                            android.util.Log.e("DltDatabase", "SQLCipher DB open failed: ${err.message}", err)
                         }.getOrNull()
                     } else {
                         null
                     } ?: run {
                         sqlCipherActive = false
                         runCatching {
-                            Room.databaseBuilder(
+                            val candidate = Room.databaseBuilder(
                                 appCtx,
                                 DltDatabase::class.java,
                                 PLAIN_DB_NAME
                             )
                                 .addMigrations(*ALL_MIGRATIONS)
+                                .addCallback(object : Callback() {
+                                    override fun onCreate(db: SupportSQLiteDatabase) {
+                                        super.onCreate(db)
+                                        ensureAllV6SchemaObjects(db)
+                                    }
+
+                                    override fun onOpen(db: SupportSQLiteDatabase) {
+                                        super.onOpen(db)
+                                        ensureAllV6SchemaObjects(db)
+                                    }
+                                })
                                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                                .build().also { inMemoryFallbackActive = false }
+                                .build()
+                            candidate.openHelper.writableDatabase
+                            inMemoryFallbackActive = false
+                            candidate
                         }.getOrElse { err ->
                             android.util.Log.e(
                                 "DltDatabase",

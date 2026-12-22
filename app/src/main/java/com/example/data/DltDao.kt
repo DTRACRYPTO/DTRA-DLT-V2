@@ -174,6 +174,42 @@ interface DltDao {
     @Query("SELECT * FROM wallet_balances WHERE ownerUid = :ownerUid ORDER BY symbol ASC")
     suspend fun getWalletBalancesForOwner(ownerUid: String): List<WalletBalanceEntity>
 
+    @Query("SELECT * FROM wallet_balances WHERE LOWER(walletAddress) = LOWER(:walletAddress) ORDER BY symbol ASC")
+    suspend fun getWalletBalancesByAddress(walletAddress: String): List<WalletBalanceEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWalletBalances(balances: List<WalletBalanceEntity>)
+
+    @Query("DELETE FROM wallet_balances")
+    suspend fun clearWalletBalances()
+
+    @Query("SELECT * FROM balance_ledger_entries ORDER BY timestampMillis DESC, consensusRound DESC")
+    fun observeBalanceLedgerEntries(): Flow<List<BalanceLedgerEntryEntity>>
+
+    @Query("SELECT * FROM balance_ledger_entries ORDER BY timestampMillis ASC, consensusRound ASC")
+    suspend fun getBalanceLedgerEntriesOnce(): List<BalanceLedgerEntryEntity>
+
+    @Query("SELECT * FROM balance_ledger_entries WHERE accountId = :accountId ORDER BY timestampMillis DESC, consensusRound DESC")
+    suspend fun getBalanceLedgerEntriesForAccount(accountId: String): List<BalanceLedgerEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBalanceLedgerEntries(entries: List<BalanceLedgerEntryEntity>)
+
+    @Query("DELETE FROM balance_ledger_entries")
+    suspend fun clearBalanceLedgerEntries()
+
+    @Transaction
+    suspend fun replaceAllBalancesAndLedgerEntries(
+        balances: List<WalletBalanceEntity>,
+        entries: List<BalanceLedgerEntryEntity>
+    ) {
+        clearWalletBalances()
+        if (balances.isNotEmpty()) {
+            upsertWalletBalances(balances)
+        }
+        clearBalanceLedgerEntries()
+        if (entries.isNotEmpty()) {
+            upsertBalanceLedgerEntries(entries)
+        }
+    }
 }

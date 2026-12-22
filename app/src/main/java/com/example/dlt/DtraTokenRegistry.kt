@@ -300,7 +300,7 @@ object DtraTokenRegistry {
     // Safety guard on single mint batch size (total supply remains unlimited for SAFETH Cash).
     val MAX_SINGLE_MINT_BATCH: BigInteger = BigInteger("1000000000000")
 
-    private const val ISSUER_AUTH_MARKER = ";issuer_pub="
+    internal const val ISSUER_AUTH_MARKER = ";issuer_pub="
 
     fun appendIssuerAuthorization(
         payload: String,
@@ -498,15 +498,19 @@ object DtraTokenRegistry {
         // can spoof subsequent TOKEN_LAUNCH / TOKEN_MINT / TREASURY_SEND records.
         val explicitPins = pinnedAdminKeySha3s.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
         var lockedGenesisAdminKeySha3: String? = null
+        var lockedGenesisOwnerUid: String? = null
+        var lockedGenesisClusterPrefix: String? = null
+        var lockedGenesisEmbeddedSha3: String? = null
         fun signerKeyMatchesAdmin(rec: LedgerRecord, allowLockFirstLaunch: Boolean): Boolean {
             if (validatorsById.isEmpty() && explicitPins.isEmpty()) return true
+            val embeddedSha3 = extractVerifiedEmbeddedAdminKeySha3(rec.payload)
             if (explicitPins.isNotEmpty()) {
                 val signer = validatorsById[rec.signerNodeId]
                 val signerKeySha3 = signer?.let { computePublicKeySha3(it.sigPublicKeyBase64) }.orEmpty()
                 if (signerKeySha3.isNotEmpty() && signerKeySha3 in explicitPins) {
                     return true
                 }
-                if (verifyEmbeddedAdminAuthorization(rec.payload, explicitPins)) {
+                if (embeddedSha3 != null && embeddedSha3 in explicitPins) {
                     return true
                 }
                 // Genesis launch records for native charter tokens are part of DAG genesis and always recognized
@@ -518,12 +522,33 @@ object DtraTokenRegistry {
             val signer = validatorsById[rec.signerNodeId] ?: return true
             val signerKeySha3 = computePublicKeySha3(signer.sigPublicKeyBase64)
             if (signerKeySha3.isEmpty()) return false
+            val signerOwnerUid = signer.ownerUid.trim()
+            val signerClusterPrefix = signer.id.substringBefore("_node_", missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+            if (lockedGenesisEmbeddedSha3 != null && embeddedSha3 != null) {
+                return embeddedSha3 == lockedGenesisEmbeddedSha3
+            }
             val locked = lockedGenesisAdminKeySha3
             if (locked != null) {
-                return signerKeySha3 == locked
+                if (signerKeySha3 == locked) return true
+                if (lockedGenesisOwnerUid != null && lockedGenesisOwnerUid != "local_peer" && signerOwnerUid == lockedGenesisOwnerUid) {
+                    return true
+                }
+                if (lockedGenesisClusterPrefix != null && signerClusterPrefix == lockedGenesisClusterPrefix) {
+                    return true
+                }
+                return false
             }
             return if (allowLockFirstLaunch) {
                 lockedGenesisAdminKeySha3 = signerKeySha3
+                if (signerOwnerUid.isNotEmpty() && signerOwnerUid != "local_peer") {
+                    lockedGenesisOwnerUid = signerOwnerUid
+                }
+                if (!signerClusterPrefix.isNullOrEmpty()) {
+                    lockedGenesisClusterPrefix = signerClusterPrefix
+                }
+                if (embeddedSha3 != null) {
+                    lockedGenesisEmbeddedSha3 = embeddedSha3
+                }
                 true
             } else {
                 false

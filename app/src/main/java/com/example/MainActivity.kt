@@ -529,7 +529,12 @@ fun DtraQuantumApp(
                                             launchSingleTop = true
                                         }
                                     },
-                                    onListOnDex = viewModel::listTokenOnHashDeltaDex
+                                    onListOnDex = viewModel::listTokenOnHashDeltaDex,
+                                    onBuildRecoveryKey = viewModel::buildFullRecoveryKey,
+                                    onExportRecoveryFile = viewModel::exportRecoveryKeyToFile,
+                                    onRestoreFromKey = viewModel::restoreWalletFromRecoveryKey,
+                                    onRestoreFromFile = viewModel::restoreWalletFromFile,
+                                    onClearRecoveryFeedback = viewModel::clearRecoveryFeedback
                                 )
                             }
                             composable<AuditRoute> {
@@ -582,6 +587,11 @@ fun DtraQuantumApp(
                                 onRotateKeys = viewModel::rotatePgpAndRingKeys,
                                 onExportBackupJson = viewModel::exportIdentityBackupJson,
                                 onPinGenesisAdminKey = viewModel::pinActiveIdentityAsTreasuryAdmin,
+                                onBuildRecoveryKey = viewModel::buildFullRecoveryKey,
+                                onExportRecoveryFile = viewModel::exportRecoveryKeyToFile,
+                                onRestoreFromKey = viewModel::restoreWalletFromRecoveryKey,
+                                onRestoreFromFile = viewModel::restoreWalletFromFile,
+                                onClearRecoveryFeedback = viewModel::clearRecoveryFeedback,
                                 onBack = { navController.popBackStack() }
                             )
                         }

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -64,6 +65,7 @@ import com.example.ui.DltUiState
 import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WalletRecoveryCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldContainer
@@ -80,6 +82,11 @@ fun IdentityVaultScreen(
     onRotateKeys: () -> Unit,
     onExportBackupJson: () -> String,
     onPinGenesisAdminKey: () -> Unit = {},
+    onBuildRecoveryKey: suspend (passphrase: String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+    onExportRecoveryFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
+    onRestoreFromKey: (rawKey: String, passphrase: String) -> Unit = { _, _ -> },
+    onRestoreFromFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
+    onClearRecoveryFeedback: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -413,6 +420,17 @@ fun IdentityVaultScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                WalletRecoveryCard(
+                    uiState = uiState,
+                    onBuildRecoveryKey = onBuildRecoveryKey,
+                    onExportRecoveryFile = onExportRecoveryFile,
+                    onRestoreFromKey = onRestoreFromKey,
+                    onRestoreFromFile = onRestoreFromFile,
+                    onClearFeedback = onClearRecoveryFeedback
+                )
             }
 
             item {

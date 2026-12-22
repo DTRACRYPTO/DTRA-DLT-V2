@@ -58,6 +58,8 @@ import com.example.dlt.contracts.DexFillValidationResult
 import com.example.dlt.contracts.DexOrderStatus
 import com.example.dlt.contracts.DexOrderValidationResult
 import com.example.dlt.contracts.DtraContractRegistry
+import com.example.p2p.DecodedRecoveryPayload
+import com.example.p2p.WalletRecoveryEngine
 import com.example.dlt.contracts.DtraHashDeltaDex
 import com.example.dlt.formatSafeth
 import com.example.notifications.DepositAlert
@@ -324,10 +326,11 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             val coreFlow = combine(
                 repository.validatorsFlow,
                 repository.blocksFlow,
+                repository.pendingRecordsFlow,
                 repository.peerWalletsFlow,
                 activeIdentityFlow
-            ) { validators, rawBlocks, peers, identity ->
-                Quad(validators, rawBlocks, peers, identity)
+            ) { validators, rawBlocks, pendingRecs, peers, identity ->
+                CoreSnapshot(validators, rawBlocks, pendingRecs, peers, identity)
             }
 
             val marketFlow = combine(
@@ -339,12 +342,20 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 Quad(items, escrows, nfts, tampered)
             }
 
+            val dbBalanceFlow = combine(
+                repository.walletBalancesFlow,
+                repository.balanceLedgerEntriesFlow
+            ) { dbBalances, dbLedgerEntries ->
+                dbBalances to dbLedgerEntries
+            }
+
             combine(
                 coreFlow,
                 marketFlow,
+                dbBalanceFlow,
                 ephemeralMessagesFlow,
                 knownWalletAddressesFlow
-            ) { (validators, rawBlocks, dbPeers, identity), (items, escrows, nfts, tamperedIds), ramMsgs, knownAddrs ->
+            ) { (validators, rawBlocks, rawPending, dbPeers, identity), (items, escrows, nfts, tamperedIds), (dbBalances, dbLedgerEntries), ramMsgs, _ ->
                 val blocks = if (tamperedIds.isEmpty()) rawBlocks else rawBlocks.map { blk ->
                     blk.copy(
                         records = blk.records.map { rec ->
@@ -352,6 +363,36 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                                 rec.copy(payload = "${rec.payload};tampered=true", isTampered = true)
                             } else rec
                         }
+                    )
+                }
+                val pendingRecs = if (tamperedIds.isEmpty()) rawPending else rawPending.map { rec ->
+                    if (rec.id in tamperedIds) {
+                        rec.copy(payload = "${rec.payload};tampered=true", isTampered = true)
+                    } else rec
+                }
+
+                // Effective chronological blocks including mempool pending records so Upload, Wallet, and Treasury
+                // reflect every transfer immediately (even while awaiting BFT quorum seal).
+                val effectiveBlocksForBalances = if (pendingRecs.isEmpty()) {
+                    blocks
+                } else {
+                    val nextIdx = (blocks.maxOfOrNull { it.index } ?: 0) + 1
+                    val nextRound = (blocks.maxOfOrNull { it.consensusRound } ?: 0L) + 1L
+                    blocks + LedgerBlock(
+                        index = nextIdx,
+                        consensusRound = nextRound,
+                        previousHash = blocks.maxByOrNull { it.index }?.blockHash ?: "0".repeat(64),
+                        otherParentHash = "0".repeat(64),
+                        merkleRoot = "pending",
+                        blockHash = "pending_$nextIdx",
+                        proposerNodeId = "",
+                        proposerNodeName = "Mempool",
+                        quorumVotes = emptyList(),
+                        kemEnvelopeDigest = "",
+                        kemEncapsulationBytes = 0,
+                        timestampMillis = System.currentTimeMillis(),
+                        consensusTimestampMillis = System.currentTimeMillis(),
+                        records = pendingRecs.sortedBy { it.timestampMillis }
                     )
                 }
 
@@ -400,7 +441,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
 
                 val harvested = harvestOwnedAddresses(
                     mainAddress = identity.mainWalletAddress,
-                    blocks = blocks,
+                    blocks = effectiveBlocksForBalances,
                     myOwnedNodeIds = myOwnedNodeIds
                 ).filter { it !in otherProfileMainAddresses }.toSet()
                 if (harvested.isNotEmpty()) rememberKnownAddresses(identity.peerId, *harvested.toTypedArray())
@@ -411,7 +452,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     .toSet()
                 val adminAddrs = collectAdminWalletAddresses(
                     validators = validators,
-                    blocks = blocks,
+                    blocks = effectiveBlocksForBalances,
                     peerWallets = mergedPeers,
                     identity = identity,
                     activeRandomAddr = activeRandomAddressFlow.value,
@@ -422,7 +463,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 val pinnedAdminKeys = identityManager.pinnedAdminKeySha3s()
                 val tokenStates = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveTokenStates(
-                        blocks = blocks,
+                        blocks = effectiveBlocksForBalances,
                         adminWalletAddresses = adminAddrs,
                         validatorsById = validatorsById,
                         pinnedAdminKeySha3s = pinnedAdminKeys
@@ -430,16 +471,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val customTokenStates = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveCustomTokenStates(
-                        blocks = blocks,
+                        blocks = effectiveBlocksForBalances,
                         validatorsById = validatorsById
                     )
                 }
                 val allTokenStates = tokenStates + customTokenStates
                 val dexOrders = withContext(Dispatchers.Default) {
-                    DtraHashDeltaDex.deriveOrderBook(blocks, allTokenStates)
+                    DtraHashDeltaDex.deriveOrderBook(effectiveBlocksForBalances, allTokenStates)
                 }
                 val treasurySends = withContext(Dispatchers.Default) {
-                    DtraTokenRegistry.deriveRecentTreasurySends(blocks)
+                    DtraTokenRegistry.deriveRecentTreasurySends(effectiveBlocksForBalances)
                 }
                 val walletTargets = buildSet {
                     add(identity.mainWalletAddress)
@@ -447,12 +488,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     addAll(latestKnown)
                 }
                 val receivedBalances = withContext(Dispatchers.Default) {
-                    DtraTokenRegistry.deriveReceivedTokenBalances(blocks, walletTargets)
+                    DtraTokenRegistry.deriveReceivedTokenBalances(effectiveBlocksForBalances, walletTargets)
                 }
                 val isAdmin = identity.isTreasuryAdmin
                 val walletActivity = withContext(Dispatchers.Default) {
                     DtraTokenRegistry.deriveWalletDagActivity(
-                        blocks = blocks,
+                        blocks = effectiveBlocksForBalances,
                         walletAddresses = walletTargets,
                         ownedNodeIds = myOwnedNodeIds,
                         isAdmin = isAdmin
@@ -489,6 +530,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                     currentUid = identity.peerId,
                     validators = validators,
                     blocks = blocks,
+                    pendingRecords = pendingRecs,
                     escrows = escrows,
                     nativeTokenStates = tokenStates,
                     customTokenStates = customTokenStates,
@@ -515,40 +557,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 val tipRound = blocks.maxOfOrNull { it.consensusRound } ?: 0L
                 val tipHash = blocks.maxByOrNull { it.index }?.blockHash.orEmpty()
                 val safethTenThousandthsStr = safethComputedState.availableSafethTenThousandthsBig.toString()
-                val balanceSignature = "${identity.peerId}|$tipRound|$tipHash|$safethTenThousandthsStr|" +
+                val balanceSignature = "${identity.peerId}|$tipRound|$tipHash|${pendingRecs.size}|" +
+                    "${availableProfilesFlow.value.size}|${mergedPeers.size}|${escrows.size}|$safethTenThousandthsStr|" +
                     apiWalletBalances.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
-                if (balanceSignature != lastPersistedBalanceSignature) {
+                if (balanceSignature != lastPersistedBalanceSignature || dbBalances.isEmpty()) {
                     lastPersistedBalanceSignature = balanceSignature
-                    val nowMs = System.currentTimeMillis()
-                    val balanceRows = allTokenStates.map { st ->
-                        val sym = st.spec.symbol.uppercase(Locale.US)
-                        val wholeUnits = apiWalletBalances[sym] ?: BigInteger.ZERO
-                        val tenThousandths = if (sym == DtraTokenRegistry.SAFETH_CASH.symbol) {
-                            safethTenThousandthsStr
-                        } else {
-                            wholeUnits.multiply(BigInteger.valueOf(10_000L)).toString()
-                        }
-                        val formattedCompact = if (sym == DtraTokenRegistry.SAFETH_CASH.symbol) {
-                            safethComputedState.availableSafethCompactFormatted
-                        } else {
-                            DtraTokenRegistry.formatWholeUnits(wholeUnits)
-                        }
-                        com.example.data.WalletBalanceEntity(
-                            balanceKey = "${identity.peerId}|$sym",
-                            ownerUid = identity.peerId,
-                            walletAddress = identity.mainWalletAddress,
-                            displayName = identity.displayAlias,
-                            symbol = sym,
-                            wholeUnits = wholeUnits.toString(),
-                            tenThousandthsUnits = tenThousandths,
-                            formattedCompact = formattedCompact,
-                            isAdminWallet = isAdmin,
-                            lastLedgerRound = tipRound,
-                            stateRootSha3 = QuantumCryptoEngine.sha3_256Hex("${identity.peerId}|$sym|$tenThousandths|$tipHash"),
-                            updatedAtMillis = nowMs
-                        )
-                    }
-                    runCatching { repository.syncWalletBalances(balanceRows) }
+                    runCatching { repository.recomputeAndPersistAllBalances() }
                         .onFailure { android.util.Log.w("DltViewModel", "Balance DB sync failed: ${it.message}") }
                 }
                 runCatching {
@@ -628,6 +642,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         knownWalletAddresses = latestKnown,
                         validators = validators,
                         blocks = blocks,
+                        pendingRecords = pendingRecs,
                         marketplaceItems = items,
                         escrows = escrows,
                         contractState = syncedContract,
@@ -644,10 +659,13 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                         priceOracle = liveOracle,
                         peerWallets = mergedPeers,
                         ephemeralMessages = ramMsgs,
+                        dbWalletBalances = dbBalances,
+                        balanceLedgerEntries = dbLedgerEntries,
+                        isSqlCipherEnabled = DltDatabase.isSqlCipherActive(),
                         activeDepositAlert = newlyArrivedAlert ?: curr.activeDepositAlert,
                         teamReserveSummary = DtraTransactionPolicy.computeTeamReserveSummary(
                             blocks = blocks,
-                            pendingRecords = emptyList(),
+                            pendingRecords = pendingRecs,
                             localPrivateFeeUnits = curr.localPrivateFeeTenThousandths,
                             localPrivateTxCount = curr.localPrivateTxCount,
                             localDirectSafethUnits = curr.localPrivateDirectReserveUnits,
@@ -1148,6 +1166,186 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportIdentityBackupJson(): String = identityManager.exportIdentityBackupJson()
+
+    suspend fun buildFullRecoveryKey(passphrase: String = ""): Result<String> = withContext(Dispatchers.Default) {
+        runCatching {
+            val cleanPass = passphrase.trim()
+            if (cleanPass.isNotEmpty() && cleanPass.length < 8) {
+                throw IllegalArgumentException("Passphrase must be at least 8 characters (or leave blank for an unsigned passwordless recovery key).")
+            }
+            val identity = activeIdentityFlow.value
+            val state = _uiState.value
+            val knownAddrs = buildSet {
+                add(identity.mainWalletAddress)
+                if (state.activeRandomDtraAddress.isNotBlank()) add(state.activeRandomDtraAddress)
+                addAll(state.knownWalletAddresses)
+                addAll(knownWalletAddressesByPeer[identity.peerId].orEmpty())
+            }
+            val pinSha3 = if (identity.isTreasuryAdmin) {
+                DtraTokenRegistry.computePublicKeySha3(identity.pgpPublicKeyBase64)
+            } else {
+                ""
+            }
+            val summaryBalances = buildMap {
+                put("SAFETH", state.availableSafethCompactFormatted)
+                state.allDtraTokenStates.forEach { st ->
+                    val sym = st.spec.symbol.uppercase(Locale.US)
+                    if (sym != "SAFETH") {
+                        put(sym, DtraTokenRegistry.formatWholeUnits(state.displayWholeBalanceForSymbol(sym)))
+                    }
+                }
+            }
+            val bundle = repository.exportFullRecoveryBundle(
+                identity = identity,
+                knownAddresses = knownAddrs,
+                pinnedAdminPubKeySha3 = pinSha3,
+                summaryBalances = summaryBalances,
+                includeImages = false
+            )
+            WalletRecoveryEngine.encodeRecoveryBundle(bundle, passphrase = cleanPass)
+        }
+    }
+
+    fun exportRecoveryKeyToFile(context: Context, uri: Uri, passphrase: String = "") {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, recoveryFeedbackMessage = "Preparing encrypted recovery backup…", recoveryFeedbackIsError = false) }
+            buildFullRecoveryKey(passphrase).onSuccess { encoded ->
+                val writeRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(encoded.toByteArray(Charsets.UTF_8))
+                        } ?: throw IllegalStateException("Could not open selected backup file for writing.")
+                    }
+                }
+                writeRes.onSuccess {
+                    val label = if (passphrase.trim().isNotEmpty()) "Password-encrypted" else "Signed"
+                    val msg = "$label recovery backup saved! Keep this file safe to restore your wallet & balance after reinstalling."
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            recoveryFeedbackMessage = msg,
+                            recoveryFeedbackIsError = false,
+                            statusMessage = msg
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = "Backup save failed: ${err.message ?: "Unknown error"}"
+                    _uiState.update {
+                        it.copy(isBusy = false, recoveryFeedbackMessage = msg, recoveryFeedbackIsError = true, statusMessage = msg)
+                    }
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to build recovery key."
+                _uiState.update {
+                    it.copy(isBusy = false, recoveryFeedbackMessage = msg, recoveryFeedbackIsError = true, statusMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun restoreWalletFromFile(context: Context, uri: Uri, passphrase: String = "") {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, recoveryFeedbackMessage = "Reading backup file…", recoveryFeedbackIsError = false) }
+            val readRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: throw IllegalStateException("Could not read the selected backup file.")
+                }
+            }
+            readRes.onSuccess { raw ->
+                restoreWalletFromRecoveryKeyInternal(raw, passphrase)
+            }.onFailure { err ->
+                val msg = "Could not open backup file: ${err.message ?: "Unknown error"}"
+                _uiState.update {
+                    it.copy(isBusy = false, recoveryFeedbackMessage = msg, recoveryFeedbackIsError = true, statusMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun restoreWalletFromRecoveryKey(rawInput: String, passphrase: String = "") {
+        viewModelScope.launch {
+            restoreWalletFromRecoveryKeyInternal(rawInput, passphrase)
+        }
+    }
+
+    private suspend fun restoreWalletFromRecoveryKeyInternal(rawInput: String, passphrase: String) {
+        _uiState.update { it.copy(isBusy = true, recoveryFeedbackMessage = "Verifying private key & balance proof…", recoveryFeedbackIsError = false) }
+        val decodedRes = withContext(Dispatchers.Default) {
+            WalletRecoveryEngine.decodeRecoveryInput(rawInput, passphrase)
+        }
+        decodedRes.onFailure { err ->
+            val msg = err.message ?: "Invalid recovery key or passphrase."
+            _uiState.update {
+                it.copy(isBusy = false, recoveryFeedbackMessage = msg, recoveryFeedbackIsError = true, statusMessage = msg)
+            }
+            return
+        }
+        val decoded = decodedRes.getOrThrow()
+        when (decoded) {
+            is DecodedRecoveryPayload.FullBundle -> {
+                val bundle = decoded.bundle
+                // Verify genesis pin only if no conflicting pin exists on device
+                val restoredId = identityManager.importRestoredIdentity(
+                    identity = bundle.identity,
+                    verifiedAdminPinSha3 = bundle.pinnedAdminPubKeySha3.ifBlank { null }
+                )
+                val restoreRes = repository.restoreFromRecoveryBundle(bundle, restoredId)
+                restoreRes.onSuccess { replacedFresh ->
+                    if (bundle.knownAddresses.isNotEmpty()) {
+                        rememberKnownAddresses(restoredId.peerId, *bundle.knownAddresses.toTypedArray())
+                    }
+                    lastPersistedBalanceSignature = ""
+                    loadAddressPrefsForIdentity(restoredId)
+                    availableProfilesFlow.value = identityManager.listProfiles()
+                    activeIdentityFlow.value = restoredId
+                    meshEngine.updateLocalSigningIdentity(
+                        peerId = restoredId.peerId,
+                        sigPublicKeyBase64 = restoredId.pgpPublicKeyBase64,
+                        sigPrivateKeyBase64 = restoredId.pgpPrivateKeyBase64
+                    )
+                    meshEngine.updateLocalPeerInfo(toPeerSummary(restoredId))
+                    triggerDandelionBroadcast()
+
+                    val modeNote = if (replacedFresh) "with full verified ledger & balances" else "merged with existing device ledger"
+                    val msg = "Wallet '${restoredId.displayAlias}' restored $modeNote! Check Upload & Wallet tabs for your updated balance."
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            recoveryFeedbackMessage = msg,
+                            recoveryFeedbackIsError = false,
+                            statusMessage = msg
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = "Ledger restore failed: ${err.message ?: "Invalid backup data"}"
+                    _uiState.update {
+                        it.copy(isBusy = false, recoveryFeedbackMessage = msg, recoveryFeedbackIsError = true, statusMessage = msg)
+                    }
+                }
+            }
+
+            is DecodedRecoveryPayload.IdentityOnly -> {
+                val restoredId = identityManager.importRestoredIdentity(decoded.identity, verifiedAdminPinSha3 = null)
+                lastPersistedBalanceSignature = ""
+                activateIdentity(restoredId, "Restored keys for '${restoredId.displayAlias}'.")
+                val msg = "Private key restored for '${restoredId.displayAlias}'. Note: this legacy key-only backup has no embedded ledger snapshot — balances appear automatically once synced with a peer (use Export Recovery Key to include balances offline)."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        recoveryFeedbackMessage = msg,
+                        recoveryFeedbackIsError = false,
+                        statusMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearRecoveryFeedback() {
+        _uiState.update { it.copy(recoveryFeedbackMessage = null, recoveryFeedbackIsError = false) }
+    }
 
     fun pinActiveIdentityAsTreasuryAdmin() {
         val state = _uiState.value
@@ -1851,7 +2049,11 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 triggerDandelionBroadcast()
                 val modeLabel = if (isPrivate) "DAG-Ring Shielded" else "Sent"
-                val okMsg = "$modeLabel ${formatSafeth(microAmount)} -> ${cleanRecipient.take(16)}… on Round #${sealedBlock?.consensusRound ?: 0} (${"%.1f".format(elapsedMs)} ms)."
+                val okMsg = if (sealedBlock != null) {
+                    "$modeLabel ${formatSafeth(microAmount)} -> ${cleanRecipient.take(16)}… on Round #${sealedBlock.consensusRound} (${"%.1f".format(elapsedMs)} ms)."
+                } else {
+                    "$modeLabel ${formatSafeth(microAmount)} -> ${cleanRecipient.take(16)}… queued in mempool (pending BFT seal; balance deducted)."
+                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -3460,8 +3662,30 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             addAll(state.knownWalletAddresses)
         }.distinctBy { it.lowercase(Locale.US) }
 
+        val effectiveBlocks = if (state.pendingRecords.isEmpty()) {
+            state.blocks
+        } else {
+            val nextIdx = (state.blocks.maxOfOrNull { it.index } ?: 0) + 1
+            val nextRound = (state.blocks.maxOfOrNull { it.consensusRound } ?: 0L) + 1L
+            state.blocks + LedgerBlock(
+                index = nextIdx,
+                consensusRound = nextRound,
+                previousHash = state.blocks.maxByOrNull { it.index }?.blockHash ?: "0".repeat(64),
+                otherParentHash = "0".repeat(64),
+                merkleRoot = "pending",
+                blockHash = "pending_$nextIdx",
+                proposerNodeId = "",
+                proposerNodeName = "Mempool",
+                quorumVotes = emptyList(),
+                kemEnvelopeDigest = "",
+                kemEncapsulationBytes = 0,
+                timestampMillis = System.currentTimeMillis(),
+                consensusTimestampMillis = System.currentTimeMillis(),
+                records = state.pendingRecords.sortedBy { it.timestampMillis }
+            )
+        }
         val addressBalances = candidateAddresses.map { addr ->
-            addr to (DtraTokenRegistry.deriveReceivedTokenBalances(state.blocks, setOf(addr))[cleanSymbol] ?: BigInteger.ZERO)
+            addr to (DtraTokenRegistry.deriveReceivedTokenBalances(effectiveBlocks, setOf(addr))[cleanSymbol] ?: BigInteger.ZERO)
         }.filter { it.second > BigInteger.ZERO }
 
         val totalOwned = addressBalances.fold(BigInteger.ZERO) { acc, (_, bal) -> acc.add(bal) }
@@ -3493,8 +3717,9 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
             return
         }
-        val localNodes = state.validators.filter { it.isLocalDeviceNode }
-        val caller = localNodes.find { it.id == state.selectedSignerNodeId } ?: localNodes.firstOrNull()
+        val allLocalNodes = state.validators.filter { it.isLocalDeviceNode }
+        val ownedLocalNodes = allLocalNodes.filter { it.ownerUid == identity.peerId }.ifEmpty { allLocalNodes }
+        val caller = ownedLocalNodes.find { it.id == state.selectedSignerNodeId } ?: ownedLocalNodes.firstOrNull()
             ?: run {
                 val msg = "Validator nodes are still initializing — please try again in a moment."
                 _uiState.update { it.copy(walletSendMessage = msg, walletSendIsError = true, statusMessage = msg) }
@@ -3882,6 +4107,14 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: "uploaded_export.csv"
     }
+
+    private data class CoreSnapshot(
+        val validators: List<ValidatorNode>,
+        val rawBlocks: List<LedgerBlock>,
+        val pendingRecords: List<LedgerRecord>,
+        val peers: List<PeerWalletSummary>,
+        val identity: SovereignP2pIdentity
+    )
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 

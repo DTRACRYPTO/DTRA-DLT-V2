@@ -31,16 +31,22 @@ import com.example.dlt.QuorumVote
 import com.example.dlt.RecordType
 import com.example.dlt.ValidatorNode
 import com.example.dlt.formatSafeth
+import com.example.p2p.DtraRecoveryBundle
 import com.example.p2p.P2pBlockDto
 import com.example.p2p.P2pEscrowDto
+import com.example.p2p.P2pIdentityManager
 import com.example.p2p.P2pMarketplaceItemDto
 import com.example.p2p.P2pNetworkSnapshot
 import com.example.p2p.P2pNftDto
+import com.example.p2p.P2pRecordDto
 import com.example.p2p.P2pValidatorDto
 import com.example.p2p.PeerWalletSummary
+import com.example.p2p.RecoveryValidatorKeyDto
+import com.example.p2p.SovereignP2pIdentity
 import com.example.p2p.anonymousZkSellerAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -59,15 +65,23 @@ class DltRepository(
     private val json = Json { ignoreUnknownKeys = true }
     private val initMutex = Mutex()
     private val ledgerWriteMutex = Mutex()
+    private val balanceSyncMutex = Mutex()
 
-    @Volatile
-    private var activeOwnerUid: String = "local_peer"
+    private val activeOwnerUidFlow = MutableStateFlow("local_peer")
+    private val activeOwnerLabelFlow = MutableStateFlow("This Device")
 
-    @Volatile
-    private var activeOwnerLabel: String = "This Device"
+    private val activeOwnerUid: String
+        get() = activeOwnerUidFlow.value
 
-    val validatorsFlow: Flow<List<ValidatorNode>> = dao.observeValidators().map { list ->
-        list.map { it.toDomain(activeOwnerUid) }
+    private val activeOwnerLabel: String
+        get() = activeOwnerLabelFlow.value
+
+    val validatorsFlow: Flow<List<ValidatorNode>> = combine(
+        dao.observeValidators(),
+        activeOwnerUidFlow,
+        activeOwnerLabelFlow
+    ) { list, ownerUid, _ ->
+        list.map { it.toDomain(ownerUid) }
     }
 
     val blocksFlow: Flow<List<LedgerBlock>> = combine(
@@ -104,13 +118,19 @@ class DltRepository(
         list.map { it.toDomain() }
     }
 
+    val walletBalancesFlow: Flow<List<WalletBalanceEntity>> = dao.observeWalletBalances()
+
+    val balanceLedgerEntriesFlow: Flow<List<BalanceLedgerEntryEntity>> = dao.observeBalanceLedgerEntries()
+
     suspend fun ensureInitialized() = withContext(Dispatchers.Default) {
         initMutex.withLock {
             val existingBlocks = dao.getBlocksAscOnce()
             val existingNodes = dao.getValidatorsOnce()
-            if (existingBlocks.isNotEmpty() && existingNodes.isNotEmpty()) return@withLock
-            seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+            if (existingBlocks.isEmpty() || existingNodes.isEmpty()) {
+                seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+            }
         }
+        recomputeAndPersistAllBalances()
     }
 
     suspend fun ensureSharedNetworkInitialized(
@@ -119,41 +139,54 @@ class DltRepository(
         ownPeerSummary: PeerWalletSummary
     ): Result<Unit> = withContext(Dispatchers.Default) {
         runCatching {
+            val resolvedUid = ownerUid.ifBlank { "local_peer" }
+            val resolvedLabel = ownerLabel.ifBlank { "This Device" }
             initMutex.withLock {
-                activeOwnerUid = ownerUid.ifBlank { "local_peer" }
-                activeOwnerLabel = ownerLabel.ifBlank { "This Device" }
-
                 val allNodes = dao.getValidatorsOnce()
-                val myLocalNodes = allNodes.filter {
-                    it.sigPrivateKeyBase64.isNotBlank() &&
-                        (it.ownerUid == activeOwnerUid || it.ownerUid.isBlank())
+                val alreadyOwnedNodes = allNodes.filter {
+                    it.sigPrivateKeyBase64.isNotBlank() && it.ownerUid == resolvedUid
                 }
+                val unclaimedLegacyNodes = if (alreadyOwnedNodes.isEmpty()) {
+                    allNodes.filter { it.sigPrivateKeyBase64.isNotBlank() && it.ownerUid.isBlank() }
+                } else {
+                    emptyList()
+                }
+                val myLocalNodes = alreadyOwnedNodes + unclaimedLegacyNodes
                 if (myLocalNodes.size < 4) {
                     val existingBlocks = dao.getBlocksAscOnce()
                     if (existingBlocks.isEmpty()) {
                         val restored = tryRestoreLedgerSnapshotFromDisk()
                         if (!restored) {
-                            seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                            seedInitialChain(ownerUid = resolvedUid, ownerLabel = resolvedLabel)
                         }
                     } else {
-                        val suffix = activeOwnerUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
-                        val generated = create4Validators(prefix = "${suffix}_node_", ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        val suffix = resolvedUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
+                        val generated = create4Validators(
+                            prefix = "${suffix}_node_",
+                            ownerUid = resolvedUid,
+                            ownerLabel = resolvedLabel
+                        )
                         dao.insertValidators(generated.map { it.toEntity() })
                     }
-                } else {
+                } else if (unclaimedLegacyNodes.isNotEmpty()) {
                     val updated = myLocalNodes.map {
-                        it.copy(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        it.copy(ownerUid = resolvedUid, ownerLabel = resolvedLabel)
                     }
                     dao.insertValidators(updated)
                 }
 
+                // Publish the new active owner only AFTER its validator nodes are persisted
+                // so validatorsFlow never emits a transient empty isLocalDeviceNode list mid-switch.
+                activeOwnerUidFlow.value = resolvedUid
+                activeOwnerLabelFlow.value = resolvedLabel
+
                 if (dao.getBlocksAscOnce().isEmpty()) {
                     val restored = tryRestoreLedgerSnapshotFromDisk()
                     if (!restored) {
-                        seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                        seedInitialChain(ownerUid = resolvedUid, ownerLabel = resolvedLabel)
                     }
                 } else {
-                    ensureGenesisTokensPresent()
+                    ensureGenesisTokensPresent(resolvedUid)
                 }
                 // Keep ledger snapshot synchronized on disk
                 saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
@@ -163,17 +196,19 @@ class DltRepository(
                 dao.deleteSeededProductNfts()
                 dao.upsertP2pPeer(ownPeerSummary.toEntity())
             }
+            recomputeAndPersistAllBalances()
+            Unit
         }
     }
 
-    private suspend fun ensureGenesisTokensPresent() {
+    private suspend fun ensureGenesisTokensPresent(ownerUid: String = activeOwnerUid) {
         val allBlocks = dao.getBlocksAscOnce()
         if (allBlocks.isEmpty()) return
         val allRecs = dao.getAllRecordsOnce()
         val hasTokenLaunch = allRecs.any { it.recordType == RecordType.TOKEN_LAUNCH.name }
         if (!hasTokenLaunch) {
             val lastBlock = allBlocks.maxByOrNull { it.index } ?: return
-            val nodes = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+            val nodes = dao.getValidatorsOnce().map { it.toDomain(ownerUid) }
             val alpha = nodes.firstOrNull { it.isLocalDeviceNode && it.isOnline } ?: nodes.firstOrNull() ?: return
             val now = System.currentTimeMillis()
             val tokenRecords = DtraTokenRegistry.allSpecs.map { spec ->
@@ -254,8 +289,40 @@ class DltRepository(
         dao.getWalletBalancesOnce()
     }
 
+    suspend fun recomputeAndPersistAllBalances() = withContext(Dispatchers.IO) {
+        balanceSyncMutex.withLock {
+            runCatching {
+                val idManager = P2pIdentityManager(appContext)
+                val profiles = runCatching { idManager.listProfiles() }.getOrDefault(emptyList())
+                val pinnedKeys = runCatching { idManager.pinnedAdminKeySha3s() }.getOrDefault(emptySet())
+                val blocks = loadCurrentBlocksAsc()
+                val pending = dao.getPendingRecordsOnce().map { it.toDomain() }
+                val validators = dao.getValidatorsOnce().map { it.toDomain(activeOwnerUid) }
+                val peers = dao.getP2pPeersOnce().map { it.toDomain() }
+                val escrows = dao.getEscrowsOnce().map { it.toDomain() }
+                val computed = DltBalanceEngine.computeAllAccounts(
+                    appContext = appContext,
+                    blocks = blocks,
+                    pendingRecords = pending,
+                    validators = validators,
+                    localProfiles = profiles,
+                    peers = peers,
+                    escrows = escrows,
+                    pinnedAdminKeySha3s = pinnedKeys
+                )
+                dao.replaceAllBalancesAndLedgerEntries(
+                    balances = computed.walletBalances,
+                    entries = computed.ledgerEntries
+                )
+            }.onFailure { err ->
+                android.util.Log.w("DltRepository", "recomputeAndPersistAllBalances skipped: ${err.message}")
+            }
+        }
+    }
+
     suspend fun upsertPeerWallet(peer: PeerWalletSummary) = withContext(Dispatchers.IO) {
         dao.upsertP2pPeer(peer.toEntity())
+        recomputeAndPersistAllBalances()
     }
 
     suspend fun resetAndReseedChain() = withContext(Dispatchers.Default) {
@@ -268,6 +335,7 @@ class DltRepository(
             dao.clearValidators()
             seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
         }
+        recomputeAndPersistAllBalances()
     }
 
     private fun create4Validators(
@@ -616,6 +684,7 @@ class DltRepository(
         )
         dao.upsertEscrow(escrow.toEntity())
         dao.upsertMarketplaceItem(item.copy(status = ListingStatus.IN_ESCROW, buyerUid = buyerUid).toEntity())
+        recomputeAndPersistAllBalances()
         Result.success(escrow to sealedBlock)
     }
 
@@ -825,6 +894,7 @@ class DltRepository(
         dao.getMarketplaceItemById(escrow.itemId)?.let { itemEntity ->
             dao.upsertMarketplaceItem(itemEntity.copy(status = ListingStatus.SOLD.name))
         }
+        recomputeAndPersistAllBalances()
         Result.success(updated to sealedBlock)
     }
 
@@ -887,6 +957,7 @@ class DltRepository(
         dao.getMarketplaceItemById(escrow.itemId)?.let { itemEntity ->
             dao.upsertMarketplaceItem(itemEntity.copy(status = ListingStatus.AVAILABLE.name, buyerUid = ""))
         }
+        recomputeAndPersistAllBalances()
         Result.success(updated to sealedBlock)
     }
 
@@ -1005,7 +1076,7 @@ class DltRepository(
                     timestampMillis = now
                 )
             }
-            settleInstantRecords(records, signer, nodes)
+            settleInstantRecords(records, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to deploy smart contracts.")
         }
     }
@@ -1025,7 +1096,7 @@ class DltRepository(
                 purpose = purpose,
                 signerNode = signer
             )
-            settleInstantRecord(record, signer, nodes)
+            settleInstantRecord(record, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to deploy custom contract.")
         }
     }
@@ -1111,7 +1182,7 @@ class DltRepository(
                 }
                 add(proofRecord)
             }
-            val block = settleInstantRecords(pending, signer, nodes)
+            val block = settleInstantRecords(pending, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to commit HashDelta on DTRA.")
             block to computation
         }
@@ -1138,7 +1209,7 @@ class DltRepository(
                     adminPrivateKeyBase64 = adminPrivateKeyBase64
                 )
             }
-            settleInstantRecords(records, signer, nodes)
+            settleInstantRecords(records, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch tokens.")
         }
     }
@@ -1174,7 +1245,7 @@ class DltRepository(
                 )
             }
             val combined = tokenRecords + contractRecords
-            settleInstantRecords(combined, signer, nodes)
+            settleInstantRecords(combined, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch tokens & contracts.")
         }
     }
@@ -1204,7 +1275,7 @@ class DltRepository(
                 adminPublicKeyBase64 = adminPublicKeyBase64,
                 adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint SAFETH Cash.")
         }
     }
@@ -1228,7 +1299,7 @@ class DltRepository(
                 issuerPublicKeyBase64 = issuerPublicKeyBase64,
                 issuerPrivateKeyBase64 = issuerPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to launch token on DTRA Quantum.")
         }
     }
@@ -1260,7 +1331,7 @@ class DltRepository(
                 issuerPublicKeyBase64 = issuerPublicKeyBase64,
                 issuerPrivateKeyBase64 = issuerPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to mint ${spec.symbol}.")
         }
     }
@@ -1302,7 +1373,7 @@ class DltRepository(
                 adminPublicKeyBase64 = adminPublicKeyBase64,
                 adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to list $symbol on HashDelta DEX.")
         }
     }
@@ -1340,7 +1411,7 @@ class DltRepository(
                 adminPublicKeyBase64 = adminPublicKeyBase64,
                 adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to settle HashDelta order.")
         }
     }
@@ -1370,7 +1441,7 @@ class DltRepository(
                 adminPublicKeyBase64 = adminPublicKeyBase64,
                 adminPrivateKeyBase64 = adminPrivateKeyBase64
             )
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to cancel HashDelta order.")
         }
     }
@@ -1433,7 +1504,7 @@ class DltRepository(
                     recipientHint = recipientAddress
                 )
             }
-            settleInstantRecord(rec, signer, nodes)
+            settleInstantRecord(rec, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to send from treasury.")
         }
     }
@@ -1497,7 +1568,7 @@ class DltRepository(
                 }
                 rec
             }
-            settleInstantRecords(records, signer, nodes)
+            settleInstantRecords(records, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to send tokens.")
         }
     }
@@ -1562,7 +1633,7 @@ class DltRepository(
                     denominationBucket = 10L
                 )
             }
-            val block = settleInstantRecords(records, signer, nodes)
+            val block = settleInstantRecords(records, signer, nodes, queueOnNoQuorum = false)
                 ?: error("Need at least ${DltConsensusEngine.BFT_MIN_QUORUM} online validator nodes to seal pool outputs.")
             block.records.size
         }
@@ -1595,6 +1666,240 @@ class DltRepository(
             },
             peerWallets = peers
         )
+    }
+
+    /**
+     * Builds a complete self-contained recovery bundle for uninstall/reinstall safety:
+     * includes the active identity's private keys, known stealth addresses, owned validator
+     * signer keypairs, signed DAG ledger snapshot, pending mempool records, and paired peers.
+     */
+    suspend fun exportFullRecoveryBundle(
+        identity: SovereignP2pIdentity,
+        knownAddresses: Set<String>,
+        pinnedAdminPubKeySha3: String,
+        summaryBalances: Map<String, String> = emptyMap(),
+        includeImages: Boolean = false
+    ): DtraRecoveryBundle = withContext(Dispatchers.IO) {
+        val allValidators = dao.getValidatorsOnce()
+        val ownedValidators = allValidators.filter {
+            it.sigPrivateKeyBase64.isNotBlank() &&
+                (it.ownerUid == identity.peerId || (it.ownerUid.isBlank() && identity.peerId == "local_peer"))
+        }.map { RecoveryValidatorKeyDto.fromEntity(it) }
+
+        val blocks = loadCurrentBlocksAsc()
+        val pending = dao.getPendingRecordsOnce().map { P2pRecordDto.fromDomain(it.toDomain()) }
+        val items = dao.getMarketplaceItemsOnce().map { it.toDomain() }
+        val escrows = dao.getEscrowsOnce().map { it.toDomain() }
+        val nfts = dao.getNftsOnce().map { it.toDomain() }
+        val peers = dao.getP2pPeersOnce().map { it.toDomain() }
+
+        val snapshot = P2pNetworkSnapshot(
+            senderPeerId = identity.peerId,
+            senderLabel = identity.displayAlias,
+            validators = allValidators.map { P2pValidatorDto.fromDomain(it.toDomain(identity.peerId)) },
+            blocks = blocks.map { P2pBlockDto.fromDomain(it) },
+            marketplaceItems = items.map { item ->
+                val b64 = if (includeImages) ImageNftVault.encodeFileToCompactBase64(item.nftImagePath) else ""
+                P2pMarketplaceItemDto.fromDomain(item, imageBase64 = b64)
+            },
+            escrows = escrows.map { P2pEscrowDto.fromDomain(it) },
+            nfts = nfts.map { nft ->
+                val b64 = if (includeImages) ImageNftVault.encodeFileToCompactBase64(nft.imagePath) else ""
+                P2pNftDto.fromDomain(nft, imageBase64 = b64)
+            },
+            peerWallets = peers
+        )
+
+        DtraRecoveryBundle(
+            version = 1,
+            exportedAtMillis = System.currentTimeMillis(),
+            identity = identity,
+            knownAddresses = knownAddresses.map { it.trim().lowercase() }.filter { it.startsWith("dtra-pq1") }.distinct(),
+            pinnedAdminPubKeySha3 = pinnedAdminPubKeySha3.trim().lowercase(),
+            ownedValidators = ownedValidators,
+            snapshot = snapshot,
+            pendingRecords = pending,
+            summaryBalances = summaryBalances
+        )
+    }
+
+    /**
+     * Restores verified DAG ledger state, validator signer keys, pending records, paired peers,
+     * and recomputes encrypted SQLCipher wallet_balances & balance_ledger_entries for ALL users.
+     *
+     * On a freshly reinstalled device (auto-seeded dummy genesis with no user activity) or matching
+     * genesis chain, replaces the chain atomically so the exact old balance returns immediately.
+     * On a device that already holds a different active user ledger, merges safely without wiping it.
+     */
+    suspend fun restoreFromRecoveryBundle(
+        bundle: DtraRecoveryBundle,
+        restoredIdentity: SovereignP2pIdentity
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            var replacedFreshChain = false
+            val snapshot = bundle.snapshot
+            val shouldMergeIntoExisting = if (snapshot != null && snapshot.blocks.isNotEmpty()) {
+                ledgerWriteMutex.withLock {
+                    val localBlocks = dao.getBlocksAscOnce()
+                    val localGenesisHash = localBlocks.firstOrNull { it.index == 0 }?.blockHash
+                    val bundleGenesisHash = snapshot.blocks.firstOrNull { it.index == 0 }?.blockHash
+                    val canReplace = isFreshAutoSeededChain() ||
+                        (localGenesisHash != null && bundleGenesisHash != null && localGenesisHash == bundleGenesisHash)
+
+                    if (canReplace) {
+                        // Build validator map from bundle so we can verify every block record before replacing local DB
+                        val verifierNodes = buildMap<String, ValidatorNode> {
+                            snapshot.validators.forEach { dto ->
+                                put(dto.id, dto.toDomain(restoredIdentity.peerId))
+                            }
+                            bundle.ownedValidators.forEach { v ->
+                                put(v.id, v.toEntity().toDomain(restoredIdentity.peerId))
+                            }
+                        }
+                        val sortedBlocks = snapshot.blocks.sortedBy { it.index }.map { it.toDomain() }
+                        for (blk in sortedBlocks) {
+                            for (rec in blk.records) {
+                                val (ok, reason) = DltConsensusEngine.verifyRecord(rec, verifierNodes)
+                                if (!ok && verifierNodes.containsKey(rec.signerNodeId)) {
+                                    throw IllegalStateException("Recovery block #${blk.index} failed verification: $reason")
+                                }
+                            }
+                        }
+
+                        // Atomically replace dummy fresh-install chain with the verified restored chain
+                        dao.clearNfts()
+                        dao.clearEscrows()
+                        dao.clearMarketplaceItems()
+                        dao.clearRecords()
+                        dao.clearBlocks()
+                        dao.clearP2pPeers()
+
+                        // Preserve any existing local validators belonging to OTHER profiles already on this device
+                        val existingOtherValidators = dao.getValidatorsOnce().filter {
+                            it.ownerUid.isNotBlank() && it.ownerUid != restoredIdentity.peerId
+                        }.associateBy { it.id }
+
+                        val restoredOwned = bundle.ownedValidators.map { it.toEntity() }
+                        val restoredOwnedIds = restoredOwned.map { it.id }.toSet()
+                        val publicRemoteValidators = snapshot.validators
+                            .filter { it.id !in restoredOwnedIds && it.id !in existingOtherValidators }
+                            .map { dto ->
+                                ValidatorEntity(
+                                    id = dto.id,
+                                    name = dto.name,
+                                    role = dto.role,
+                                    isOnline = dto.isOnline,
+                                    sigAlgorithm = dto.sigAlgorithm,
+                                    sigPublicKeyBase64 = dto.sigPublicKeyBase64,
+                                    sigPrivateKeyBase64 = "",
+                                    sigFingerprint = dto.sigFingerprint,
+                                    kemPublicKeyBase64 = dto.kemPublicKeyBase64,
+                                    kemPrivateKeyBase64 = "",
+                                    kemFingerprint = dto.kemFingerprint,
+                                    ownerUid = dto.ownerUid,
+                                    ownerLabel = dto.ownerLabel
+                                )
+                            }
+                        if (restoredOwned.isNotEmpty()) dao.insertValidators(restoredOwned)
+                        if (publicRemoteValidators.isNotEmpty()) dao.insertValidators(publicRemoteValidators)
+
+                        for (blk in sortedBlocks) {
+                            dao.insertBlockWithRecords(blk.toEntity(), blk.records.map { it.toEntity() })
+                        }
+                        if (bundle.pendingRecords.isNotEmpty()) {
+                            dao.insertRecords(
+                                bundle.pendingRecords.map { it.toDomain().copy(blockIndex = -1).toEntity() }
+                            )
+                        }
+                        snapshot.peerWallets.forEach { peer ->
+                            dao.upsertP2pPeer(peer.toEntity())
+                        }
+                        snapshot.nfts.forEach { nftDto ->
+                            val cachedPath = ImageNftVault.cacheRemoteBase64ToVault(appContext, nftDto.tokenId, nftDto.nftImageBase64).orEmpty()
+                            dao.upsertNft(nftDto.toDomain(cachedPath).toEntity())
+                        }
+                        snapshot.marketplaceItems.forEach { itemDto ->
+                            val cachedPath = ImageNftVault.cacheRemoteBase64ToVault(appContext, itemDto.nftTokenId, itemDto.nftImageBase64).orEmpty()
+                            dao.upsertMarketplaceItem(itemDto.toDomain(cachedPath).toEntity())
+                        }
+                        snapshot.escrows.forEach { escDto ->
+                            val imgPath = dao.getNftById(escDto.nftTokenId)?.imagePath.orEmpty()
+                            dao.upsertEscrow(escDto.toDomain(restoredIdentity.peerId, imgPath).toEntity())
+                        }
+
+                        activeOwnerUidFlow.value = restoredIdentity.peerId
+                        activeOwnerLabelFlow.value = restoredIdentity.displayAlias
+                        saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
+                        replacedFreshChain = true
+                        false
+                    } else {
+                        // Restore only missing owned validator keypairs before running non-destructive merge
+                        val existingIds = dao.getValidatorsOnce().map { it.id }.toSet()
+                        val newOwned = bundle.ownedValidators.map { it.toEntity() }.filter { it.id !in existingIds }
+                        if (newOwned.isNotEmpty()) dao.insertValidators(newOwned)
+                        true
+                    }
+                }
+            } else {
+                ledgerWriteMutex.withLock {
+                    val existingIds = dao.getValidatorsOnce().map { it.id }.toSet()
+                    val newOwned = bundle.ownedValidators.map { it.toEntity() }.filter { it.id !in existingIds }
+                    if (newOwned.isNotEmpty()) dao.insertValidators(newOwned)
+                    activeOwnerUidFlow.value = restoredIdentity.peerId
+                    activeOwnerLabelFlow.value = restoredIdentity.displayAlias
+                }
+                false
+            }
+
+            if (shouldMergeIntoExisting && snapshot != null) {
+                mergeRemoteP2pSnapshot(snapshot, restoredIdentity.peerId)
+                ledgerWriteMutex.withLock {
+                    if (bundle.pendingRecords.isNotEmpty()) {
+                        val existingIds = dao.getAllRecordsOnce().map { it.id }.toSet()
+                        val missingPending = bundle.pendingRecords
+                            .map { it.toDomain().copy(blockIndex = -1) }
+                            .filter { it.id !in existingIds }
+                        if (missingPending.isNotEmpty()) {
+                            dao.insertRecords(missingPending.map { it.toEntity() })
+                        }
+                    }
+                    activeOwnerUidFlow.value = restoredIdentity.peerId
+                    activeOwnerLabelFlow.value = restoredIdentity.displayAlias
+                    saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
+                }
+            }
+
+            recomputeAndPersistAllBalances()
+            replacedFreshChain
+        }
+    }
+
+    private suspend fun isFreshAutoSeededChain(): Boolean {
+        val allRecs = dao.getAllRecordsOnce()
+        if (allRecs.isEmpty()) return true
+        val userActivityTypes = setOf(
+            RecordType.SAFETH_TRANSFER.name,
+            RecordType.TREASURY_SEND.name,
+            RecordType.TOKEN_MINT.name,
+            RecordType.TOKEN_TRANSFER.name,
+            RecordType.CUSTOM_TOKEN_LAUNCH.name,
+            RecordType.CUSTOM_TOKEN_MINT.name,
+            RecordType.MARKET_LISTING.name,
+            RecordType.ESCROW_LOCK.name,
+            RecordType.ESCROW_RELEASE.name,
+            RecordType.ESCROW_REFUND.name,
+            RecordType.DEX_ORDER_LIST.name,
+            RecordType.DEX_ORDER_FILL.name,
+            RecordType.NFT_MINT.name,
+            RecordType.NFT_TRANSFER.name,
+            RecordType.HASH_DELTA.name
+        )
+        if (allRecs.any { it.recordType in userActivityTypes }) return false
+        if (allRecs.any { it.recordType == RecordType.CSV_CONTRIBUTION.name && !it.payload.contains("seeded_genesis=true") }) {
+            return false
+        }
+        if (dao.getEscrowsOnce().isNotEmpty() || dao.getMarketplaceItemsOnce().isNotEmpty()) return false
+        return true
     }
 
     suspend fun mergeRemoteP2pSnapshot(
@@ -1803,6 +2108,7 @@ class DltRepository(
                 }
             }
         }
+        recomputeAndPersistAllBalances()
     }
 
     private suspend fun loadCurrentBlocksAsc(): List<LedgerBlock> {
@@ -1816,18 +2122,23 @@ class DltRepository(
     private suspend fun settleInstantRecord(
         record: LedgerRecord,
         signer: ValidatorNode,
-        nodes: List<ValidatorNode>
-    ): LedgerBlock? = settleInstantRecords(listOf(record), signer, nodes)
+        nodes: List<ValidatorNode>,
+        queueOnNoQuorum: Boolean = true
+    ): LedgerBlock? = settleInstantRecords(listOf(record), signer, nodes, queueOnNoQuorum)
 
     private suspend fun settleInstantRecords(
         records: List<LedgerRecord>,
         signer: ValidatorNode,
-        nodes: List<ValidatorNode>
+        nodes: List<ValidatorNode>,
+        queueOnNoQuorum: Boolean = true
     ): LedgerBlock? = ledgerWriteMutex.withLock {
         val onlineNodes = nodes.filter { it.isOnline }
         val localOnline = onlineNodes.filter { it.sigPrivateKeyBase64.isNotBlank() }
         if (localOnline.size < DltConsensusEngine.BFT_MIN_QUORUM) {
-            dao.insertRecords(records.map { it.toEntity() })
+            if (queueOnNoQuorum) {
+                dao.insertRecords(records.map { it.toEntity() })
+                recomputeAndPersistAllBalances()
+            }
             return@withLock null
         }
 
@@ -1867,6 +2178,7 @@ class DltRepository(
 
         dao.insertBlockWithRecords(sealed.toEntity(), sealed.records.map { it.toEntity() })
         saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
+        recomputeAndPersistAllBalances()
         return@withLock sealed
     }
 
@@ -1899,6 +2211,9 @@ class DltRepository(
             sealedResult.onSuccess { blk ->
                 dao.insertBlockWithRecords(blk.toEntity(), blk.records.map { it.toEntity() })
                 saveLedgerSnapshotToDisk(loadCurrentBlocksAsc())
+            }
+            if (sealedResult.isSuccess) {
+                recomputeAndPersistAllBalances()
             }
             sealedResult
         }
@@ -1955,7 +2270,7 @@ class DltRepository(
         ownerUid = ownerUid.ifBlank { localOwnerUid },
         ownerLabel = ownerLabel.ifBlank { activeOwnerLabel },
         isLocalDeviceNode = sigPrivateKeyBase64.isNotBlank() &&
-            (ownerUid.isBlank() || ownerUid == localOwnerUid)
+            (ownerUid == localOwnerUid || (ownerUid.isBlank() && localOwnerUid == "local_peer"))
     )
 
     private fun ValidatorNode.toEntity(): ValidatorEntity = ValidatorEntity(

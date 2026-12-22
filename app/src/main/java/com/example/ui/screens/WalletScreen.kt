@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -83,6 +84,7 @@ import com.example.ui.components.QrScanMode
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TokenomicsLaunchCard
+import com.example.ui.components.WalletRecoveryCard
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
@@ -111,6 +113,11 @@ fun WalletScreen(
     onOpenTokenLaunchpad: () -> Unit = {},
     onOpenHashDelta: () -> Unit = {},
     onListOnDex: (selectedTokenName: String, quantityText: String, requestedPriceText: String, quoteCurrency: String, memo: String) -> Unit = { _, _, _, _, _ -> },
+    onBuildRecoveryKey: suspend (passphrase: String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
+    onExportRecoveryFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
+    onRestoreFromKey: (rawKey: String, passphrase: String) -> Unit = { _, _ -> },
+    onRestoreFromFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
+    onClearRecoveryFeedback: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -361,6 +368,17 @@ fun WalletScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                WalletRecoveryCard(
+                    uiState = uiState,
+                    onBuildRecoveryKey = onBuildRecoveryKey,
+                    onExportRecoveryFile = onExportRecoveryFile,
+                    onRestoreFromKey = onRestoreFromKey,
+                    onRestoreFromFile = onRestoreFromFile,
+                    onClearFeedback = onClearRecoveryFeedback
+                )
             }
 
             if (uiState.isTokenAdmin) {

@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "validators")
@@ -176,7 +177,14 @@ data class P2pPeerEntity(
     val lastSeenMillis: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "wallet_balances")
+@Entity(
+    tableName = "wallet_balances",
+    indices = [
+        Index(name = "idx_wallet_balances_owner_uid", value = ["ownerUid"]),
+        Index(name = "idx_wallet_balances_wallet_address", value = ["walletAddress"]),
+        Index(name = "idx_wallet_balances_symbol", value = ["symbol"])
+    ]
+)
 data class WalletBalanceEntity(
     @PrimaryKey val balanceKey: String,
     val ownerUid: String,
@@ -190,4 +198,30 @@ data class WalletBalanceEntity(
     val lastLedgerRound: Long,
     val stateRootSha3: String,
     val updatedAtMillis: Long
+)
+
+@Entity(
+    tableName = "balance_ledger_entries",
+    indices = [
+        Index(name = "idx_ledger_entries_account_id", value = ["accountId"]),
+        Index(name = "idx_ledger_entries_wallet_address", value = ["walletAddress"]),
+        Index(name = "idx_ledger_entries_record_id", value = ["recordId"]),
+        Index(name = "idx_ledger_entries_symbol", value = ["symbol"])
+    ]
+)
+data class BalanceLedgerEntryEntity(
+    @PrimaryKey val entryId: String,
+    val recordId: String,
+    val blockIndex: Int,
+    val consensusRound: Long,
+    val accountId: String,
+    val walletAddress: String,
+    val displayName: String,
+    val symbol: String,
+    val deltaTenThousandths: String,
+    val balanceAfterTenThousandths: String,
+    val counterpartyAddress: String,
+    val entryType: String,
+    val memo: String,
+    val timestampMillis: Long
 )

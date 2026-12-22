@@ -379,6 +379,67 @@ class P2pIdentityManager(context: Context) {
         return json.encodeToString(envelope)
     }
 
+    /**
+     * Imports a cryptographically verified sovereign identity from a recovery key or backup file.
+     * Preserves any existing profiles on the device and sets the restored wallet as active.
+     * Only applies [verifiedAdminPinSha3] if it matches the restored public key and does not
+     * conflict with an existing pin on this device.
+     */
+    @Synchronized
+    fun importRestoredIdentity(
+        identity: SovereignP2pIdentity,
+        verifiedAdminPinSha3: String? = null
+    ): SovereignP2pIdentity {
+        val state = loadStoreState()
+        val fp = DtraTokenRegistry.computePublicKeySha3(identity.pgpPublicKeyBase64)
+        val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
+        val existingPin = state.pinnedAdminPubKeySha3.trim().lowercase().ifEmpty { shadowPin }
+        val candidatePin = verifiedAdminPinSha3?.trim()?.lowercase().orEmpty()
+
+        val nextPin = when {
+            existingPin.isNotEmpty() -> existingPin
+            candidatePin.isNotEmpty() && candidatePin == fp -> {
+                prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, fp).commit()
+                fp
+            }
+            else -> ""
+        }
+
+        val resolvedAdmin = when {
+            DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty() ->
+                DtraTokenRegistry.isAuthorizedAdminKey(identity.pgpPublicKeyBase64)
+            nextPin.isNotEmpty() -> fp.isNotEmpty() && fp == nextPin
+            else -> false
+        }
+
+        val restored = identity.copy(isPinnedTreasuryAdmin = resolvedAdmin)
+        val nextProfiles = if (state.profiles.any { it.peerId == restored.peerId }) {
+            state.profiles.map {
+                when {
+                    it.peerId == restored.peerId -> restored
+                    resolvedAdmin -> it.copy(isPinnedTreasuryAdmin = false)
+                    else -> it
+                }
+            }
+        } else {
+            val existingAdjusted = if (resolvedAdmin) {
+                state.profiles.map { it.copy(isPinnedTreasuryAdmin = false) }
+            } else {
+                state.profiles
+            }
+            existingAdjusted + restored
+        }
+
+        saveStoreState(
+            state.copy(
+                activePeerId = restored.peerId,
+                profiles = nextProfiles,
+                pinnedAdminPubKeySha3 = nextPin
+            )
+        )
+        return restored
+    }
+
     private fun replaceIdentity(updated: SovereignP2pIdentity) {
         val state = loadStoreState()
         val nextProfiles = state.profiles.map {

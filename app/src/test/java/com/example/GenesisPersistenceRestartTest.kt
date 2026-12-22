@@ -290,4 +290,209 @@ class GenesisPersistenceRestartTest {
         assertTrue("Re-pinning must be blocked", idMgr2.pinActiveIdentityAsTreasuryAdmin() == null)
         resetDbSingleton()
     }
+
+    @Test
+    fun sendTenSafethToSovereignNode2_deductsUploadBalanceAndPersistsBothUsersInSqlDb() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        resetDbSingleton()
+        app.deleteDatabase("dtra_quantum_dlt.db")
+        app.deleteDatabase("dtra_quantum_dlt_sealed.db")
+        java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
+        app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val prefsDir = java.io.File(app.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles()?.filter {
+            it.name.startsWith("dtra_deposit_alerts_") || it.name.startsWith("dtra_wallet_addrs_")
+        }?.forEach { it.delete() }
+
+        val targetAddr = "dtra-pq19692a27cf6768e1aa2"
+        val idMgr = P2pIdentityManager(app)
+        val adminId = idMgr.getOrCreateActiveIdentity()
+        val peerNode2 = PeerWalletSummary(
+            userId = "peer_sovereign_node_2",
+            displayName = "Sovereign Node 2",
+            walletAddress = targetAddr,
+            pgpKeyId = "0xNODE2",
+            isOnline = true
+        )
+
+        val vm1 = DltViewModel(app)
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty()
+        }
+
+        // Seed paired Sovereign Node 2 into SQLCipher/Room database
+        val db1 = DltDatabase.getInstance(app)
+        val repo1 = DltRepository(db1.dltDao(), app)
+        repo1.upsertPeerWallet(peerNode2)
+
+        // Bind admin identity & verify initial 3,140,000,000 SAFETH Cash
+        vm1.updateActiveIdentityAlias(adminId.displayAlias, "joetattooski@gmail.com")
+        waitUntil { vm1.uiState.value.isTokenAdmin && vm1.uiState.value.availableSafethCompactFormatted == "3,140,000,000" }
+
+        // 1) Admin sends 10 SAFETH Cash to Sovereign Node 2 (dtra-pq19692a27cf6768e1aa2)
+        vm1.submitSafethTransfer(
+            recipientAddress = targetAddr,
+            amountSafethText = "10",
+            memo = "Send 10 SAFETH Cash to Sovereign Node 2",
+            isPrivate = true,
+            selectedTokenName = "SAFETH Cash"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted == "3,139,999,990" || s.walletSendIsError)
+        }
+        assertFalse("Send failed: ${vm1.uiState.value.walletSendMessage}", vm1.uiState.value.walletSendIsError)
+        assertEquals("3,139,999,990", vm1.uiState.value.availableSafethCompactFormatted)
+
+        // Verify both sender AND Sovereign Node 2 exist in wallet_balances & balance_ledger_entries
+        var adminRow: com.example.data.WalletBalanceEntity? = null
+        var node2Row: com.example.data.WalletBalanceEntity? = null
+        withTimeout(10_000L) {
+            while (adminRow?.formattedCompact != "3,139,999,990" || node2Row?.formattedCompact != "10.00") {
+                adminRow = db1.dltDao().getWalletBalancesForOwner(adminId.peerId)
+                    .firstOrNull { it.symbol == "SAFETH" }
+                node2Row = db1.dltDao().getWalletBalancesByAddress(targetAddr)
+                    .firstOrNull { it.symbol == "SAFETH" }
+                if (adminRow?.formattedCompact != "3,139,999,990" || node2Row?.formattedCompact != "10.00") {
+                    delay(50L)
+                }
+            }
+        }
+        assertEquals("3,139,999,990", adminRow?.formattedCompact)
+        assertEquals("10.00", node2Row?.formattedCompact)
+        assertEquals("Sovereign Node 2", node2Row?.displayName)
+
+        val node2Ledger = db1.dltDao().getBalanceLedgerEntriesForAccount("peer_sovereign_node_2")
+        assertTrue("Expected ledger credit entry for Sovereign Node 2", node2Ledger.any { it.symbol == "SAFETH" && it.deltaTenThousandths == "100000" })
+
+        // 2) Simulate low BFT quorum (< 3 online validators) and send 10 more SAFETH Cash via SAFETH_TRANSFER (pending mempool)
+        val localValidators = db1.dltDao().getValidatorsOnce().filter { it.ownerUid == adminId.peerId }
+        localValidators.drop(2).forEach { v -> db1.dltDao().upsertValidator(v.copy(isOnline = false)) }
+        waitUntil { vm1.uiState.value.onlineValidatorCount < 3 }
+
+        vm1.submitSafethTransfer(
+            recipientAddress = targetAddr,
+            amountSafethText = "10.000",
+            memo = "Pending send test",
+            isPrivate = true,
+            selectedTokenName = "SAFETH Cash"
+        )
+        waitUntil {
+            val s = vm1.uiState.value
+            !s.isBusy && (s.availableSafethCompactFormatted != "3,139,999,990" || s.walletSendIsError)
+        }
+        // Admin whole send routes through sendFromAdminTreasuryControlWallet which requires 3 online validators
+        assertTrue("Treasury whole send should surface clear quorum error", vm1.uiState.value.walletSendIsError)
+        assertTrue(
+            "Failed treasury send must NOT leave an orphaned pending record",
+            db1.dltDao().getPendingRecordsOnce().isEmpty()
+        )
+
+        // Restore online quorum, create non-admin profile, fund with 20 SAFETH Cash, earn CSV or send 10.50 -> verify pending deduction
+        localValidators.forEach { v -> db1.dltDao().upsertValidator(v.copy(isOnline = true)) }
+        waitUntil { vm1.uiState.value.onlineValidatorCount >= 3 }
+
+        // Test micro-SAFETH pending deduction directly via repository + ViewModel observation
+        val senderNode = vm1.uiState.value.validators.first { it.isLocalDeviceNode }
+        localValidators.drop(2).forEach { v -> db1.dltDao().upsertValidator(v.copy(isOnline = false)) }
+        waitUntil { vm1.uiState.value.onlineValidatorCount < 3 }
+        val pendingRes = repo1.submitAndSettleMicropaymentInstant(
+            recipientAddress = targetAddr,
+            microSafethAmount = 10_000L, // 10.000 SAFETH
+            memo = "Pending 10 SAFETH micro transfer",
+            signerNodeId = senderNode.id,
+            txAddress = vm1.uiState.value.activeRandomDtraAddress,
+            isPrivate = false
+        ).getOrThrow()
+        assertEquals("Should be queued in mempool when <3 validators online", null, pendingRes.second)
+
+        waitUntil {
+            vm1.uiState.value.pendingRecords.isNotEmpty() &&
+                vm1.uiState.value.availableSafethCompactFormatted == "3,139,999,979.9995"
+        }
+        assertEquals("3,139,999,979.9995", vm1.uiState.value.availableSafethCompactFormatted)
+
+        var node2AfterPending: com.example.data.WalletBalanceEntity? = null
+        withTimeout(10_000L) {
+            while (node2AfterPending?.formattedCompact != "20.00") {
+                node2AfterPending = db1.dltDao().getWalletBalancesByAddress(targetAddr)
+                    .firstOrNull { it.symbol == "SAFETH" }
+                if (node2AfterPending?.formattedCompact != "20.00") delay(50L)
+            }
+        }
+        assertEquals("20.00", node2AfterPending?.formattedCompact)
+
+        // Restart app cold and verify both users' balances persist identically across sessions
+        invokeOnCleared(vm1)
+        resetDbSingleton()
+
+        val vm2 = DltViewModel(app)
+        waitUntil { !vm2.uiState.value.isInitializing && vm2.uiState.value.blocks.isNotEmpty() }
+        val db2 = DltDatabase.getInstance(app)
+        assertEquals("3,139,999,979.9995", vm2.uiState.value.availableSafethCompactFormatted)
+        assertEquals(
+            "20.00",
+            db2.dltDao().getWalletBalancesByAddress(targetAddr).firstOrNull { it.symbol == "SAFETH" }?.formattedCompact
+        )
+
+        invokeOnCleared(vm2)
+        resetDbSingleton()
+    }
+
+    @Test
+    fun roomMigration7To8_preservesAllUserBalancesAndCreatesLedgerEntriesTable() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val dbName = "test_mig_7_to_8_${System.nanoTime()}.db"
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbName)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(7) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE `wallet_balances` (
+                                `balanceKey` TEXT NOT NULL PRIMARY KEY,
+                                `ownerUid` TEXT NOT NULL,
+                                `walletAddress` TEXT NOT NULL,
+                                `displayName` TEXT NOT NULL,
+                                `symbol` TEXT NOT NULL,
+                                `wholeUnits` TEXT NOT NULL,
+                                `tenThousandthsUnits` TEXT NOT NULL,
+                                `formattedCompact` TEXT NOT NULL,
+                                `isAdminWallet` INTEGER NOT NULL,
+                                `lastLedgerRound` INTEGER NOT NULL,
+                                `stateRootSha3` TEXT NOT NULL,
+                                `updatedAtMillis` INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            "INSERT INTO `wallet_balances` VALUES ('peer_sovereign_node_2|SAFETH', 'peer_sovereign_node_2', 'dtra-pq19692a27cf6768e1aa2', 'Sovereign Node 2', 'SAFETH', '10', '100000', '10.00', 0, 5, 'abc', 1000)"
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val db = helper.writableDatabase
+            DltDatabase.MIGRATION_7_8.migrate(db)
+
+            db.query("SELECT `displayName`, `walletAddress`, `formattedCompact` FROM `wallet_balances` WHERE `ownerUid` = 'peer_sovereign_node_2'").use { c ->
+                assertTrue("Existing v7 user balance must survive v7->v8 migration", c.moveToFirst())
+                assertEquals("Sovereign Node 2", c.getString(0))
+                assertEquals("dtra-pq19692a27cf6768e1aa2", c.getString(1))
+                assertEquals("10.00", c.getString(2))
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='balance_ledger_entries'").use { c ->
+                assertTrue("balance_ledger_entries table must exist after v7->v8 migration", c.moveToFirst())
+            }
+        } finally {
+            helper.close()
+            ctx.deleteDatabase(dbName)
+        }
+    }
 }
