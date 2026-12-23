@@ -715,12 +715,12 @@ object MoneroParityGate {
             ),
             PrivacyGateItem(
                 6,
-                "Tor/I2P SOCKS5 transport binding",
+                "Tor/I2P SOCKS5 transport binding & fail-closed gate",
                 if (isOnionProxyBound) "PASS" else "PENDING_TRANSPORT",
                 if (isOnionProxyBound) {
-                    "SOCKS5 Tor/I2P proxy bound; .onion/.b32.i2p routed via proxy (LAN/clear-net continues on hybrid mesh)"
+                    "SOCKS5 Tor/I2P proxy bound; verified .onion invites active and outbound WAN routed via proxy"
                 } else {
-                    "Invite URIs strip raw IPs; SOCKS5 proxy (Orbot :9050 / I2P :4447) unbound — LAN/clear-net TCP active"
+                    "Fail-closed STRICT_SOVEREIGN gate locks outbound WAN/clear-net broadcasts & suppresses bare .onion invites until Orbot :9050 or I2P :4447 binds"
                 }
             ),
             PrivacyGateItem(

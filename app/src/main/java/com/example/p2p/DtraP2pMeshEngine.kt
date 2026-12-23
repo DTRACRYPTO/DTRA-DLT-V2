@@ -55,7 +55,10 @@ data class P2pMeshStatus(
     val onionProxyLabel: String = "Unbound (Direct TCP)",
     val isPqChannelEncrypted: Boolean = true,
     val channelProtocolLabel: String = P2pSecureChannel.PROTOCOL_VERSION,
-    val strictTorOnly: Boolean = false,
+    val strictTorOnly: Boolean = true,
+    val transportPolicy: TransportPrivacyPolicy = TransportPrivacyPolicy.STRICT_SOVEREIGN,
+    val isClearnetLeakExposed: Boolean = false,
+    val inviteCapability: InviteTransportCapability = InviteTransportCapability.UNBOUND_TOR_REFUSED,
     val suppressMdns: Boolean = false,
     val coverTrafficEnabled: Boolean = true,
     val coverPacketsRelayed: Int = 0
@@ -134,7 +137,10 @@ class DtraP2pMeshEngine(
     private var onionProxyConfig: OnionProxyConfig? = null
 
     @Volatile
-    private var strictTorOnlyMode: Boolean = false
+    private var transportPolicy: TransportPrivacyPolicy = TransportPrivacyPolicy.STRICT_SOVEREIGN
+
+    @Volatile
+    private var strictTorOnlyMode: Boolean = true
 
     @Volatile
     private var suppressMdnsMode: Boolean = false
@@ -149,19 +155,54 @@ class DtraP2pMeshEngine(
 
     fun isStrictTorOnlyEnabled(): Boolean = strictTorOnlyMode
 
-    fun setStrictTorOnly(enabled: Boolean) {
-        strictTorOnlyMode = enabled
+    fun getTransportPolicy(): TransportPrivacyPolicy = transportPolicy
+
+    fun isClearnetBroadcastAllowed(): Boolean =
+        onionProxyConfig != null || transportPolicy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE
+
+    fun checkNetworkBroadcastAllowed(): Pair<Boolean, String?> {
+        if (onionProxyConfig != null) return true to null
+        val nonLoopbackPeers = peerMap.values.filter {
+            it.userId !in blacklistedPeerIds && it.host.isNotBlank() && !isLoopbackHost(it.host)
+        }
+        if (nonLoopbackPeers.isEmpty()) return true to null
+        return when (transportPolicy) {
+            TransportPrivacyPolicy.STRICT_SOVEREIGN -> false to
+                "Broadcast halted: Tor/I2P proxy is offline. Outbound relay would expose your real IP under Strict Sovereign policy."
+            TransportPrivacyPolicy.LAN_AIRGAP_ONLY -> {
+                val hasWanPeer = nonLoopbackPeers.any { !isLocalOrLanHost(it.host) }
+                if (hasWanPeer) {
+                    false to "WAN broadcast halted: Tor/I2P offline. Only RFC1918 LAN peers are allowed under Local LAN Air-Gap policy."
+                } else {
+                    true to null
+                }
+            }
+            TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE -> true to null
+        }
+    }
+
+    fun setTransportPolicy(policy: TransportPrivacyPolicy) {
+        transportPolicy = policy
+        strictTorOnlyMode = policy == TransportPrivacyPolicy.STRICT_SOVEREIGN
+        val proxyBound = onionProxyConfig != null
+        val clearnetExposed = !proxyBound && policy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE
         _meshStatus.update {
             it.copy(
-                strictTorOnly = enabled,
-                lastRelayNote = if (enabled) {
-                    "Strict Tor-Only Kill Switch active (clearnet/LAN blocked)"
-                } else {
-                    "Hybrid Tor/LAN relay ready"
+                transportPolicy = policy,
+                strictTorOnly = strictTorOnlyMode,
+                isClearnetLeakExposed = clearnetExposed,
+                lastRelayNote = when {
+                    proxyBound -> "Private transport verified (${onionProxyConfig?.label ?: "SOCKS5"})"
+                    policy == TransportPrivacyPolicy.STRICT_SOVEREIGN ->
+                        "Fail-closed Strict Sovereign Gate active (WAN/LAN blocked until Tor/I2P binds)"
+                    policy == TransportPrivacyPolicy.LAN_AIRGAP_ONLY ->
+                        "Local LAN Air-Gap active (RFC1918 Wi-Fi allowed; WAN clear-net blocked)"
+                    else ->
+                        "WARNING: Clear-Net Override active — real IP exposed on outbound TCP"
                 }
             )
         }
-        if (enabled || suppressMdnsMode) {
+        if (strictTorOnlyMode || suppressMdnsMode) {
             stopNsd()
         } else if (isStarted) {
             val port = _meshStatus.value.listeningPort
@@ -170,6 +211,15 @@ class DtraP2pMeshEngine(
                 startNsd(port = port, peerId = peerId)
             }
         }
+    }
+
+    fun setStrictTorOnly(enabled: Boolean) {
+        val nextPolicy = if (enabled) {
+            TransportPrivacyPolicy.STRICT_SOVEREIGN
+        } else {
+            TransportPrivacyPolicy.LAN_AIRGAP_ONLY
+        }
+        setTransportPolicy(nextPolicy)
     }
 
     fun setSuppressMdns(enabled: Boolean) {
@@ -193,10 +243,21 @@ class DtraP2pMeshEngine(
 
     fun configureOnionProxy(config: OnionProxyConfig?) {
         onionProxyConfig = config
+        val clearnetExposed = config == null && transportPolicy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE
         _meshStatus.update {
             it.copy(
                 isOnionProxyBound = config != null,
-                onionProxyLabel = config?.label ?: "Unbound (Direct TCP)"
+                onionProxyLabel = config?.label ?: when (transportPolicy) {
+                    TransportPrivacyPolicy.STRICT_SOVEREIGN -> "Unbound — Fail-Closed (Locked)"
+                    TransportPrivacyPolicy.LAN_AIRGAP_ONLY -> "Unbound — LAN Air-Gap Only"
+                    TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE -> "Unbound — Clear-Net Override (IP Exposed)"
+                },
+                isClearnetLeakExposed = clearnetExposed,
+                inviteCapability = if (config != null) {
+                    InviteTransportCapability.TOR_V3_VERIFIED
+                } else {
+                    InviteTransportCapability.UNBOUND_TOR_REFUSED
+                }
             )
         }
     }
@@ -283,32 +344,44 @@ class DtraP2pMeshEngine(
         val proxyCfg = onionProxyConfig
         val overlay = isOverlayHost(host)
         val loopback = isLoopbackHost(host)
-        if (strictTorOnlyMode && !loopback) {
-            if (proxyCfg == null) {
-                throw java.io.IOException(
-                    "Strict Tor-Only Kill Switch blocked direct socket to $host without active Tor SOCKS5 proxy."
+        val lan = isLocalOrLanHost(host)
+        if (loopback) {
+            return Socket().apply {
+                soTimeout = timeoutMs
+                connect(InetSocketAddress(host, port), timeoutMs)
+            }
+        }
+        if (proxyCfg == null) {
+            if (overlay) {
+                throw UnboundPrivateTransportException(
+                    "Overlay host $host blocked: Tor/I2P SOCKS5 proxy is offline. Tap 'Connect Orbot' to bind private transport."
                 )
             }
+            if (transportPolicy == TransportPrivacyPolicy.STRICT_SOVEREIGN) {
+                throw UnboundPrivateTransportException(
+                    "Strict Sovereign Gate blocked outbound socket to $host: private transport (Tor/I2P) is offline. Broadcasting over clear-net would expose your real IP."
+                )
+            }
+            if (transportPolicy == TransportPrivacyPolicy.LAN_AIRGAP_ONLY && !lan) {
+                throw UnboundPrivateTransportException(
+                    "Local LAN Air-Gap policy blocked WAN socket to $host while Tor/I2P is offline."
+                )
+            }
+            return Socket().apply {
+                soTimeout = timeoutMs
+                connect(InetSocketAddress(host, port), timeoutMs)
+            }
+        }
+        if (transportPolicy == TransportPrivacyPolicy.STRICT_SOVEREIGN || overlay || !lan) {
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
             return Socket(proxy).apply {
                 soTimeout = timeoutMs
                 connect(InetSocketAddress.createUnresolved(host, port), timeoutMs)
             }
         }
-        if (overlay && proxyCfg == null) {
-            throw java.io.IOException("Overlay host $host unreachable without bound Tor/I2P SOCKS5 proxy; LAN/clear-net peers continue syncing.")
-        }
-        return if (proxyCfg != null && (overlay || !isLocalOrLanHost(host))) {
-            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyCfg.host, proxyCfg.port))
-            Socket(proxy).apply {
-                soTimeout = timeoutMs
-                connect(InetSocketAddress.createUnresolved(host, port), timeoutMs)
-            }
-        } else {
-            Socket().apply {
-                soTimeout = timeoutMs
-                connect(InetSocketAddress(host, port), timeoutMs)
-            }
+        return Socket().apply {
+            soTimeout = timeoutMs
+            connect(InetSocketAddress(host, port), timeoutMs)
         }
     }
 
@@ -432,18 +505,31 @@ class DtraP2pMeshEngine(
         authenticatedPeerIds.add(auth.peerId)
     }
 
-    fun currentInviteUri(): String {
+    fun currentGatedInvite(): GatedPeerInvite {
         val status = _meshStatus.value
-        val peer = localIdentityPeer ?: return ""
-        if (status.listeningPort <= 0) return ""
+        val peer = localIdentityPeer ?: return GatedPeerInvite(
+            capability = InviteTransportCapability.UNBOUND_TOR_REFUSED,
+            verifiedUri = "",
+            airgapKeyUri = "",
+            lanInviteUri = "",
+            warningMessage = "Identity initializing…"
+        )
         val onionHost = status.rendezvousOnionHost.ifBlank { P2pInviteCodec.deriveV3OnionHost(peer.userId) }
-        return P2pInviteCodec.encode(
-            host = onionHost,
+        return P2pInviteCodec.encodeGated(
+            localIp = status.localIpAddress,
             port = status.listeningPort,
             peer = peer,
+            isOnionProxyBound = onionProxyConfig != null,
             onionHostOverride = onionHost
         )
     }
+
+    /**
+     * Returns only a **verified** `.onion` invite URI when Tor/I2P SOCKS5 is bound.
+     * Refuses to emit a bare `.onion` invite on unproxied devices so the app never makes
+     * a routing promise it cannot honor.
+     */
+    fun currentInviteUri(): String = currentGatedInvite().verifiedUri
 
     /**
      * Associates a LAN-scoped rendezvous onion host with a local subnet socket endpoint.
@@ -459,9 +545,30 @@ class DtraP2pMeshEngine(
         runCatching {
             val parsed = P2pInviteCodec.parse(rawEndpointOrUri)
                 ?: error("Enter a valid dtra-peer:// link or local ip:port endpoint.")
+            if (parsed.transportCapability == InviteTransportCapability.AIRGAP_KEY_ONLY) {
+                val airgapPeer = parsed.peer.copy(
+                    isOnline = false,
+                    isDirectTcpConnected = false,
+                    lastSeenMillis = System.currentTimeMillis()
+                )
+                if (airgapPeer.userId.isNotBlank() && airgapPeer.userId != localIdentityPeer?.userId) {
+                    peerMap[airgapPeer.userId] = airgapPeer
+                    refreshDiversityMetrics()
+                }
+                _meshStatus.update {
+                    it.copy(lastRelayNote = "Imported offline Air-Gap keys for ${airgapPeer.displayName} (no socket opened)")
+                }
+                return@runCatching airgapPeer
+            }
             val resolvedEndpoint = if (parsed.isRendezvousTransport) {
-                lanRendezvousTable[parsed.host.lowercase()]
-                    ?: error("Rendezvous address ${parsed.host.take(14)}… requires a Tor/I2P proxy or local LAN NSD pairing.")
+                val mappedLan = lanRendezvousTable[parsed.host.lowercase()]
+                when {
+                    mappedLan != null -> mappedLan
+                    onionProxyConfig != null -> parsed.host to parsed.port
+                    else -> throw UnboundPrivateTransportException(
+                        "This peer requires Tor/I2P (${parsed.host.take(14)}…). Start Orbot before dialing."
+                    )
+                }
             } else {
                 parsed.host to parsed.port
             }
@@ -505,10 +612,10 @@ class DtraP2pMeshEngine(
 
     suspend fun broadcastSnapshotWithDandelion(snapshot: P2pNetworkSnapshot): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val livePeers = peerMap.values.filter {
+            val allLivePeers = peerMap.values.filter {
                 it.userId !in blacklistedPeerIds && it.host.isNotBlank() && it.port > 0
             }
-            if (livePeers.isEmpty()) {
+            if (allLivePeers.isEmpty()) {
                 _meshStatus.update {
                     it.copy(
                         dandelionMode = "Standalone Local DAG",
@@ -517,6 +624,25 @@ class DtraP2pMeshEngine(
                     )
                 }
                 return@runCatching "Committed locally (no remote TCP peers connected yet)"
+            }
+            val livePeers = if (onionProxyConfig != null || transportPolicy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE) {
+                allLivePeers
+            } else {
+                allLivePeers.filter { peer ->
+                    isLoopbackHost(peer.host) ||
+                        (transportPolicy == TransportPrivacyPolicy.LAN_AIRGAP_ONLY && isLocalOrLanHost(peer.host))
+                }
+            }
+            if (livePeers.isEmpty()) {
+                val blockMsg = "Broadcast halted: private transport (Tor/I2P) is offline. Outbound clear-net relay blocked under ${transportPolicy.label}."
+                _meshStatus.update {
+                    it.copy(
+                        dandelionMode = "HALTED — NO PROXY",
+                        activeStemHops = 0,
+                        lastRelayNote = blockMsg
+                    )
+                }
+                throw UnboundPrivateTransportException(blockMsg)
             }
             val packetId = "pkt_${UUID.randomUUID().toString().take(12)}"
             markPacketSeen(packetId)

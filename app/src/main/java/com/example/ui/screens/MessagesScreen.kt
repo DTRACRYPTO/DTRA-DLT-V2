@@ -321,19 +321,28 @@ fun MessagesScreen(
                                 color = EmeraldVerified
                             )
                         }
-                        if (uiState.localP2pInviteUri.isNotBlank()) {
+                        val gatedInvite = uiState.gatedPeerInvite
+                        val shareableUri = gatedInvite?.verifiedUri?.takeIf { it.isNotBlank() }
+                            ?: gatedInvite?.airgapKeyUri.orEmpty()
+                        if (shareableUri.isNotBlank()) {
+                            val isTorVerified = gatedInvite?.isVerifiedTor == true
                             IconButton(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("DTRA P2P Invite", uiState.localP2pInviteUri))
-                                    Toast.makeText(context, "Copied your P2P invite link!", Toast.LENGTH_SHORT).show()
+                                    val label = if (isTorVerified) "DTRA Verified Tor Invite" else "DTRA Air-Gap Key Invite"
+                                    clipboard.setPrimaryClip(ClipData.newPlainText(label, shareableUri))
+                                    Toast.makeText(
+                                        context,
+                                        if (isTorVerified) "Copied verified Tor .onion invite!" else "Tor offline — copied Air-Gap Key URI (zero IP).",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 },
                                 modifier = Modifier.testTag("copy_my_chat_invite_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ContentCopy,
-                                    contentDescription = "Copy P2P Invite URI",
-                                    tint = QuantumTeal
+                                    contentDescription = if (isTorVerified) "Copy Verified Tor Invite URI" else "Copy Air-Gap Key URI",
+                                    tint = if (isTorVerified) EmeraldVerified else QuantumTeal
                                 )
                             }
                         }

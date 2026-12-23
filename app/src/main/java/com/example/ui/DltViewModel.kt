@@ -71,6 +71,8 @@ import com.example.p2p.P2pIdentityManager
 import com.example.p2p.P2pInviteCodec
 import com.example.p2p.PeerWalletSummary
 import com.example.p2p.SovereignP2pIdentity
+import com.example.p2p.TransportPrivacyPolicy
+import com.example.p2p.UnboundPrivateTransportException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -192,7 +194,12 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             adminPubKeyBase64 = activeIdentityFlow.value.pgpPublicKeyBase64,
             hasAnyAdminPin = identityManager.pinnedAdminKeySha3s().isNotEmpty(),
             allowPriceApiLanExposure = privacyPrefs.getBoolean(KEY_ALLOW_PRICE_API_LAN, false),
-            strictTorOnly = privacyPrefs.getBoolean(KEY_STRICT_TOR_ONLY, false),
+            strictTorOnly = TransportPrivacyPolicy.fromStorageKey(
+                privacyPrefs.getString(KEY_TRANSPORT_POLICY, null)
+            ) == TransportPrivacyPolicy.STRICT_SOVEREIGN,
+            transportPolicy = TransportPrivacyPolicy.fromStorageKey(
+                privacyPrefs.getString(KEY_TRANSPORT_POLICY, null)
+            ),
             suppressMdnsDiscovery = privacyPrefs.getBoolean(KEY_SUPPRESS_MDNS, false),
             coverTrafficEnabled = privacyPrefs.getBoolean(KEY_COVER_TRAFFIC, true),
             isSqlCipherEnabled = DltDatabase.isSqlCipherActive(),
@@ -214,7 +221,10 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrNull()
         loadAddressPrefsForIdentity(activeIdentityFlow.value)
         val initIdentity = activeIdentityFlow.value
-        meshEngine.setStrictTorOnly(privacyPrefs.getBoolean(KEY_STRICT_TOR_ONLY, false))
+        val savedPolicy = TransportPrivacyPolicy.fromStorageKey(
+            privacyPrefs.getString(KEY_TRANSPORT_POLICY, null)
+        )
+        meshEngine.setTransportPolicy(savedPolicy)
         meshEngine.setSuppressMdns(privacyPrefs.getBoolean(KEY_SUPPRESS_MDNS, false))
         meshEngine.setCoverTrafficEnabled(privacyPrefs.getBoolean(KEY_COVER_TRAFFIC, true))
         TokenPurchaseManager.activeSocksProxyProvider = { meshEngine.activeSocksProxy() }
@@ -245,14 +255,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
             combine(meshEngine.meshStatus, meshEngine.discoveredPeers, activeIdentityFlow) { status, tcpPeers, id ->
                 Triple(status, tcpPeers, id)
             }.collect { (status, tcpPeers, id) ->
-                val invite = meshEngine.currentInviteUri()
+                val gated = meshEngine.currentGatedInvite()
                 tcpPeers.forEach { p ->
                     runCatching { repository.upsertPeerWallet(p) }
                 }
                 _uiState.update { curr ->
                     curr.copy(
                         p2pMeshStatus = status,
-                        localP2pInviteUri = invite,
+                        localP2pInviteUri = gated.verifiedUri,
+                        gatedPeerInvite = gated,
+                        transportPolicy = status.transportPolicy,
+                        strictTorOnly = status.strictTorOnly,
                         userDisplayName = id.displayAlias,
                         userEmail = id.emailAlias
                     )
@@ -999,19 +1012,34 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setStrictTorOnly(enabled: Boolean) {
-        privacyPrefs.edit().putBoolean(KEY_STRICT_TOR_ONLY, enabled).apply()
-        meshEngine.setStrictTorOnly(enabled)
+    fun setTransportPolicy(policy: TransportPrivacyPolicy) {
+        val strict = policy == TransportPrivacyPolicy.STRICT_SOVEREIGN
+        privacyPrefs.edit()
+            .putString(KEY_TRANSPORT_POLICY, policy.storageKey)
+            .putBoolean(KEY_STRICT_TOR_ONLY, strict)
+            .apply()
+        meshEngine.setTransportPolicy(policy)
         _uiState.update {
             it.copy(
-                strictTorOnly = enabled,
-                statusMessage = if (enabled) {
-                    "Strict Tor-Only Kill Switch enabled (direct clearnet/LAN sockets & mDNS blocked)."
-                } else {
-                    "Strict Tor-Only Kill Switch disabled (hybrid Tor/LAN mesh active)."
+                transportPolicy = policy,
+                strictTorOnly = strict,
+                statusMessage = when (policy) {
+                    TransportPrivacyPolicy.STRICT_SOVEREIGN ->
+                        "Fail-closed Strict Sovereign Gate active (WAN/LAN blocked & bare .onion suppressed until Tor/I2P binds)."
+                    TransportPrivacyPolicy.LAN_AIRGAP_ONLY ->
+                        "Local LAN Air-Gap active (RFC1918 Wi-Fi & offline key QR allowed; WAN clear-net blocked)."
+                    TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE ->
+                        "WARNING: Clear-Net Override active — outbound TCP may expose your real IP when Tor/I2P is offline."
                 }
             )
         }
+    }
+
+    fun setStrictTorOnly(enabled: Boolean) {
+        setTransportPolicy(
+            if (enabled) TransportPrivacyPolicy.STRICT_SOVEREIGN
+            else TransportPrivacyPolicy.LAN_AIRGAP_ONLY
+        )
     }
 
     fun setSuppressMdnsDiscovery(enabled: Boolean) {
@@ -1108,15 +1136,17 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
                 localTamperedRecords.value = emptySet()
                 priceOracleApiServer.stop()
                 privacyPrefs.edit()
+                    .putString(KEY_TRANSPORT_POLICY, TransportPrivacyPolicy.STRICT_SOVEREIGN.storageKey)
                     .putBoolean(KEY_STRICT_TOR_ONLY, true)
                     .putBoolean(KEY_SUPPRESS_MDNS, true)
                     .apply()
-                meshEngine.setStrictTorOnly(true)
+                meshEngine.setTransportPolicy(TransportPrivacyPolicy.STRICT_SOVEREIGN)
                 meshEngine.setSuppressMdns(true)
                 _uiState.update {
                     it.copy(
                         isAppLocked = false,
                         isDuressDecoyMode = true,
+                        transportPolicy = TransportPrivacyPolicy.STRICT_SOVEREIGN,
                         strictTorOnly = true,
                         suppressMdnsDiscovery = true,
                         isPriceApiRunning = false,
@@ -1749,7 +1779,11 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val id = activeIdentityFlow.value
             val snap = repository.exportP2pSnapshot(id.peerId, id.displayAlias)
-            meshEngine.broadcastSnapshotWithDandelion(snap)
+            meshEngine.broadcastSnapshotWithDandelion(snap).onFailure { err ->
+                if (err is UnboundPrivateTransportException) {
+                    _uiState.update { it.copy(statusMessage = err.message) }
+                }
+            }
         }
     }
 
@@ -4389,6 +4423,7 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_PRIVACY_DEFAULT_ON = "privacy_default_on"
         private const val KEY_ALLOW_PRICE_API_LAN = "allow_price_api_lan"
         private const val KEY_STRICT_TOR_ONLY = "strict_tor_only"
+        private const val KEY_TRANSPORT_POLICY = "transport_privacy_policy"
         private const val KEY_SUPPRESS_MDNS = "suppress_mdns"
         private const val KEY_COVER_TRAFFIC = "cover_traffic"
 

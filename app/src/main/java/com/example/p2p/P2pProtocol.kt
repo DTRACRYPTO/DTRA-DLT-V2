@@ -592,16 +592,76 @@ sealed class P2pWireEnvelope {
     ) : P2pWireEnvelope()
 }
 
+enum class TransportPrivacyPolicy(
+    val storageKey: String,
+    val label: String,
+    val shortBadge: String,
+    val description: String
+) {
+    STRICT_SOVEREIGN(
+        storageKey = "STRICT_SOVEREIGN",
+        label = "Strict Sovereign (Fail-Closed)",
+        shortBadge = "STRICT LOCK",
+        description = "Blocks all WAN & LAN sockets, clear-net broadcasts, and bare .onion invites unless Tor/I2P SOCKS5 is verified active."
+    ),
+    LAN_AIRGAP_ONLY(
+        storageKey = "LAN_AIRGAP_ONLY",
+        label = "Local LAN Air-Gap",
+        shortBadge = "LAN ONLY",
+        description = "Allows RFC1918 local Wi-Fi peers and offline key QR exchange; blocks public WAN clear-net traffic when Tor/I2P is offline."
+    ),
+    PERMISSIVE_CLEARNET_OVERRIDE(
+        storageKey = "PERMISSIVE_CLEARNET_OVERRIDE",
+        label = "Clear-Net Override (IP Exposed)",
+        shortBadge = "IP EXPOSED",
+        description = "Explicit opt-in override allowing direct clear-net TCP when Tor/I2P is offline. Links your real IP to peer relays."
+    );
+
+    companion object {
+        fun fromStorageKey(raw: String?): TransportPrivacyPolicy =
+            entries.firstOrNull { it.storageKey.equals(raw?.trim(), ignoreCase = true) }
+                ?: STRICT_SOVEREIGN
+    }
+}
+
+class UnboundPrivateTransportException(message: String) : java.io.IOException(message)
+
+enum class InviteTransportCapability(val wireTag: String, val badgeLabel: String) {
+    TOR_V3_VERIFIED("tor_v3", "TOR VERIFIED"),
+    LAN_LOCAL_ONLY("lan_local", "LAN LOCAL IP"),
+    AIRGAP_KEY_ONLY("airgap", "AIR-GAP KEYS"),
+    UNBOUND_TOR_REFUSED("tor_unbound", "TOR REQUIRED")
+}
+
+data class GatedPeerInvite(
+    val capability: InviteTransportCapability,
+    val verifiedUri: String,
+    val airgapKeyUri: String,
+    val lanInviteUri: String,
+    val warningMessage: String? = null
+) {
+    val isVerifiedTor: Boolean
+        get() = capability == InviteTransportCapability.TOR_V3_VERIFIED && verifiedUri.isNotBlank()
+}
+
 data class ParsedPeerInvite(
     val host: String,
     val port: Int,
     val peer: PeerWalletSummary,
     val isRendezvousTransport: Boolean = false,
-    val rendezvousTag: String = ""
+    val rendezvousTag: String = "",
+    val transportCapability: InviteTransportCapability = if (isRendezvousTransport) {
+        InviteTransportCapability.TOR_V3_VERIFIED
+    } else {
+        InviteTransportCapability.LAN_LOCAL_ONLY
+    },
+    val transportStatus: String = ""
 )
 
 object P2pInviteCodec {
     private const val BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+    const val AIRGAP_HOST = "airgap.local"
+    const val AIRGAP_PORT = 1
 
     /**
      * P1-7: Derives a deterministic Tor v3-style onion rendezvous hostname from peer identity
@@ -633,12 +693,16 @@ object P2pInviteCodec {
     /**
      * P1-7: Emits a privacy-preserving rendezvous URI (`dtra-peer://<v3onion>:<port>?rdv=...`).
      * The `host` parameter is intentionally NOT embedded in the invite URI to prevent IP leakage.
+     * For user-facing UI generation, prefer [encodeGated] so unproxied devices never emit
+     * unroutable bare `.onion` promises.
      */
     fun encode(
         host: String,
         port: Int,
         peer: PeerWalletSummary,
-        onionHostOverride: String = ""
+        onionHostOverride: String = "",
+        transportTag: String = "tor_v3",
+        transportStatus: String = "verified"
     ): String {
         val candidateHost = when {
             onionHostOverride.trim().endsWith(".onion", ignoreCase = true) ||
@@ -652,6 +716,8 @@ object P2pInviteCodec {
             .scheme("dtra-peer")
             .encodedAuthority("$candidateHost:$port")
             .appendQueryParameter("rdv", rdvTag)
+            .appendQueryParameter("transport", transportTag)
+            .appendQueryParameter("status", transportStatus)
             .appendQueryParameter("peer", peer.userId)
             .appendQueryParameter("name", peer.displayName)
             .appendQueryParameter("addr", peer.walletAddress)
@@ -662,6 +728,97 @@ object P2pInviteCodec {
         return builder.build().toString()
     }
 
+    /**
+     * Encodes an offline, zero-IP, zero-`.onion` cryptographic key exchange URI for air-gapped
+     * QR pairing when Tor/I2P is unavailable.
+     */
+    fun encodeAirgapKeyInvite(peer: PeerWalletSummary): String {
+        val builder = Uri.Builder()
+            .scheme("dtra-peer")
+            .encodedAuthority("$AIRGAP_HOST:$AIRGAP_PORT")
+            .appendQueryParameter("transport", InviteTransportCapability.AIRGAP_KEY_ONLY.wireTag)
+            .appendQueryParameter("status", "offline_keys")
+            .appendQueryParameter("peer", peer.userId)
+            .appendQueryParameter("name", peer.displayName)
+            .appendQueryParameter("addr", peer.walletAddress)
+            .appendQueryParameter("pgpid", peer.pgpKeyId)
+            .appendQueryParameter("pgp", peer.pgpPublicKeyBase64)
+            .appendQueryParameter("kem", peer.kemPublicKeyBase64)
+            .appendQueryParameter("ring", peer.ringPublicKeyBase64)
+        return builder.build().toString()
+    }
+
+    /**
+     * Encodes an explicit RFC1918 local Wi-Fi LAN invite with a clear IP-exposure warning tag.
+     */
+    fun encodeLanLocalInvite(localIp: String, port: Int, peer: PeerWalletSummary): String {
+        if (localIp.isBlank() || port !in 1..65535) return ""
+        val builder = Uri.Builder()
+            .scheme("dtra-peer")
+            .encodedAuthority("$localIp:$port")
+            .appendQueryParameter("transport", InviteTransportCapability.LAN_LOCAL_ONLY.wireTag)
+            .appendQueryParameter("status", "lan_only")
+            .appendQueryParameter("warn", "local_ip")
+            .appendQueryParameter("peer", peer.userId)
+            .appendQueryParameter("name", peer.displayName)
+            .appendQueryParameter("addr", peer.walletAddress)
+            .appendQueryParameter("pgpid", peer.pgpKeyId)
+            .appendQueryParameter("pgp", peer.pgpPublicKeyBase64)
+            .appendQueryParameter("kem", peer.kemPublicKeyBase64)
+            .appendQueryParameter("ring", peer.ringPublicKeyBase64)
+        return builder.build().toString()
+    }
+
+    /**
+     * Capability-gated invite attestation:
+     *  - Emits a verified `dtra-peer://<v3onion>:<port>?transport=tor_v3&status=verified` URI ONLY
+     *    when Tor/I2P SOCKS5 is actually bound.
+     *  - When no private proxy is bound, REFUSES to emit a bare `.onion` invite as active and
+     *    instead provides honest `airgapKeyUri` (zero IP, zero `.onion`) and optional
+     *    `lanInviteUri` (explicitly marked `transport=lan_local&warn=local_ip`).
+     */
+    fun encodeGated(
+        localIp: String,
+        port: Int,
+        peer: PeerWalletSummary,
+        isOnionProxyBound: Boolean,
+        onionHostOverride: String = ""
+    ): GatedPeerInvite {
+        val airgapUri = encodeAirgapKeyInvite(peer)
+        val lanUri = if (localIp.isNotBlank() && port in 1..65535) {
+            encodeLanLocalInvite(localIp, port, peer)
+        } else {
+            ""
+        }
+        return if (isOnionProxyBound && port in 1..65535) {
+            val onionHost = onionHostOverride.trim().takeIf {
+                it.endsWith(".onion", ignoreCase = true) || it.endsWith(".b32.i2p", ignoreCase = true)
+            } ?: deriveV3OnionHost(peer.userId)
+            GatedPeerInvite(
+                capability = InviteTransportCapability.TOR_V3_VERIFIED,
+                verifiedUri = encode(
+                    host = onionHost,
+                    port = port,
+                    peer = peer,
+                    onionHostOverride = onionHost,
+                    transportTag = InviteTransportCapability.TOR_V3_VERIFIED.wireTag,
+                    transportStatus = "verified"
+                ),
+                airgapKeyUri = airgapUri,
+                lanInviteUri = lanUri,
+                warningMessage = null
+            )
+        } else {
+            GatedPeerInvite(
+                capability = InviteTransportCapability.UNBOUND_TOR_REFUSED,
+                verifiedUri = "",
+                airgapKeyUri = airgapUri,
+                lanInviteUri = lanUri,
+                warningMessage = "Tor/I2P proxy is offline. Bare .onion invite suppressed because this device cannot honor it yet. Connect Orbot to unlock a verified .onion URI, or share the Air-Gap Key QR."
+            )
+        }
+    }
+
     fun parse(rawInput: String): ParsedPeerInvite? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
@@ -670,23 +827,38 @@ object P2pInviteCodec {
             val host = uri.host?.trim().orEmpty()
             val port = uri.port.takeIf { it in 1..65535 } ?: return null
             if (host.isEmpty()) return null
-            val isRdv = host.endsWith(".onion", ignoreCase = true) ||
-                host.endsWith(".b32.i2p", ignoreCase = true)
+            val transportParam = uri.getQueryParameter("transport").orEmpty().lowercase()
+            val statusParam = uri.getQueryParameter("status").orEmpty().lowercase()
+            val isAirgap = transportParam == InviteTransportCapability.AIRGAP_KEY_ONLY.wireTag ||
+                host.equals(AIRGAP_HOST, ignoreCase = true)
+            val isRdv = !isAirgap && (
+                host.endsWith(".onion", ignoreCase = true) ||
+                    host.endsWith(".b32.i2p", ignoreCase = true)
+                )
+            val capability = when {
+                isAirgap -> InviteTransportCapability.AIRGAP_KEY_ONLY
+                isRdv -> InviteTransportCapability.TOR_V3_VERIFIED
+                else -> InviteTransportCapability.LAN_LOCAL_ONLY
+            }
             val rdvTag = uri.getQueryParameter("rdv").orEmpty()
             val peerId = uri.getQueryParameter("peer").orEmpty().ifBlank { "peer_${host}_$port" }
             val peer = PeerWalletSummary(
                 userId = peerId,
                 displayName = uri.getQueryParameter("name").orEmpty().ifBlank {
-                    if (isRdv) "Onion Peer (${host.take(10)}…)" else "LAN Peer"
+                    when {
+                        isAirgap -> "Air-Gap Peer (${peerId.takeLast(6)})"
+                        isRdv -> "Onion Peer (${host.take(10)}…)"
+                        else -> "LAN Peer"
+                    }
                 },
                 walletAddress = uri.getQueryParameter("addr").orEmpty(),
                 pgpKeyId = uri.getQueryParameter("pgpid").orEmpty(),
                 pgpPublicKeyBase64 = uri.getQueryParameter("pgp").orEmpty(),
                 kemPublicKeyBase64 = uri.getQueryParameter("kem").orEmpty(),
                 ringPublicKeyBase64 = uri.getQueryParameter("ring").orEmpty(),
-                isOnline = true,
-                host = if (isRdv) "" else host,
-                port = port,
+                isOnline = !isAirgap,
+                host = if (isRdv || isAirgap) "" else host,
+                port = if (isAirgap) 0 else port,
                 lastSeenMillis = System.currentTimeMillis(),
                 isDirectTcpConnected = false
             )
@@ -695,7 +867,9 @@ object P2pInviteCodec {
                 port = port,
                 peer = peer,
                 isRendezvousTransport = isRdv,
-                rendezvousTag = rdvTag
+                rendezvousTag = rdvTag,
+                transportCapability = capability,
+                transportStatus = statusParam
             )
         }
         val colonIdx = trimmed.lastIndexOf(':')
@@ -717,7 +891,12 @@ object P2pInviteCodec {
                         host = if (isRdv) "" else host,
                         port = port
                     ),
-                    isRendezvousTransport = isRdv
+                    isRendezvousTransport = isRdv,
+                    transportCapability = if (isRdv) {
+                        InviteTransportCapability.TOR_V3_VERIFIED
+                    } else {
+                        InviteTransportCapability.LAN_LOCAL_ONLY
+                    }
                 )
             }
         }

@@ -535,7 +535,9 @@ fun DtraQuantumApp(
                                     onExportRecoveryFile = viewModel::exportRecoveryKeyToFile,
                                     onRestoreFromKey = viewModel::restoreWalletFromRecoveryKey,
                                     onRestoreFromFile = viewModel::restoreWalletFromFile,
-                                    onClearRecoveryFeedback = viewModel::clearRecoveryFeedback
+                                    onClearRecoveryFeedback = viewModel::clearRecoveryFeedback,
+                                    onConnectOrbot = viewModel::probeOrbotProxy,
+                                    onSetTransportPolicy = viewModel::setTransportPolicy
                                 )
                             }
                             composable<AuditRoute> {
@@ -553,6 +555,7 @@ fun DtraQuantumApp(
                                     onRefreshLanDiscovery = viewModel::refreshLanPeerDiscovery,
                                     onConnectOrbot = viewModel::probeOrbotProxy,
                                     onSetStrictTorOnly = viewModel::setStrictTorOnly,
+                                    onSetTransportPolicy = viewModel::setTransportPolicy,
                                     onSetSuppressMdns = viewModel::setSuppressMdnsDiscovery,
                                     onSetCoverTrafficEnabled = viewModel::setCoverTrafficEnabled,
                                     onConfigurePrivacyLock = viewModel::configurePrivacyLock,
@@ -593,6 +596,7 @@ fun DtraQuantumApp(
                                 onRestoreFromKey = viewModel::restoreWalletFromRecoveryKey,
                                 onRestoreFromFile = viewModel::restoreWalletFromFile,
                                 onClearRecoveryFeedback = viewModel::clearRecoveryFeedback,
+                                onConnectOrbot = viewModel::probeOrbotProxy,
                                 onBack = { navController.popBackStack() }
                             )
                         }

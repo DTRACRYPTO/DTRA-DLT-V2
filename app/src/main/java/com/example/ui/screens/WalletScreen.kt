@@ -82,8 +82,10 @@ import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.QrScanMode
 import com.example.ui.components.QrScannerDialog
+import com.example.p2p.TransportPrivacyPolicy
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TokenomicsLaunchCard
+import com.example.ui.components.TransportPrivacyGateBanner
 import com.example.ui.components.WalletRecoveryCard
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.AmberContainer
@@ -118,6 +120,8 @@ fun WalletScreen(
     onRestoreFromKey: (rawKey: String, passphrase: String) -> Unit = { _, _ -> },
     onRestoreFromFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
     onClearRecoveryFeedback: () -> Unit = {},
+    onConnectOrbot: (Boolean) -> Unit = {},
+    onSetTransportPolicy: (TransportPrivacyPolicy) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -169,6 +173,15 @@ fun WalletScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            item {
+                TransportPrivacyGateBanner(
+                    uiState = uiState,
+                    onConnectOrbot = onConnectOrbot,
+                    onSetTransportPolicy = onSetTransportPolicy,
+                    compact = true
+                )
             }
 
             item {

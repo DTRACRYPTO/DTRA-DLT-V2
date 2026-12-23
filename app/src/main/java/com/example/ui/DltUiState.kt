@@ -37,7 +37,9 @@ import com.example.dlt.TreasuryPurchaseConfig
 import com.example.dlt.ValidatorNode
 import com.example.dlt.WalletDagActivityItem
 import com.example.notifications.DepositAlert
+import com.example.p2p.GatedPeerInvite
 import com.example.p2p.P2pMeshStatus
+import com.example.p2p.TransportPrivacyPolicy
 import com.example.p2p.PeerWalletSummary
 import com.example.p2p.SovereignP2pIdentity
 import java.math.BigInteger
@@ -148,6 +150,7 @@ data class DltUiState(
     val availableProfiles: List<SovereignP2pIdentity> = emptyList(),
     val p2pMeshStatus: P2pMeshStatus = P2pMeshStatus(),
     val localP2pInviteUri: String = "",
+    val gatedPeerInvite: GatedPeerInvite? = null,
     val ephemeralMessages: List<EphemeralPgpMessageUi> = emptyList(),
     val selectedChatPeerId: String = "",
     val selectedChatTtlMillis: Long = com.example.crypto.PgpMessageEngine.DEFAULT_TTL_MILLIS,
@@ -156,7 +159,8 @@ data class DltUiState(
     val chatStatusIsError: Boolean = false,
     // Pre-mainnet privacy & security hardening controls
     val allowPriceApiLanExposure: Boolean = false,
-    val strictTorOnly: Boolean = false,
+    val strictTorOnly: Boolean = true,
+    val transportPolicy: TransportPrivacyPolicy = TransportPrivacyPolicy.STRICT_SOVEREIGN,
     val suppressMdnsDiscovery: Boolean = false,
     val coverTrafficEnabled: Boolean = true,
     val isSqlCipherEnabled: Boolean = false,
@@ -546,6 +550,10 @@ data class DltUiState(
 
     val exchangeApiBaseUrl: String
         get() = "http://127.0.0.1:${priceApiPort.takeIf { it > 0 } ?: PriceOracleApiServer.DEFAULT_PORT}"
+
+    val isClearnetLeakExposed: Boolean
+        get() = !p2pMeshStatus.isOnionProxyBound &&
+            transportPolicy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE
 
     val hashDeltaProofs: List<HashDeltaProofSummary>
         get() = blocks

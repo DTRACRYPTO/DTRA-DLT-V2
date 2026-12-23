@@ -57,17 +57,22 @@ import com.example.ui.components.ExpandableTinyQrCode
 import com.example.ui.components.MonospaceFieldRow
 import com.example.ui.components.QrScanMode
 import com.example.ui.components.QrScannerDialog
+import com.example.p2p.TransportPrivacyPolicy
+import com.example.ui.components.GatedPeerInviteCard
 import com.example.ui.components.QuantumStatusBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TransportPrivacyGateBanner
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonContainer
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,6 +91,7 @@ fun NodesScreen(
     onRefreshLanDiscovery: () -> Unit = {},
     onConnectOrbot: (Boolean) -> Unit = {},
     onSetStrictTorOnly: (Boolean) -> Unit = {},
+    onSetTransportPolicy: (TransportPrivacyPolicy) -> Unit = {},
     onSetSuppressMdns: (Boolean) -> Unit = {},
     onSetCoverTrafficEnabled: (Boolean) -> Unit = {},
     onConfigurePrivacyLock: (primaryPin: String, duressPin: String?, biometricEnabled: Boolean) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
@@ -97,10 +103,39 @@ fun NodesScreen(
     var peerDialInput by remember { mutableStateOf("") }
     var showPeerQrScanner by remember { mutableStateOf(false) }
     var showPrivacyLockDialog by remember { mutableStateOf(false) }
+    var showClearnetOverrideConfirm by remember { mutableStateOf(false) }
     val onlineNodes = uiState.validators.filter { it.isOnline }
     val localOnlineCount = uiState.validators.count { it.isLocalDeviceNode && it.isOnline }
     val quorumMet = localOnlineCount >= DltConsensusEngine.BFT_MIN_QUORUM
     val mesh = uiState.p2pMeshStatus
+
+    if (showClearnetOverrideConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearnetOverrideConfirm = false },
+            title = { Text("Allow Clear-Net Fallback?") },
+            text = {
+                Text(
+                    "Disabling the Fail-Closed Gate lets DTRA Quantum broadcast over direct TCP when Tor/I2P is offline. Peers and ISPs will see your real IP address and can link it to your network activity."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearnetOverrideConfirm = false
+                        onSetTransportPolicy(TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE)
+                    },
+                    modifier = Modifier.testTag("confirm_clearnet_override_button")
+                ) {
+                    Text("Expose IP (Override)", color = CrimsonTamper)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearnetOverrideConfirm = false }) {
+                    Text("Stay Fail-Closed")
+                }
+            }
+        )
+    }
 
     if (showPrivacyLockDialog) {
         PrivacyLockSetupDialog(
@@ -242,37 +277,17 @@ fun NodesScreen(
                             }
                         }
 
-                        if (uiState.localP2pInviteUri.isNotBlank()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                ExpandableTinyQrCode(
-                                    value = uiState.localP2pInviteUri,
-                                    dialogTitle = "My P2P Invite QR",
-                                    dialogSubtitle = "Scan from another device's Nodes tab to pair",
-                                    thumbnailSize = 48.dp,
-                                    accentColor = QuantumTeal,
-                                    testTag = "nodes_invite_tiny_qr",
-                                    expandDialogTestTag = "nodes_invite_expanded_qr_dialog"
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("DTRA P2P Invite", uiState.localP2pInviteUri))
-                                        Toast.makeText(context, "Copied dtra-peer:// invite URI!", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("copy_p2p_invite_button")
-                                ) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Copy My dtra-peer:// Invite")
-                                }
-                            }
-                        }
+                        TransportPrivacyGateBanner(
+                            uiState = uiState,
+                            onConnectOrbot = onConnectOrbot,
+                            onSetTransportPolicy = onSetTransportPolicy
+                        )
+
+                        GatedPeerInviteCard(
+                            gatedInvite = uiState.gatedPeerInvite,
+                            onConnectOrbot = onConnectOrbot,
+                            testTagPrefix = "nodes_invite"
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -339,6 +354,8 @@ fun NodesScreen(
                 HardenedPrivacyControlsCard(
                     uiState = uiState,
                     onSetStrictTorOnly = onSetStrictTorOnly,
+                    onSetTransportPolicy = onSetTransportPolicy,
+                    onRequestClearnetOverride = { showClearnetOverrideConfirm = true },
                     onSetSuppressMdns = onSetSuppressMdns,
                     onSetCoverTrafficEnabled = onSetCoverTrafficEnabled,
                     onOpenLockSetup = { showPrivacyLockDialog = true },
@@ -559,6 +576,8 @@ private fun KemHandshakeResultBox(res: KemHandshakeResult) {
 private fun HardenedPrivacyControlsCard(
     uiState: DltUiState,
     onSetStrictTorOnly: (Boolean) -> Unit,
+    onSetTransportPolicy: (TransportPrivacyPolicy) -> Unit,
+    onRequestClearnetOverride: () -> Unit,
     onSetSuppressMdns: (Boolean) -> Unit,
     onSetCoverTrafficEnabled: (Boolean) -> Unit,
     onOpenLockSetup: () -> Unit,
@@ -589,6 +608,42 @@ private fun HardenedPrivacyControlsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Transport Privacy Policy", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TransportPrivacyPolicy.entries.forEach { policy ->
+                        FilterChip(
+                            selected = uiState.transportPolicy == policy,
+                            onClick = {
+                                if (policy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE &&
+                                    uiState.transportPolicy != policy
+                                ) {
+                                    onRequestClearnetOverride()
+                                } else {
+                                    onSetTransportPolicy(policy)
+                                }
+                            },
+                            label = { Text(policy.shortBadge) },
+                            modifier = Modifier.testTag("transport_policy_${policy.storageKey.lowercase()}")
+                        )
+                    }
+                }
+                Text(
+                    text = uiState.transportPolicy.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uiState.transportPolicy == TransportPrivacyPolicy.PERMISSIVE_CLEARNET_OVERRIDE) {
+                        CrimsonTamper
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
 
             Row(
