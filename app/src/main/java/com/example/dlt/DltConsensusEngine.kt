@@ -1022,10 +1022,22 @@ object DltConsensusEngine {
             .mapNotNull { extractEscrowIdFromPayload(it.payload) }
             .toSet()
 
+        val hashToIndex = sorted.associate { it.blockHash to it.index }
+        val seenBlockHashes = mutableSetOf<String>()
+        var previousRound = Long.MIN_VALUE
+        var previousIndex = Int.MIN_VALUE
+
         for (i in sorted.indices) {
             val block = sorted[i]
             val expectedPrev = if (i == 0) "0".repeat(64) else sorted[i - 1].blockHash
-            val linkValid = block.previousHash == expectedPrev
+            val orderValid = block.index > previousIndex && block.consensusRound > previousRound
+            val uniqueHash = seenBlockHashes.add(block.blockHash)
+            val otherParentTargetIdx = hashToIndex[block.otherParentHash]
+            val otherParentAcyclic = block.otherParentHash != block.blockHash &&
+                (otherParentTargetIdx == null || otherParentTargetIdx < block.index)
+            val linkValid = block.previousHash == expectedPrev && orderValid && uniqueHash && otherParentAcyclic
+            previousIndex = block.index
+            previousRound = block.consensusRound
 
             val recomputedHash = computeBlockHash(
                 index = block.index,

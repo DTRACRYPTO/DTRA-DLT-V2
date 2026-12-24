@@ -26,7 +26,9 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,8 +43,11 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Run Unit Tests, Lint & Build Debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Run Unit Tests & Lint
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4
@@ -64,7 +69,9 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -123,7 +130,9 @@ jobs:
 
       - name: Set up Android SDK
         if: steps.check_secrets.outputs.has_secrets == 'true'
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0"
 
       - name: Set up Gradle
         if: steps.check_secrets.outputs.has_secrets == 'true'

@@ -167,6 +167,11 @@ private class HashDeltaApiJsBridge(
     }
 }
 
+private fun attachHashDeltaBridge(webView: WebView, bridge: HashDeltaApiJsBridge) {
+    webView.addJavascriptInterface(bridge, "DtraApi")
+    webView.addJavascriptInterface(bridge, "DtraQuantum")
+}
+
 @Composable
 fun HashDeltaScreen(
     uiState: DltUiState,
@@ -1138,7 +1143,7 @@ private fun HashDeltaGithubWebPane(
     val latestFillHandler by rememberUpdatedState(onFillDexOrder)
     val latestCancelHandler by rememberUpdatedState(onCancelDexOrder)
 
-    val jsBridge = remember {
+    val jsBridge: HashDeltaApiJsBridge = remember {
         HashDeltaApiJsBridge(
             apiBaseUrlProvider = { latestApiBase },
             orderBookJsonProvider = { latestOrderBookJson() },
@@ -1320,8 +1325,7 @@ private fun HashDeltaGithubWebPane(
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        addJavascriptInterface(jsBridge, "DtraApi")
-                        addJavascriptInterface(jsBridge, "DtraQuantum")
+                        attachHashDeltaBridge(this, jsBridge)
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 onProgressChange(newProgress)
