@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,12 +90,16 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.QuantumTeal
 import com.example.ui.theme.QuantumTealContainer
 import com.example.ui.theme.QuantumTealDark
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
 fun TokenSaleScreen(
     uiState: DltUiState,
-    onRefreshQuotes: () -> Unit,
+    onRefreshQuotes: (allowDirectClearnet: Boolean) -> Unit,
     onNewOrderId: () -> Unit,
     onVerifyOnChainPurchase: (order: TokenPurchaseOrder, txInput: String) -> Unit,
     onBack: () -> Unit,
@@ -145,10 +151,15 @@ fun TokenSaleScreen(
 
     val torStrictOffline = uiState.transportPolicy == TransportPrivacyPolicy.STRICT_SOVEREIGN &&
         !uiState.p2pMeshStatus.isOnionProxyBound
+    var publicFeedOptIn by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (quotes.updatedAtMillis == 0L && !torStrictOffline) {
-            onRefreshQuotes()
+    LaunchedEffect(torStrictOffline, publicFeedOptIn) {
+        if (!torStrictOffline || publicFeedOptIn) {
+            onRefreshQuotes(publicFeedOptIn)
+            while (true) {
+                delay(60_000L)
+                onRefreshQuotes(publicFeedOptIn)
+            }
         }
     }
 
@@ -242,7 +253,10 @@ fun TokenSaleScreen(
                         }
                     }
                     IconButton(
-                        onClick = onRefreshQuotes,
+                        onClick = {
+                            if (torStrictOffline) publicFeedOptIn = true
+                            onRefreshQuotes(torStrictOffline || publicFeedOptIn)
+                        },
                         enabled = !uiState.isRefreshingPurchaseQuotes,
                         modifier = Modifier.testTag("token_sale_refresh_rates_button")
                     ) {
@@ -278,8 +292,8 @@ fun TokenSaleScreen(
                 TokenSaleTiersCard(schedule = tierSchedule)
             }
 
-            // Strict Tor notice if proxy offline
-            if (torStrictOffline) {
+            // Live Price Feed Consent / Status Strip
+            if (torStrictOffline && !publicFeedOptIn) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -289,23 +303,103 @@ fun TokenSaleScreen(
                             .fillMaxWidth()
                             .testTag("token_sale_tor_strict_banner")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Shield,
-                                contentDescription = null,
-                                tint = AmberWarning,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Strict Sovereign mode is active while Orbot/Tor is offline. External spot-rate lookups and on-chain checks stay paused until Tor connects or you change transport policy.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = null,
+                                    tint = AmberWarning,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Orbot/Tor is offline under Strict Sovereign mode. Tap below to load live public BTC, ETH & HBAR spot prices (no wallet or key data is sent).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    publicFeedOptIn = true
+                                    onRefreshQuotes(true)
+                                },
+                                enabled = !uiState.isRefreshingPurchaseQuotes,
+                                colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("token_sale_fetch_live_rates_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (uiState.isRefreshingPurchaseQuotes) {
+                                        "Loading Live BTC / ETH / HBAR Prices…"
+                                    } else {
+                                        "Fetch Live BTC / ETH / HBAR Prices"
+                                    }
+                                )
+                            }
                         }
+                    }
+                }
+            } else {
+                item {
+                    val timeLabel = remember(quotes.updatedAtMillis) {
+                        if (quotes.updatedAtMillis > 0L) {
+                            SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(quotes.updatedAtMillis))
+                        } else {
+                            "—"
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            text = when {
+                                uiState.isRefreshingPurchaseQuotes -> "UPDATING LIVE RATES…"
+                                quotes.hasAllCryptoQuotes && quotes.viaDirectClearnet -> "LIVE FEED (PUBLIC) • $timeLabel"
+                                quotes.hasAllCryptoQuotes -> "LIVE FEED (TOR) • $timeLabel"
+                                quotes.btcUsd != null || quotes.ethUsd != null || quotes.hbarUsd != null -> "PARTIAL FEED • $timeLabel"
+                                else -> "RATES UNAVAILABLE"
+                            },
+                            containerColor = if (quotes.btcUsd != null || quotes.ethUsd != null || quotes.hbarUsd != null) {
+                                EmeraldContainer
+                            } else {
+                                AmberContainer
+                            },
+                            contentColor = if (quotes.btcUsd != null || quotes.ethUsd != null || quotes.hbarUsd != null) {
+                                EmeraldVerified
+                            } else {
+                                AmberWarning
+                            }
+                        )
+                        Text(
+                            text = "Auto-refresh 60s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!quotes.errorMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = quotes.errorMessage,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmberWarning,
+                            modifier = Modifier.testTag("token_sale_quote_error_text")
+                        )
                     }
                 }
             }
@@ -376,6 +470,16 @@ fun TokenSaleScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val src = quotes.sourceFor(rail)
+                                if (src.isNotBlank()) {
+                                    Text(
+                                        text = src,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -558,6 +662,31 @@ fun TokenSaleScreen(
                                         fontWeight = FontWeight.Bold,
                                         color = QuantumTeal
                                     )
+                                }
+                                if (spotPriceUsd != null && spotPriceUsd > 0.0 && targetUnitPriceUsd > 0.0) {
+                                    val perTokenNative = BigDecimal.valueOf(targetUnitPriceUsd)
+                                        .divide(
+                                            BigDecimal.valueOf(spotPriceUsd),
+                                            TokenSaleExchangeCalculator.railScale(selectedRail),
+                                            RoundingMode.UP
+                                        )
+                                        .stripTrailingZeros()
+                                        .toPlainString()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Live Conversion",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "1 ${selectedToken.symbol} = $perTokenNative ${selectedRail.ticker}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

@@ -4099,11 +4099,13 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         return DltConsensusEngine.exportLedgerSnapshotJson(state.blocks, state.validators)
     }
 
-    fun refreshPurchaseQuotes() {
+    fun refreshPurchaseQuotes(allowClearnetQuoteFeed: Boolean = false) {
         if (_uiState.value.isRefreshingPurchaseQuotes) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingPurchaseQuotes = true) }
-            val quotes = TokenPurchaseManager.fetchLiveSpotQuotes()
+            val quotes = TokenPurchaseManager.fetchLiveSpotQuotes(
+                allowDirectClearnet = allowClearnetQuoteFeed
+            )
             _uiState.update { it.copy(isRefreshingPurchaseQuotes = false, purchaseSpotQuotes = quotes) }
         }
     }

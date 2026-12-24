@@ -97,7 +97,12 @@ data class LiveSpotQuotes(
     val btcUsd: Double? = null,
     val ethUsd: Double? = null,
     val hbarUsd: Double? = null,
-    val updatedAtMillis: Long = 0L
+    val updatedAtMillis: Long = 0L,
+    val btcSource: String = "",
+    val ethSource: String = "",
+    val hbarSource: String = "",
+    val viaDirectClearnet: Boolean = false,
+    val errorMessage: String? = null
 ) {
     fun priceFor(rail: PaymentRail): Double? = when (rail) {
         PaymentRail.CASH_APP -> 1.0
@@ -106,6 +111,16 @@ data class LiveSpotQuotes(
         PaymentRail.ETH -> ethUsd
         PaymentRail.CARD -> 1.0
     }
+
+    fun sourceFor(rail: PaymentRail): String = when (rail) {
+        PaymentRail.BTC -> btcSource
+        PaymentRail.ETH -> ethSource
+        PaymentRail.HBAR -> hbarSource
+        PaymentRail.CASH_APP, PaymentRail.CARD -> ""
+    }
+
+    val hasAllCryptoQuotes: Boolean
+        get() = btcUsd != null && ethUsd != null && hbarUsd != null
 }
 
 data class TokenPurchaseOrder(
@@ -406,33 +421,124 @@ object TokenPurchaseManager {
         }
     }
 
-    suspend fun fetchLiveSpotQuotes(): LiveSpotQuotes = withContext(Dispatchers.IO) {
-        val btc = fetchCoinbaseSpotUsd("BTC-USD")
-        val eth = fetchCoinbaseSpotUsd("ETH-USD")
-        val hbar = fetchHederaSpotUsd()
+    suspend fun fetchLiveSpotQuotes(
+        allowDirectClearnet: Boolean = false
+    ): LiveSpotQuotes = withContext(Dispatchers.IO) {
+        val proxy = activeSocksProxyProvider()
+        val strictBlocked = strictTorOnlyProvider() && proxy == null
+        if (strictBlocked && !allowDirectClearnet) {
+            return@withContext LiveSpotQuotes(
+                updatedAtMillis = System.currentTimeMillis(),
+                errorMessage = "Strict Sovereign mode blocked background lookup while Orbot/Tor is offline."
+            )
+        }
+        val usingDirect = strictBlocked && allowDirectClearnet
+        val errors = mutableListOf<String>()
+
+        val btc = fetchSpotWithFallback(
+            label = "BTC",
+            coinbasePair = "BTC-USD",
+            coingeckoId = "bitcoin",
+            includeHederaMirror = false,
+            allowDirectClearnet = allowDirectClearnet,
+            errors = errors
+        )
+        val eth = fetchSpotWithFallback(
+            label = "ETH",
+            coinbasePair = "ETH-USD",
+            coingeckoId = "ethereum",
+            includeHederaMirror = false,
+            allowDirectClearnet = allowDirectClearnet,
+            errors = errors
+        )
+        val hbar = fetchSpotWithFallback(
+            label = "HBAR",
+            coinbasePair = "HBAR-USD",
+            coingeckoId = "hedera-hashgraph",
+            includeHederaMirror = true,
+            allowDirectClearnet = allowDirectClearnet,
+            errors = errors
+        )
+
+        val anyQuote = btc != null || eth != null || hbar != null
         LiveSpotQuotes(
-            btcUsd = btc,
-            ethUsd = eth,
-            hbarUsd = hbar,
-            updatedAtMillis = System.currentTimeMillis()
+            btcUsd = btc?.first,
+            ethUsd = eth?.first,
+            hbarUsd = hbar?.first,
+            updatedAtMillis = System.currentTimeMillis(),
+            btcSource = btc?.second.orEmpty(),
+            ethSource = eth?.second.orEmpty(),
+            hbarSource = hbar?.second.orEmpty(),
+            viaDirectClearnet = usingDirect && anyQuote,
+            errorMessage = if (!anyQuote) {
+                errors.firstOrNull() ?: "Unable to reach live price feeds. Check network connection."
+            } else null
         )
     }
 
-    private fun fetchCoinbaseSpotUsd(pair: String): Double? = runCatching {
-        val body = httpGetHttps("https://api.coinbase.com/v2/prices/$pair/spot")
+    private fun fetchSpotWithFallback(
+        label: String,
+        coinbasePair: String,
+        coingeckoId: String,
+        includeHederaMirror: Boolean,
+        allowDirectClearnet: Boolean,
+        errors: MutableList<String>
+    ): Pair<Double, String>? {
+        runCatching {
+            val body = httpGetHttps("https://api.coinbase.com/v2/prices/$coinbasePair/spot", allowDirectClearnet)
+            parseCoinbaseSpotUsd(body)
+        }.onSuccess { price ->
+            if (price != null && price > 0.0) return price to "Coinbase"
+        }.onFailure { err ->
+            errors.add("$label Coinbase: ${err.message ?: "failed"}")
+        }
+
+        runCatching {
+            val body = httpGetHttps(
+                "https://api.coingecko.com/api/v3/simple/price?ids=$coingeckoId&vs_currencies=usd",
+                allowDirectClearnet
+            )
+            parseCoinGeckoSpotUsd(body, coingeckoId)
+        }.onSuccess { price ->
+            if (price != null && price > 0.0) return price to "CoinGecko"
+        }.onFailure { err ->
+            errors.add("$label CoinGecko: ${err.message ?: "failed"}")
+        }
+
+        if (includeHederaMirror) {
+            runCatching {
+                val body = httpGetHttps(
+                    "https://mainnet-public.mirrornode.hedera.com/api/v1/network/exchangerate",
+                    allowDirectClearnet
+                )
+                parseHederaMirrorUsd(body)
+            }.onSuccess { price ->
+                if (price != null && price > 0.0) return price to "Hedera Mirror"
+            }.onFailure { err ->
+                errors.add("$label Hedera Mirror: ${err.message ?: "failed"}")
+            }
+        }
+        return null
+    }
+
+    internal fun parseCoinbaseSpotUsd(body: String): Double? = runCatching {
         val root = json.parseToJsonElement(body).jsonObject
         root["data"]?.jsonObject?.get("amount")?.jsonPrimitive?.content?.toDoubleOrNull()
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
-    private fun fetchHederaSpotUsd(): Double? = runCatching {
-        val body = httpGetHttps("https://mainnet-public.mirrornode.hedera.com/api/v1/network/exchangerate")
+    internal fun parseCoinGeckoSpotUsd(body: String, coinId: String): Double? = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        root[coinId]?.jsonObject?.get("usd")?.jsonPrimitive?.doubleOrNull
+    }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+
+    internal fun parseHederaMirrorUsd(body: String): Double? = runCatching {
         val root = json.parseToJsonElement(body).jsonObject
         val current = root["current_rate"]?.jsonObject ?: return@runCatching null
         val centEquiv = current["cent_equivalent"]?.jsonPrimitive?.doubleOrNull ?: return@runCatching null
         val hbarEquiv = current["hbar_equivalent"]?.jsonPrimitive?.doubleOrNull ?: return@runCatching null
         if (hbarEquiv <= 0.0) return@runCatching null
         (centEquiv / hbarEquiv) / 100.0
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
     suspend fun verifyOnChainPayment(
         rail: PaymentRail,
@@ -707,18 +813,24 @@ object TokenPurchaseManager {
 
     private class HttpNotFoundException : Exception("HTTP 404")
 
-    private fun openExternalHttpsConnection(urlString: String): HttpURLConnection {
+    private fun openExternalHttpsConnection(
+        urlString: String,
+        allowDirectClearnet: Boolean = false
+    ): HttpURLConnection {
         val proxy = activeSocksProxyProvider()
-        if (strictTorOnlyProvider() && proxy == null) {
+        if (strictTorOnlyProvider() && proxy == null && !allowDirectClearnet) {
             throw IOException("Strict Tor-Only Kill Switch blocked external HTTPS request (start Orbot Tor :9050).")
         }
         val url = URL(urlString)
         return (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as HttpURLConnection
     }
 
-    private fun httpGetHttps(urlString: String): String {
+    private fun httpGetHttps(
+        urlString: String,
+        allowDirectClearnet: Boolean = false
+    ): String {
         require(isValidHttpsUrl(urlString)) { "Only HTTPS endpoints are permitted." }
-        val conn = openExternalHttpsConnection(urlString).apply {
+        val conn = openExternalHttpsConnection(urlString, allowDirectClearnet).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS

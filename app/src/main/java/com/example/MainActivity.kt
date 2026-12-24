@@ -657,7 +657,9 @@ fun DtraQuantumApp(
                         composable<TokenSaleRoute> {
                             TokenSaleScreen(
                                 uiState = uiState,
-                                onRefreshQuotes = viewModel::refreshPurchaseQuotes,
+                                onRefreshQuotes = { allowDirect ->
+                                    viewModel.refreshPurchaseQuotes(allowClearnetQuoteFeed = allowDirect)
+                                },
                                 onNewOrderId = viewModel::generateNewPurchaseOrderId,
                                 onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
                                 onBack = { navController.popBackStack() }
