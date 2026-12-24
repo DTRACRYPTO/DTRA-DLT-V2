@@ -12,6 +12,24 @@ permissions:
   contents: read
 
 jobs:
+  python-dag-tests:
+    name: Verify Python DAG Engine & Verifier
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python DAG unit tests
+        run: python3 -m unittest discover -s python_dag -v
+
+      - name: Run Python DAG CLI smoke test
+        run: python3 python_dag/dtra_dag.py
+
   android-build:
     name: Test, Lint & Build Android APK (Ubuntu)
     runs-on: ubuntu-latest
@@ -98,7 +116,7 @@ jobs:
 
   release-build:
     name: Build & Publish Signed Android Release (APK + AAB)
-    needs: [android-build]
+    needs: [android-build, python-dag-tests]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
