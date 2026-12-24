@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CurrencyBitcoin
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.PlayArrow
@@ -124,6 +125,7 @@ fun DappsScreen(
     onOpenIdentityVault: () -> Unit,
     onOpenHashDelta: () -> Unit,
     onOpenTokenLaunchpad: () -> Unit = {},
+    onOpenTokenSale: () -> Unit = {},
     onRunHashDeltaOneClick: () -> Unit,
     onOpenWebsiteBrowser: () -> Unit,
     onLaunchAllContracts: () -> Unit,
@@ -189,6 +191,7 @@ fun DappsScreen(
     }
 
     val builtInDapps = remember(
+        onOpenTokenSale,
         onOpenTokenLaunchpad,
         onOpenMarket,
         onOpenMessages,
@@ -199,6 +202,16 @@ fun DappsScreen(
         uiState.customTokenStates.size
     ) {
         listOf(
+            BuiltInDappItem(
+                id = "token_sale",
+                title = "DTRA Token Sale",
+                category = "Direct Exchange • BTC • ETH • HBAR",
+                description = "Swap Bitcoin, Ethereum, or Hedera directly for DTRA, SFT, or SAFETH Cash with QR checkout and on-chain verification.",
+                icon = Icons.Filled.CurrencyBitcoin,
+                accent = QuantumTeal,
+                actionLabel = "Exchange",
+                onLaunch = onOpenTokenSale
+            ),
             BuiltInDappItem(
                 id = "token_launchpad",
                 title = "DTRA Token Launchpad",

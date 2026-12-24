@@ -111,6 +111,7 @@ import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MarketEscrowScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.TokenLaunchpadScreen
+import com.example.ui.screens.TokenSaleScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.EmeraldContainer
@@ -148,6 +149,9 @@ object HashDeltaRoute
 
 @Serializable
 object TokenLaunchpadRoute
+
+@Serializable
+object TokenSaleRoute
 
 private data class NavDestinationItem(
     val route: Any,
@@ -482,6 +486,11 @@ fun DtraQuantumApp(
                                             launchSingleTop = true
                                         }
                                     },
+                                    onOpenTokenSale = {
+                                        navController.navigate(TokenSaleRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onRunHashDeltaOneClick = { viewModel.runHashDeltaOnDtra() },
                                     onOpenWebsiteBrowser = viewModel::openWebsiteInBrowser,
                                     onLaunchAllContracts = viewModel::launchAllSmartContracts,
@@ -527,6 +536,11 @@ fun DtraQuantumApp(
                                     },
                                     onOpenHashDelta = {
                                         navController.navigate(HashDeltaRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenTokenSale = {
+                                        navController.navigate(TokenSaleRoute) {
                                             launchSingleTop = true
                                         }
                                     },
@@ -637,6 +651,15 @@ fun DtraQuantumApp(
                                         launchSingleTop = true
                                     }
                                 },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable<TokenSaleRoute> {
+                            TokenSaleScreen(
+                                uiState = uiState,
+                                onRefreshQuotes = viewModel::refreshPurchaseQuotes,
+                                onNewOrderId = viewModel::generateNewPurchaseOrderId,
+                                onVerifyOnChainPurchase = viewModel::verifyOnChainTokenPurchase,
                                 onBack = { navController.popBackStack() }
                             )
                         }

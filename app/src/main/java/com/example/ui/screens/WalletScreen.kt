@@ -114,6 +114,7 @@ fun WalletScreen(
     onOpenIdentityVault: () -> Unit = {},
     onOpenTokenLaunchpad: () -> Unit = {},
     onOpenHashDelta: () -> Unit = {},
+    onOpenTokenSale: () -> Unit = {},
     onListOnDex: (selectedTokenName: String, quantityText: String, requestedPriceText: String, quoteCurrency: String, memo: String) -> Unit = { _, _, _, _, _ -> },
     onBuildRecoveryKey: suspend (passphrase: String) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onExportRecoveryFile: (Context, Uri, passphrase: String) -> Unit = { _, _, _ -> },
@@ -776,6 +777,18 @@ fun WalletScreen(
                     onLaunchAllTokens = onLaunchNativeTokens,
                     onMintSafethCash = onMintSafethCash
                 )
+            }
+
+            item {
+                Button(
+                    onClick = onOpenTokenSale,
+                    colors = ButtonDefaults.buttonColors(containerColor = QuantumTeal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wallet_open_token_sale_button")
+                ) {
+                    Text("Open DTRA Token Sale (BTC • ETH • HBAR)")
+                }
             }
 
             item {

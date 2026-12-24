@@ -39,4 +39,11 @@
     <string name="qr_toggle_torch_cd">Toggle flashlight</string>
     <string name="qr_invalid_address">QR detected, but it does not contain a valid dtra-pq1 address.</string>
     <string name="qr_invalid_peer">QR detected, but it does not contain a valid dtra-peer:// link or IP:port.</string>
+    <string name="token_sale_title">DTRA Token Sale</string>
+    <string name="token_sale_subtitle">Direct exchange for Bitcoin, Ethereum &amp; Hedera</string>
+    <string name="token_sale_back_cd">Back from Token Sale</string>
+    <string name="token_sale_calculator_title">Exchange Calculator</string>
+    <string name="token_sale_send_heading">Send %1$s Directly</string>
+    <string name="token_sale_verify_heading">Verify Your Payment On-Chain</string>
+    <string name="token_sale_receipts_title">Verified Direct Swaps</string>
 </resources>
