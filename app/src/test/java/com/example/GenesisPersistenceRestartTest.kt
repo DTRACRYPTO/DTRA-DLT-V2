@@ -68,6 +68,22 @@ class GenesisPersistenceRestartTest {
         val adminId = idMgr.getOrCreateActiveIdentity()
         val recipientId = idMgr.createNewProfile("NewWalletB", "")
         idMgr.switchProfile(adminId.peerId)
+        assertTrue("Original genesis device pin should succeed", idMgr.pinActiveIdentityAsTreasuryAdmin() != null)
+        val db0 = DltDatabase.getInstance(app)
+        DltRepository(db0.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = adminId.peerId,
+            ownerLabel = adminId.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                adminId.peerId,
+                adminId.displayAlias,
+                adminId.mainWalletAddress,
+                adminId.pgpKeyId,
+                adminId.pgpPublicKeyBase64,
+                adminId.kemPublicKeyBase64,
+                adminId.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
 
         // --- SESSION 1 (PURE P2P GENESIS STATE & TRANSFERS) ---
         val vm1 = DltViewModel(app)
@@ -78,7 +94,7 @@ class GenesisPersistenceRestartTest {
         val initialIdentityAddr = vm1.uiState.value.walletAddress
         val initialPeerId = vm1.uiState.value.currentUid
 
-        // Genesis tokens and smart contracts are permanently sealed at genesis on the DAG
+        // Genesis tokens and smart contracts are permanently sealed at genesis on the original genesis chain
         assertTrue(
             "Genesis tokens must start already launched and live from genesis block",
             vm1.uiState.value.nativeTokenStates.all { it.isLaunched }
@@ -92,26 +108,23 @@ class GenesisPersistenceRestartTest {
             vm1.uiState.value.canLaunchMainnetGenesis
         )
 
-        // Before joetattooski@gmail.com is configured, node is not recognized as treasury admin
-        assertFalse(
-            "Unconfigured identity must NOT be treasury admin",
+        // Admin identity is authorized purely by its pinned ML-DSA-65 key (regardless of email alias)
+        assertTrue(
+            "Pinned genesis key must be recognized as treasury admin",
             vm1.uiState.value.isTokenAdmin
         )
-
-        // Non-admin email ("she@example.com") must keep isTokenAdmin = false
         vm1.updateActiveIdentityAlias(adminId.displayAlias, "she@example.com")
         waitUntil { vm1.uiState.value.userEmail == "she@example.com" }
-        assertFalse(
-            "Non-admin user must NOT become treasury admin",
+        assertTrue(
+            "Pinned key remains admin even with a different email alias",
             vm1.uiState.value.isTokenAdmin
         )
 
-        // Once admin enters joetattooski@gmail.com, sovereign ML-DSA key is bound as admin
         vm1.updateActiveIdentityAlias(adminId.displayAlias, "joetattooski@gmail.com")
         waitUntil { vm1.uiState.value.isAdminEmailConfigured && vm1.uiState.value.isTokenAdmin }
 
         val afterAdminSet = vm1.uiState.value
-        assertTrue("Expected admin after configuring joetattooski@gmail.com", afterAdminSet.isTokenAdmin)
+        assertTrue("Expected admin for pinned genesis key", afterAdminSet.isTokenAdmin)
         assertTrue("Expected pin after genesis admin binding", afterAdminSet.hasAnyAdminPin)
         assertEquals(BigInteger("21000000"), afterAdminSet.displayWholeBalanceForSymbol("SFT"))
         assertEquals(BigInteger("10000000"), afterAdminSet.displayWholeBalanceForSymbol("DTRA"))
@@ -166,7 +179,7 @@ class GenesisPersistenceRestartTest {
         )
         waitUntil {
             val s = vm1.uiState.value
-            !s.isBusy && (s.availableSafethCompactFormatted != "3,144,999,000" || s.walletSendIsError)
+            !s.isBusy && (s.availableSafethCompactFormatted == "3,144,998,999.9495" || s.walletSendIsError)
         }
         assertFalse(
             "Admin fractional send failed: ${vm1.uiState.value.walletSendMessage}",
@@ -308,6 +321,22 @@ class GenesisPersistenceRestartTest {
         val targetAddr = "dtra-pq19692a27cf6768e1aa2"
         val idMgr = P2pIdentityManager(app)
         val adminId = idMgr.getOrCreateActiveIdentity()
+        assertTrue("Original genesis device pin should succeed", idMgr.pinActiveIdentityAsTreasuryAdmin() != null)
+        val dbPre = DltDatabase.getInstance(app)
+        DltRepository(dbPre.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = adminId.peerId,
+            ownerLabel = adminId.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                adminId.peerId,
+                adminId.displayAlias,
+                adminId.mainWalletAddress,
+                adminId.pgpKeyId,
+                adminId.pgpPublicKeyBase64,
+                adminId.kemPublicKeyBase64,
+                adminId.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
         val peerNode2 = PeerWalletSummary(
             userId = "peer_sovereign_node_2",
             displayName = "Sovereign Node 2",
@@ -327,7 +356,7 @@ class GenesisPersistenceRestartTest {
         val repo1 = DltRepository(db1.dltDao(), app)
         repo1.upsertPeerWallet(peerNode2)
 
-        // Bind admin identity & verify initial 3,140,000,000 SAFETH Cash
+        // Verify pinned admin identity & initial 3,140,000,000 SAFETH Cash
         vm1.updateActiveIdentityAlias(adminId.displayAlias, "joetattooski@gmail.com")
         waitUntil { vm1.uiState.value.isTokenAdmin && vm1.uiState.value.availableSafethCompactFormatted == "3,140,000,000" }
 
@@ -506,6 +535,25 @@ class GenesisPersistenceRestartTest {
         java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
 
         val node2Addr = "dtra-pq156380d9d29d488b2fb"
+        val idMgrPre = P2pIdentityManager(app)
+        val adminPre = idMgrPre.getOrCreateActiveIdentity()
+        assertTrue("Original genesis device pin should succeed", idMgrPre.pinActiveIdentityAsTreasuryAdmin() != null)
+        val dbPre = DltDatabase.getInstance(app)
+        DltRepository(dbPre.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = adminPre.peerId,
+            ownerLabel = adminPre.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                adminPre.peerId,
+                adminPre.displayAlias,
+                adminPre.mainWalletAddress,
+                adminPre.pgpKeyId,
+                adminPre.pgpPublicKeyBase64,
+                adminPre.kemPublicKeyBase64,
+                adminPre.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
+
         val vm1 = DltViewModel(app)
         waitUntil {
             val s = vm1.uiState.value
@@ -610,13 +658,32 @@ class GenesisPersistenceRestartTest {
         java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
 
         val node2Addr = "dtra-pq156380d9d29d488b2fb"
+        val idMgrPre = P2pIdentityManager(app)
+        val adminPre = idMgrPre.getOrCreateActiveIdentity()
+        assertTrue("Original genesis device pin should succeed", idMgrPre.pinActiveIdentityAsTreasuryAdmin() != null)
+        val dbPre = DltDatabase.getInstance(app)
+        DltRepository(dbPre.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = adminPre.peerId,
+            ownerLabel = adminPre.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                adminPre.peerId,
+                adminPre.displayAlias,
+                adminPre.mainWalletAddress,
+                adminPre.pgpKeyId,
+                adminPre.pgpPublicKeyBase64,
+                adminPre.kemPublicKeyBase64,
+                adminPre.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
+
         val vm = DltViewModel(app)
         waitUntil {
             val s = vm.uiState.value
             !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty()
         }
 
-        // Set up admin, fund a non-admin Sovereign Node profile with 5 SAFETH Cash, then switch to it
+        // Verify pinned admin, fund a non-admin Sovereign Node profile with 5 SAFETH Cash, then switch to it
         vm.updateActiveIdentityAlias("Admin Vault", "joetattooski@gmail.com")
         waitUntil { vm.uiState.value.isTokenAdmin && vm.uiState.value.availableSafethCompactFormatted == "3,140,000,000" }
         val db = DltDatabase.getInstance(app)

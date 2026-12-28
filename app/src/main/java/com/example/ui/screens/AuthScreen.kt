@@ -297,30 +297,38 @@ fun IdentityVaultScreen(
                                         containerColor = AmberContainer,
                                         contentColor = AmberWarning
                                     )
-                                } else if (uiState.isAdminEmailConfigured) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onPinGenesisAdminKey()
-                                        },
-                                        enabled = uiState.adminPubKeyFingerprintSha3.isNotBlank(),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("pin_genesis_admin_key_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.VerifiedUser,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Pin as Genesis Admin Key (One-Time)")
-                                    }
                                 } else {
                                     StatusPill(
-                                        text = "SOVEREIGN P2P KEY",
-                                        containerColor = EmeraldContainer,
-                                        contentColor = EmeraldVerified
+                                        text = if (uiState.isTokenAdmin) "ORIGINAL GENESIS ADMIN KEY" else "STANDARD NEW WALLET (0 TOKENS)",
+                                        containerColor = if (uiState.isTokenAdmin) EmeraldContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = if (uiState.isTokenAdmin) EmeraldVerified else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (!uiState.hasCompileTimeAdminPin && !uiState.isTokenAdmin) {
+                                        Text(
+                                            text = "Email aliases never grant treasury access. To access your single original mainnet wallet on another device, restore your original seed phrase or private key — and compile that wallet's 64-char SHA3-256 fingerprint into PINNED_ADMIN_PUBKEY_SHA3.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AmberWarning
+                                        )
+                                    }
+                                    if (uiState.isAdminEmailConfigured && !uiState.hasCompileTimeAdminPin) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onPinGenesisAdminKey()
+                                            },
+                                            enabled = uiState.adminPubKeyFingerprintSha3.isNotBlank(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("pin_genesis_admin_key_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.VerifiedUser,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Pin First Genesis Key (Original Device Only)")
+                                        }
+                                    }
                                 }
                             }
                         }

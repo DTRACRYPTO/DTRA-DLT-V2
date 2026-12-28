@@ -247,22 +247,14 @@ class P2pIdentityManager(context: Context) {
         val shadowPin = prefs.getString(KEY_PINNED_ADMIN_FP_SHADOW, null)?.trim()?.lowercase().orEmpty()
         val effectivePin = state.pinnedAdminPubKeySha3.trim().lowercase().ifEmpty { shadowPin }
 
-        val isMatchesAdminEmail = cleanEmail.equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
-        val shouldAutoPinAdmin = isMatchesAdminEmail &&
-            DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isEmpty() &&
-            (effectivePin.isEmpty() || effectivePin == fp)
-
-        val updatedPin = if (shouldAutoPinAdmin && effectivePin.isEmpty() && fp.isNotEmpty()) {
-            prefs.edit().putString(KEY_PINNED_ADMIN_FP_SHADOW, fp).commit()
-            fp
+        // Email aliases are display labels ONLY — entering or matching an email address
+        // (including the legacy admin email) must NEVER promote or auto-pin a wallet as admin.
+        val isAdmin = if (DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()) {
+            DtraTokenRegistry.isAuthorizedAdminKey(current.pgpPublicKeyBase64)
+        } else if (effectivePin.isNotBlank()) {
+            fp.isNotEmpty() && fp == effectivePin
         } else {
-            effectivePin
-        }
-
-        val isAdmin = if (updatedPin.isNotBlank()) {
-            fp.isNotEmpty() && fp == updatedPin
-        } else {
-            current.isPinnedTreasuryAdmin
+            false
         }
 
         val updated = current.copy(
@@ -278,7 +270,7 @@ class P2pIdentityManager(context: Context) {
             state.copy(
                 activePeerId = updated.peerId,
                 profiles = nextProfiles,
-                pinnedAdminPubKeySha3 = updatedPin
+                pinnedAdminPubKeySha3 = effectivePin
             )
         )
         return updated

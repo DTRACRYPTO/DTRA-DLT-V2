@@ -162,7 +162,8 @@ class HashDeltaDtraTest {
         vm1.createLocalIdentity("Bob Labs", "")
         waitUntil {
             val s = vm1.uiState.value
-            s.userDisplayName == "Bob Labs" && s.currentUid.isNotBlank() && s.currentUid != aliceId && s.cloudWalletAddress.isNotBlank()
+            s.userDisplayName == "Bob Labs" && s.currentUid.isNotBlank() && s.currentUid != aliceId &&
+                s.cloudWalletAddress.isNotBlank() && s.validators.count { it.isLocalDeviceNode && it.ownerUid == s.currentUid } >= 4
         }
         val bobId = vm1.uiState.value.currentUid
         val bobAddr = vm1.uiState.value.walletAddress
@@ -337,6 +338,25 @@ class HashDeltaDtraTest {
         app.deleteDatabase("dtra_quantum_dlt.db")
         java.io.File(app.filesDir, "dtra_dag_ledger_snapshot.json").delete()
         app.getSharedPreferences("dtra_p2p_identity_v1", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val idMgrPre = com.example.p2p.P2pIdentityManager(app)
+        val buyerPre = idMgrPre.getOrCreateActiveIdentity()
+        assertTrue("Original genesis buyer pin should succeed", idMgrPre.pinActiveIdentityAsTreasuryAdmin() != null)
+        val dbPre = DltDatabase.getInstance(app)
+        com.example.data.DltRepository(dbPre.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = buyerPre.peerId,
+            ownerLabel = buyerPre.displayAlias,
+            ownPeerSummary = com.example.p2p.PeerWalletSummary(
+                buyerPre.peerId,
+                buyerPre.displayAlias,
+                buyerPre.mainWalletAddress,
+                buyerPre.pgpKeyId,
+                buyerPre.pgpPublicKeyBase64,
+                buyerPre.kemPublicKeyBase64,
+                buyerPre.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
 
         val vm1 = DltViewModel(app)
         waitUntil {

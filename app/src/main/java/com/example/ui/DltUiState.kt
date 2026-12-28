@@ -476,10 +476,9 @@ data class DltUiState(
         get() = (nativeTokenStates.all { it.isLaunched } && areAllContractsLiveOnDag)
 
     val canLaunchMainnetGenesis: Boolean
-        get() = isAdminEmailConfigured &&
+        get() = isTokenAdmin &&
             !isMainnetGenesisPermanentlyLocked &&
-            nativeTokenStates.none { it.isLaunched } &&
-            (isTokenAdmin || (!hasAnyAdminPin && !hasCompileTimeAdminPin))
+            nativeTokenStates.none { it.isLaunched }
 
     val allDtraTokenStates: List<LaunchedTokenState>
         get() = nativeTokenStates + customTokenStates

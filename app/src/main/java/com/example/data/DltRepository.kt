@@ -122,12 +122,18 @@ class DltRepository(
 
     val balanceLedgerEntriesFlow: Flow<List<BalanceLedgerEntryEntity>> = dao.observeBalanceLedgerEntries()
 
-    suspend fun ensureInitialized() = withContext(Dispatchers.Default) {
+    suspend fun ensureInitialized(
+        mintLocalGenesisTokens: Boolean = false
+    ) = withContext(Dispatchers.Default) {
         initMutex.withLock {
             val existingBlocks = dao.getBlocksAscOnce()
             val existingNodes = dao.getValidatorsOnce()
             if (existingBlocks.isEmpty() || existingNodes.isEmpty()) {
-                seedInitialChain(ownerUid = activeOwnerUid, ownerLabel = activeOwnerLabel)
+                seedInitialChain(
+                    ownerUid = activeOwnerUid,
+                    ownerLabel = activeOwnerLabel,
+                    mintLocalGenesisTokens = mintLocalGenesisTokens
+                )
             }
         }
         recomputeAndPersistAllBalances()
@@ -136,7 +142,8 @@ class DltRepository(
     suspend fun ensureSharedNetworkInitialized(
         ownerUid: String,
         ownerLabel: String,
-        ownPeerSummary: PeerWalletSummary
+        ownPeerSummary: PeerWalletSummary,
+        mintLocalGenesisTokens: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.Default) {
         runCatching {
             val resolvedUid = ownerUid.ifBlank { "local_peer" }
@@ -157,7 +164,11 @@ class DltRepository(
                     if (existingBlocks.isEmpty()) {
                         val restored = tryRestoreLedgerSnapshotFromDisk()
                         if (!restored) {
-                            seedInitialChain(ownerUid = resolvedUid, ownerLabel = resolvedLabel)
+                            seedInitialChain(
+                                ownerUid = resolvedUid,
+                                ownerLabel = resolvedLabel,
+                                mintLocalGenesisTokens = mintLocalGenesisTokens
+                            )
                         }
                     } else {
                         val suffix = resolvedUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8)
@@ -183,9 +194,13 @@ class DltRepository(
                 if (dao.getBlocksAscOnce().isEmpty()) {
                     val restored = tryRestoreLedgerSnapshotFromDisk()
                     if (!restored) {
-                        seedInitialChain(ownerUid = resolvedUid, ownerLabel = resolvedLabel)
+                        seedInitialChain(
+                            ownerUid = resolvedUid,
+                            ownerLabel = resolvedLabel,
+                            mintLocalGenesisTokens = mintLocalGenesisTokens
+                        )
                     }
-                } else {
+                } else if (mintLocalGenesisTokens) {
                     ensureGenesisTokensPresent(resolvedUid)
                 }
                 // Keep ledger snapshot synchronized on disk
@@ -385,7 +400,11 @@ class DltRepository(
         }
     }
 
-    private suspend fun seedInitialChain(ownerUid: String, ownerLabel: String) {
+    private suspend fun seedInitialChain(
+        ownerUid: String,
+        ownerLabel: String,
+        mintLocalGenesisTokens: Boolean = false
+    ) {
         val suffix = ownerUid.replace(Regex("[^a-zA-Z0-9]"), "").take(8).ifBlank { "local" }
         val nodes = create4Validators(prefix = "${suffix}_node_", ownerUid = ownerUid, ownerLabel = ownerLabel)
         dao.insertValidators(nodes.map { it.toEntity() })
@@ -489,37 +508,44 @@ class DltRepository(
             timestampMillis = now - 8_000L
         ).getOrThrow()
 
-        val tokenRecords = DtraTokenRegistry.allSpecs.map { spec ->
-            DltConsensusEngine.createTokenLaunchRecord(
-                token = spec,
-                signerNode = alpha,
-                timestampMillis = now - 5_000L
-            )
-        }
-        val contractRecords = DtraContractModule.entries.map { mod ->
-            DltConsensusEngine.createContractLaunchRecord(
-                contractName = mod.contractName,
-                contractAddress = mod.contractAddress,
-                purpose = mod.summary,
-                signerNode = alpha,
-                timestampMillis = now - 5_000L
-            )
-        }
-        val round4Block = DltConsensusEngine.sealConsensusRound(
-            nextIndex = 3,
-            previousHash = round3Block.blockHash,
-            otherParentHash = QuantumCryptoEngine.sha3_256Hex("${alpha.sigFingerprint}|${gamma.sigFingerprint}|GenesisMainnetLaunch"),
-            pendingRecords = tokenRecords + contractRecords,
-            proposer = alpha,
-            allNodes = nodes,
-            timestampMillis = now - 4_000L
-        ).getOrThrow()
-
+        val baseBlocks = mutableListOf(genesisBlock, round2Block, round3Block)
         dao.insertBlockWithRecords(genesisBlock.toEntity(), genesisBlock.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round2Block.toEntity(), round2Block.records.map { it.toEntity() })
         dao.insertBlockWithRecords(round3Block.toEntity(), round3Block.records.map { it.toEntity() })
-        dao.insertBlockWithRecords(round4Block.toEntity(), round4Block.records.map { it.toEntity() })
-        saveLedgerSnapshotToDisk(listOf(genesisBlock, round2Block, round3Block, round4Block))
+
+        // Never auto-mint a fresh duplicate set of TOKEN_LAUNCH records on new Play Store installs.
+        // Only the single original genesis wallet (or a synced P2P peer snapshot) carries the
+        // canonical minted token supply so new devices never spawn competing token chains.
+        if (mintLocalGenesisTokens) {
+            val tokenRecords = DtraTokenRegistry.allSpecs.map { spec ->
+                DltConsensusEngine.createTokenLaunchRecord(
+                    token = spec,
+                    signerNode = alpha,
+                    timestampMillis = now - 5_000L
+                )
+            }
+            val contractRecords = DtraContractModule.entries.map { mod ->
+                DltConsensusEngine.createContractLaunchRecord(
+                    contractName = mod.contractName,
+                    contractAddress = mod.contractAddress,
+                    purpose = mod.summary,
+                    signerNode = alpha,
+                    timestampMillis = now - 5_000L
+                )
+            }
+            val round4Block = DltConsensusEngine.sealConsensusRound(
+                nextIndex = 3,
+                previousHash = round3Block.blockHash,
+                otherParentHash = QuantumCryptoEngine.sha3_256Hex("${alpha.sigFingerprint}|${gamma.sigFingerprint}|GenesisMainnetLaunch"),
+                pendingRecords = tokenRecords + contractRecords,
+                proposer = alpha,
+                allNodes = nodes,
+                timestampMillis = now - 4_000L
+            ).getOrThrow()
+            dao.insertBlockWithRecords(round4Block.toEntity(), round4Block.records.map { it.toEntity() })
+            baseBlocks.add(round4Block)
+        }
+        saveLedgerSnapshotToDisk(baseBlocks)
         // Marketplace starts empty — only user-created listings and product NFTs fill it.
     }
 

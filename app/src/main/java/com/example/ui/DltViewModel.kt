@@ -3668,25 +3668,16 @@ class DltViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // Pure P2P authorization gate (zero Google login, zero Firebase):
-        // - If a compile-time or local/mesh ML-DSA-65 admin pin exists, ONLY that private key may launch.
-        // - On a fresh genesis node with no pin yet, ONLY joetattooski@gmail.com may execute the 1x launch and permanently pin itself.
+        // ONLY the single cryptographically pinned ML-DSA-65 admin key may launch genesis.
+        // Email aliases (including the legacy admin email) NEVER authorize genesis or minting.
         val activeIdentityInitial = activeIdentityFlow.value
-        val hasAdminEmail = activeIdentityInitial.emailAlias.trim()
-            .equals(DtraTokenRegistry.DTRA_TOKEN_ADMIN_EMAIL, ignoreCase = true)
         val hasExistingPin = existingPins.isNotEmpty() || DtraTokenRegistry.PINNED_ADMIN_PUBKEY_SHA3.isNotEmpty()
-        if (hasExistingPin && !state.isTokenAdmin) {
-            val errMsg = "Denied: mainnet genesis is locked to the pinned ML-DSA-65 admin key."
-            _uiState.update {
-                it.copy(
-                    statusMessage = errMsg,
-                    contractDeployMessage = errMsg,
-                    contractDeployIsError = true
-                )
+        if (!hasExistingPin || !state.isTokenAdmin) {
+            val errMsg = if (hasExistingPin) {
+                "Denied: mainnet genesis is locked to the single pinned ML-DSA-65 admin key."
+            } else {
+                "Denied: restore your original mainnet seed phrase / private key (or explicitly pin the original genesis key once) before launching."
             }
-            return
-        }
-        if (!hasExistingPin && !hasAdminEmail) {
-            val errMsg = "Denied: only the authorized genesis admin can launch mainnet genesis."
             _uiState.update {
                 it.copy(
                     statusMessage = errMsg,

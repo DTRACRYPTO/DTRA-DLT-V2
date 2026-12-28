@@ -9,6 +9,7 @@ import com.example.crypto.PqRangeProofEngine
 import com.example.crypto.PqcSignatureAlgorithm
 import com.example.crypto.QuantumCryptoEngine
 import com.example.data.DltDatabase
+import com.example.data.DltRepository
 import com.example.dlt.DltConsensusEngine
 import com.example.dlt.DtraTokenRegistry
 import com.example.dlt.MintValidationResult
@@ -18,6 +19,9 @@ import com.example.dlt.ValidatorNode
 import com.example.p2p.LocalChannelIdentity
 import com.example.p2p.P2pIdentityManager
 import com.example.p2p.P2pSecureChannel
+import com.example.p2p.PeerWalletSummary
+import com.example.ui.DltUiState
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -538,5 +542,71 @@ class MainnetHardeningSecurityTest {
             helper.close()
             ctx.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun freshInstall_evenWithAdminEmail_alwaysStartsAsZeroTokenNonAdminWallet() = runBlocking {
+        val ctx = RuntimeEnvironment.getApplication()
+        val field = DltDatabase::class.java.getDeclaredField("INSTANCE")
+        field.isAccessible = true
+        (field.get(null) as? DltDatabase)?.close()
+        field.set(null, null)
+        ctx.deleteDatabase("dtra_quantum_dlt.db")
+        ctx.deleteDatabase("dtra_quantum_dlt_sealed.db")
+        java.io.File(ctx.filesDir, "dtra_dag_ledger_snapshot.json").delete()
+        ctx.getSharedPreferences("dtra_p2p_identity_v1", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+
+        val mgr = P2pIdentityManager(ctx)
+        val freshId = mgr.getOrCreateActiveIdentity()
+        assertFalse("Fresh install must NOT start as admin", freshId.isTreasuryAdmin)
+        assertTrue("Fresh install must NOT auto-pin an admin key", mgr.pinnedAdminKeySha3s().isEmpty())
+
+        // Setting the legacy admin email alias must NEVER promote or auto-pin the wallet
+        val updated = mgr.updateActiveIdentityAlias("Second Device", "joetattooski@gmail.com")
+        assertFalse("Legacy admin email alias must NEVER grant treasury admin rights", updated.isTreasuryAdmin)
+        assertTrue("Legacy admin email alias must NEVER write an admin pin", mgr.pinnedAdminKeySha3s().isEmpty())
+
+        // Default fresh-install initialization must NOT mint duplicate TOKEN_LAUNCH or CONTRACT_LAUNCH records
+        val db = DltDatabase.getInstance(ctx)
+        val repo = DltRepository(db.dltDao(), ctx)
+        repo.ensureSharedNetworkInitialized(
+            ownerUid = updated.peerId,
+            ownerLabel = updated.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                updated.peerId,
+                updated.displayAlias,
+                updated.mainWalletAddress,
+                updated.pgpKeyId,
+                updated.pgpPublicKeyBase64,
+                updated.kemPublicKeyBase64,
+                updated.ringPublicKeyBase64
+            )
+        ).getOrThrow()
+
+        val allRecords = db.dltDao().getAllRecordsOnce()
+        assertTrue(
+            "Fresh install must NOT mint duplicate TOKEN_LAUNCH records",
+            allRecords.none { it.recordType == RecordType.TOKEN_LAUNCH.name }
+        )
+        assertTrue(
+            "Fresh install must NOT mint duplicate CONTRACT_LAUNCH records",
+            allRecords.none { it.recordType == RecordType.CONTRACT_LAUNCH.name }
+        )
+        val freshBalances = db.dltDao().getWalletBalancesForOwner(updated.peerId)
+        assertTrue(
+            "Fresh install must hold 0 native tokens (got $freshBalances)",
+            freshBalances.all { it.wholeUnits == "0" && it.tenThousandthsUnits == "0" && !it.isAdminWallet }
+        )
+
+        val state = DltUiState(
+            userEmail = "joetattooski@gmail.com",
+            isPinnedTreasuryAdmin = updated.isTreasuryAdmin,
+            hasAnyAdminPin = mgr.pinnedAdminKeySha3s().isNotEmpty()
+        )
+        assertFalse("Unpinned fresh install must NOT be token admin", state.isTokenAdmin)
+        assertFalse("Unpinned fresh install must NOT allow mainnet genesis launch", state.canLaunchMainnetGenesis)
+
+        (field.get(null) as? DltDatabase)?.close()
+        field.set(null, null)
     }
 }

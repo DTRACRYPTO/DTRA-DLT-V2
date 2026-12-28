@@ -67,6 +67,22 @@ class WalletUninstallRecoveryTest {
         val targetAddr = "dtra-pq19692a27cf6768e1aa2"
         val idMgr1 = P2pIdentityManager(app)
         val adminId = idMgr1.getOrCreateActiveIdentity()
+        assertTrue("Original genesis test device pin should succeed", idMgr1.pinActiveIdentityAsTreasuryAdmin() != null)
+        val db1 = DltDatabase.getInstance(app)
+        DltRepository(db1.dltDao(), app).ensureSharedNetworkInitialized(
+            ownerUid = adminId.peerId,
+            ownerLabel = adminId.displayAlias,
+            ownPeerSummary = PeerWalletSummary(
+                adminId.peerId,
+                adminId.displayAlias,
+                adminId.mainWalletAddress,
+                adminId.pgpKeyId,
+                adminId.pgpPublicKeyBase64,
+                adminId.kemPublicKeyBase64,
+                adminId.ringPublicKeyBase64
+            ),
+            mintLocalGenesisTokens = true
+        ).getOrThrow()
 
         val vm1 = DltViewModel(app)
         waitUntil {
@@ -74,8 +90,7 @@ class WalletUninstallRecoveryTest {
             !s.isInitializing && s.validators.count { it.isLocalDeviceNode } >= 4 && s.blocks.isNotEmpty()
         }
 
-        // Pair Sovereign Node 2 & bind admin identity
-        val db1 = DltDatabase.getInstance(app)
+        // Pair Sovereign Node 2 & update display alias (email alias never grants admin; key was explicitly pinned)
         DltRepository(db1.dltDao(), app).upsertPeerWallet(
             PeerWalletSummary(
                 userId = "peer_sovereign_node_2",
